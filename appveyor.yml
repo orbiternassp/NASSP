@@ -4,7 +4,7 @@ os: Visual Studio 2017
 configuration: Release
 platform: Win32
 before_build:
-- appveyor DownloadFile http://cirno.lunar-tokyo.net/PA-Items-%APPVEYOR_REPO_BRANCH%.zip
+- appveyor DownloadFile http://mariel.lunar-tokyo.net/PA-Items-%APPVEYOR_REPO_BRANCH%.zip
 - 7z x PA-Items-%APPVEYOR_REPO_BRANCH%.zip
 - del PA-Items-%APPVEYOR_REPO_BRANCH%.zip
 build:
@@ -38,7 +38,7 @@ deploy:
   prerelease: true
 notifications:
   - provider: Webhook
-    url: http://cirno.lunar-tokyo.net/NASSP/web-hook.php
+    url: http://mariel.lunar-tokyo.net/NASSP/web-hook.php
     headers:
       Authorization:
         secure: dbYgsSP4RjFtMPSa95EaBA==
