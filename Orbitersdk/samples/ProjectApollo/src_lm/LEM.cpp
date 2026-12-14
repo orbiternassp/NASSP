@@ -462,7 +462,8 @@ LEM::LEM(OBJHANDLE hObj, int fmodel) : Payload (hObj, fmodel),
 	ComponentLights(Panelsdk),
 
 	Failures(this),
-	CueCards(vcidx, this, 25)
+	CueCards(vcidx, this, 25),
+	pCore(gcGetCoreInterface())
 {
 	dllhandle = g_Param.hDLL; // DS20060413 Save for later
 	InitLEMCalled = false;

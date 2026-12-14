@@ -898,13 +898,12 @@ void CMOptics::UpdateCMVCOptics()
 
 // CustomCamera for Optics
 void CMOptics::UpdateOpticsCustomCam(VECTOR3 camPos, VECTOR3 camDir, VECTOR3 camUp) {
-	gcCore* pCore = gcGetCoreInterface();
-	if (pCore) {
+	if (sat->pCore) {
 		// Scaling factor for the Superimposing Custom Camera best match so far is 0.905
 		// This should be normaly (1.5 * RAD) but it's not working. Earlier tests was 1.073, but this was before i matched the 3D FOV to the 2D.
-		sat->hOpticsCustomCam = pCore->SetupCustomCamera(sat->hOpticsCustomCam, oapiCameraTarget(), camPos, camDir, camUp, 0.905 * RAD, sat->srf[Saturn::SRF_VC_OPTICS_TMP_CUSTOMCAM], CUSTOMCAM_DEFAULTS);
+		sat->hOpticsCustomCam = sat->pCore->SetupCustomCamera(sat->hOpticsCustomCam, oapiCameraTarget(), camPos, camDir, camUp, 0.905 * RAD, sat->srf[Saturn::SRF_VC_OPTICS_TMP_CUSTOMCAM], CUSTOMCAM_DEFAULTS);
 		if (CustomCam) {
-			pCore->CustomCameraOnOff(sat->hOpticsCustomCam, true);
+			sat->pCore->CustomCameraOnOff(sat->hOpticsCustomCam, true);
 			CustomCam = false;
 		}
 	}
