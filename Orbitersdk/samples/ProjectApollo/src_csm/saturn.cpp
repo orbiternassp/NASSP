@@ -564,7 +564,8 @@ Saturn::Saturn(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel (hObj,
 	DockProbeTempSensor("Docking-Probe-Temp-Sensor", -100.0, 300.0),
 	vesim(&cbCSMVesim, this),
 	CueCards(vcidx, this, 17),
-	Failures(this)
+	Failures(this),
+	pCore(gcGetCoreInterface())
 #pragma warning ( pop ) // disable:4355
 
 {	

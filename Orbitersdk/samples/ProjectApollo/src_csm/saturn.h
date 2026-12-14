@@ -4307,6 +4307,8 @@ protected:
 
 	void VCFreeCam(VECTOR3 dir, bool slow);
 
+	gcCore* pCore;
+
 	//
 	// Integral Lights
 	//

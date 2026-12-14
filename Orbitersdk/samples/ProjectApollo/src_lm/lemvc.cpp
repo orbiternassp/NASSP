@@ -3913,7 +3913,6 @@ void LEM::SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, double s
 	{
 		if (matList[i] == VC_MAT_NONE) continue;
 
-		gcCore *pCore = gcGetCoreInterface();
 		if (pCore) {
 			FVECTOR4 value;
 			value.r = (float)state;
@@ -3942,7 +3941,6 @@ void LEM::SetVCLighting(UINT meshidx, int material, int EmissionMode, double sta
     if (!hMesh)
         return;
 
-	gcCore *pCore = gcGetCoreInterface();
 	if (pCore) {
 		FVECTOR4 value;
 		value.r = (float)state;
