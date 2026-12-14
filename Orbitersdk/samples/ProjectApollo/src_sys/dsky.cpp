@@ -148,7 +148,7 @@
 
 #include "nasspdefs.h"
 
-#include "saturn.h" //Necessary for (std:max) on VS19
+#include <algorithm>
 
 static char TwoSpace[] = "  ";
 static char SixSpace[] = "      ";
