@@ -6532,7 +6532,6 @@ void Saturn::SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, doubl
 	{
 		if (matList[i] == VC_MAT_NONE) continue;
 
-		gcCore *pCore = gcGetCoreInterface();
 		if (pCore) {
 			FVECTOR4 value;
 			value.r = (float)state;
@@ -6561,7 +6560,6 @@ void Saturn::SetVCLighting(UINT meshidx, int material, int EmissionMode, double 
     if (!hMesh)
         return;
 
-	gcCore *pCore = gcGetCoreInterface();
 	if (pCore) {
 		FVECTOR4 value;
 		value.r = (float)state;
