@@ -740,8 +740,8 @@ bool LEM::clbkLoadVC (int id)
 	// Calling InitPanel(LMPANEL_MAIN) also works, since that function calls SetSwitches() as well.
 	SetSwitches(LMPANEL_MAIN);	// Use main panel as a placeholder, it doesn't actually matter
 
-	// Change LM Optics Shaft Selector Texture with Numbers for mission A15 and above
-	if (pMission->GetLMNumber() >9)
+	// Change LM Optics Shaft Selector Texture with numbers for mission A13 (LM-7) and above
+	if (pMission->GetLMNumber() > 6)
 		oapiBlt(srf[SRF_LMVC2_TEXTURE], srf[SRF_LMVC2_TEXTURE], 363*TexMul, 1712*TexMul, 363*TexMul, 1621*TexMul, 372*TexMul, 90*TexMul, SURF_PREDEF_CK);
 
 	//Reset VC free camera to default
