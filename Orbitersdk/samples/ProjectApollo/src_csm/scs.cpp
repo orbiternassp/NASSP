@@ -1620,7 +1620,7 @@ void ASCP::PaintYaw(SURFHANDLE surf, SURFHANDLE wheel, int TexMul)
 }
 
 bool ASCP::PaintDisplay(SURFHANDLE surf, SURFHANDLE digits, double value, int TexMul) {
-	int srx, sry, beta, digit, digit0, digit1;
+	int srx, sry, beta, digit, digit0, digit1, nextDigit0;
 	int x=(int)fabs(value*10);
 	beta = x%10;
 	digit = (x%100)/10;
@@ -1633,8 +1633,8 @@ bool ASCP::PaintDisplay(SURFHANDLE surf, SURFHANDLE digits, double value, int Te
 		oapiBlt(surf, digits, 0, 0, srx*TexMul, 33*TexMul, 9*TexMul, 12*TexMul, SURF_PREDEF_CK);
 	} else {
 		oapiBlt(surf, digits, 0, sry*TexMul, srx*TexMul, 33*TexMul, 9*TexMul, 12*TexMul - sry*TexMul, SURF_PREDEF_CK);			
-		if (digit0 == 3) digit0 = 0; else digit0++;
-		srx = 8 + (digit0 * 25);			
+		nextDigit0 = (digit0 == 3) ? 0 : digit0 + 1;
+		srx = 8 + (nextDigit0 * 25);
 		oapiBlt(surf, digits, 0, 0, srx*TexMul, 45*TexMul - sry*TexMul, 9*TexMul, sry*TexMul, SURF_PREDEF_CK);
 	}
 
