@@ -4001,7 +4001,7 @@ PANELSWITCHES_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 9 Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 437436.422463
+  LASTITEMTIME 438573.635
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -4344,27 +4344,35 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 84
+  STATUS 1
   </item> 
   <item> 
   INDEX 85
+  STATUS 1
   </item> 
   <item> 
   INDEX 86
+  STATUS 1
   </item> 
   <item> 
   INDEX 87
+  STATUS 1
   </item> 
   <item> 
   INDEX 88
+  STATUS 1
   </item> 
   <item> 
   INDEX 89
+  STATUS 1
   </item> 
   <item> 
   INDEX 90
+  STATUS 1
   </item> 
   <item> 
   INDEX 91
+  STATUS 1
   </item> 
   <item> 
   INDEX 92
@@ -4921,11 +4929,8 @@ PANELSWITCHES_END
   <item> 
   INDEX 276
   </item> 
-  <item> 
-  INDEX 277
-  </item> 
-  SEQUENCE 84
-  TIME 437436.422463
+  SEQUENCE 92
+  TIME 437436.4375
   </container> 
   <container> 
   INDEX 0
@@ -9835,18 +9840,6 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 1363
-  </item> 
-  <item> 
-  INDEX 1364
-  </item> 
-  <item> 
-  INDEX 1365
-  </item> 
-  <item> 
-  INDEX 1366
-  </item> 
-  <item> 
-  INDEX 1367
   </item> 
   SEQUENCE 814
   TIME 15300.868164
@@ -16446,7 +16439,7 @@ EVENTTIMER_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 9 LM Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 437436.422463
+  LASTITEMTIME 438573.635
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -17897,8 +17890,24 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 361
+  STATUS 1
   </item> 
-  SEQUENCE 361
+  <item> 
+  INDEX 362
+  STATUS 1
+  </item> 
+  <item> 
+  INDEX 363
+  STATUS 1
+  </item> 
+  <item> 
+  INDEX 364
+  STATUS 1
+  </item> 
+  <item> 
+  INDEX 365
+  </item> 
+  SEQUENCE 365
   TIME 151500.78125
   </container> 
   <group> 
