@@ -3752,7 +3752,7 @@ PANELSWITCHES_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 7 Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 101038.523438
+  LASTITEMTIME 101095.892812
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -8075,7 +8075,16 @@ PANELSWITCHES_END
   <item> 
   INDEX 1361
   </item> 
-  SEQUENCE 232
+  <item> 
+  INDEX 1362
+  </item> 
+  <item> 
+  INDEX 1363
+  </item> 
+  <item> 
+  INDEX 1364
+  </item> 
+  SEQUENCE 231
   TIME 8700.006836
   </container> 
   <group> 

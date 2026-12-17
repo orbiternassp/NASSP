@@ -3785,7 +3785,7 @@ PANELSWITCHES_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 11 Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 448131.872857
+  LASTITEMTIME 448249.385
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -8896,45 +8896,59 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 1276
+  STATUS 1
   </item> 
   <item> 
   INDEX 1277
+  STATUS 1
   </item> 
   <item> 
   INDEX 1278
+  STATUS 1
   </item> 
   <item> 
   INDEX 1279
+  STATUS 1
   </item> 
   <item> 
   INDEX 1280
+  STATUS 1
   </item> 
   <item> 
   INDEX 1281
+  STATUS 1
   </item> 
   <item> 
   INDEX 1282
+  STATUS 1
   </item> 
   <item> 
   INDEX 1283
+  STATUS 1
   </item> 
   <item> 
   INDEX 1284
+  STATUS 1
   </item> 
   <item> 
   INDEX 1285
+  STATUS 1
   </item> 
   <item> 
   INDEX 1286
+  STATUS 1
   </item> 
   <item> 
   INDEX 1287
+  STATUS 1
   </item> 
   <item> 
   INDEX 1288
+  STATUS 1
   </item> 
   <item> 
   INDEX 1289
+  STATUS 1
   </item> 
   <item> 
   INDEX 1290
@@ -9551,7 +9565,49 @@ PANELSWITCHES_END
   <item> 
   INDEX 1494
   </item> 
-  SEQUENCE 1276
+  <item> 
+  INDEX 1495
+  </item> 
+  <item> 
+  INDEX 1496
+  </item> 
+  <item> 
+  INDEX 1497
+  </item> 
+  <item> 
+  INDEX 1498
+  </item> 
+  <item> 
+  INDEX 1499
+  </item> 
+  <item> 
+  INDEX 1500
+  </item> 
+  <item> 
+  INDEX 1501
+  </item> 
+  <item> 
+  INDEX 1502
+  </item> 
+  <item> 
+  INDEX 1503
+  </item> 
+  <item> 
+  INDEX 1504
+  </item> 
+  <item> 
+  INDEX 1505
+  </item> 
+  <item> 
+  INDEX 1506
+  </item> 
+  <item> 
+  INDEX 1507
+  </item> 
+  <item> 
+  INDEX 1508
+  </item> 
+  SEQUENCE 1290
   TIME 15001.702148
   </container> 
   <group> 
@@ -16063,7 +16119,7 @@ EVENTTIMER_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 11 LM Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 448147.442592
+  LASTITEMTIME 448147.4375
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -20118,6 +20174,12 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 536
+  </item> 
+  <item> 
+  INDEX 537
+  </item> 
+  <item> 
+  INDEX 538
   </item> 
   SEQUENCE 464
   TIME 201602.828125

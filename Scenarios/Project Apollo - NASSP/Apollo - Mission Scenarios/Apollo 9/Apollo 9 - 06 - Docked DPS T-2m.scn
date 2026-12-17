@@ -4154,6 +4154,9 @@ PANELSWITCHES_END
   <item> 
   INDEX 117
   </item> 
+  <item> 
+  INDEX 118
+  </item> 
   SEQUENCE 86
   TIME 177049.78125
   </container> 
@@ -8582,27 +8585,6 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 1363
-  </item> 
-  <item> 
-  INDEX 1364
-  </item> 
-  <item> 
-  INDEX 1365
-  </item> 
-  <item> 
-  INDEX 1366
-  </item> 
-  <item> 
-  INDEX 1367
-  </item> 
-  <item> 
-  INDEX 1368
-  </item> 
-  <item> 
-  INDEX 1369
-  </item> 
-  <item> 
-  INDEX 1370
   </item> 
   SEQUENCE 332
   TIME 15300.868164
@@ -14648,11 +14630,11 @@ EVENTTIMER_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 9 LM Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 178711.135
+  LASTITEMTIME 178711.150625
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
-  INDEX 106
+  INDEX 107
   <item> 
   INDEX 0
   STATUS 1
@@ -15051,7 +15033,6 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 99
-  STATUS 1
   </item> 
   <item> 
   INDEX 100
@@ -15290,14 +15271,8 @@ EVENTTIMER_END
   <item> 
   INDEX 178
   </item> 
-  <item> 
-  INDEX 179
-  </item> 
-  <item> 
-  INDEX 180
-  </item> 
   SEQUENCE 99
-  TIME 177508.796875
+  TIME 178711.150625
   </container> 
   <container> 
   INDEX 0
@@ -15883,6 +15858,7 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 145
+  STATUS 1
   </item> 
   <item> 
   INDEX 146
@@ -16511,7 +16487,40 @@ EVENTTIMER_END
   <item> 
   INDEX 354
   </item> 
-  SEQUENCE 145
+  <item> 
+  INDEX 355
+  </item> 
+  <item> 
+  INDEX 356
+  </item> 
+  <item> 
+  INDEX 357
+  </item> 
+  <item> 
+  INDEX 358
+  </item> 
+  <item> 
+  INDEX 359
+  </item> 
+  <item> 
+  INDEX 360
+  </item> 
+  <item> 
+  INDEX 361
+  </item> 
+  <item> 
+  INDEX 362
+  </item> 
+  <item> 
+  INDEX 363
+  </item> 
+  <item> 
+  INDEX 364
+  </item> 
+  <item> 
+  INDEX 365
+  </item> 
+  SEQUENCE 146
   TIME 151500.78125
   </container> 
   <group> 
@@ -16692,6 +16701,10 @@ EVENTTIMER_END
   </group> 
   <group> 
   INDEX 106
+  CALLED 1
+  </group> 
+  <group> 
+  INDEX 107
   CALLED 1
   </group> 
   </checklist> 

@@ -3991,11 +3991,11 @@ PANELSWITCHES_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 11 Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 460289.84375
+  LASTITEMTIME 460304.79125
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
-  INDEX 123
+  INDEX 124
   <item> 
   INDEX 0
   </item> 
@@ -4422,638 +4422,8 @@ PANELSWITCHES_END
   <item> 
   INDEX 141
   </item> 
-  <item> 
-  INDEX 142
-  </item> 
-  <item> 
-  INDEX 143
-  </item> 
-  <item> 
-  INDEX 144
-  </item> 
-  <item> 
-  INDEX 145
-  </item> 
-  <item> 
-  INDEX 146
-  </item> 
-  <item> 
-  INDEX 147
-  </item> 
-  <item> 
-  INDEX 148
-  </item> 
-  <item> 
-  INDEX 149
-  </item> 
-  <item> 
-  INDEX 150
-  </item> 
-  <item> 
-  INDEX 151
-  </item> 
-  <item> 
-  INDEX 152
-  </item> 
-  <item> 
-  INDEX 153
-  </item> 
-  <item> 
-  INDEX 154
-  </item> 
-  <item> 
-  INDEX 155
-  </item> 
-  <item> 
-  INDEX 156
-  </item> 
-  <item> 
-  INDEX 157
-  </item> 
-  <item> 
-  INDEX 158
-  </item> 
-  <item> 
-  INDEX 159
-  </item> 
-  <item> 
-  INDEX 160
-  </item> 
-  <item> 
-  INDEX 161
-  </item> 
-  <item> 
-  INDEX 162
-  </item> 
-  <item> 
-  INDEX 163
-  </item> 
-  <item> 
-  INDEX 164
-  </item> 
-  <item> 
-  INDEX 165
-  </item> 
-  <item> 
-  INDEX 166
-  </item> 
-  <item> 
-  INDEX 167
-  </item> 
-  <item> 
-  INDEX 168
-  </item> 
-  <item> 
-  INDEX 169
-  </item> 
-  <item> 
-  INDEX 170
-  </item> 
-  <item> 
-  INDEX 171
-  </item> 
-  <item> 
-  INDEX 172
-  </item> 
-  <item> 
-  INDEX 173
-  </item> 
-  <item> 
-  INDEX 174
-  </item> 
-  <item> 
-  INDEX 175
-  </item> 
-  <item> 
-  INDEX 176
-  </item> 
-  <item> 
-  INDEX 177
-  </item> 
-  <item> 
-  INDEX 178
-  </item> 
-  <item> 
-  INDEX 179
-  </item> 
-  <item> 
-  INDEX 180
-  </item> 
-  <item> 
-  INDEX 181
-  </item> 
-  <item> 
-  INDEX 182
-  </item> 
-  <item> 
-  INDEX 183
-  </item> 
-  <item> 
-  INDEX 184
-  </item> 
-  <item> 
-  INDEX 185
-  </item> 
-  <item> 
-  INDEX 186
-  </item> 
-  <item> 
-  INDEX 187
-  </item> 
-  <item> 
-  INDEX 188
-  </item> 
-  <item> 
-  INDEX 189
-  </item> 
-  <item> 
-  INDEX 190
-  </item> 
-  <item> 
-  INDEX 191
-  </item> 
-  <item> 
-  INDEX 192
-  </item> 
-  <item> 
-  INDEX 193
-  </item> 
-  <item> 
-  INDEX 194
-  </item> 
-  <item> 
-  INDEX 195
-  </item> 
-  <item> 
-  INDEX 196
-  </item> 
-  <item> 
-  INDEX 197
-  </item> 
-  <item> 
-  INDEX 198
-  </item> 
-  <item> 
-  INDEX 199
-  </item> 
-  <item> 
-  INDEX 200
-  </item> 
-  <item> 
-  INDEX 201
-  </item> 
-  <item> 
-  INDEX 202
-  </item> 
-  <item> 
-  INDEX 203
-  </item> 
-  <item> 
-  INDEX 204
-  </item> 
-  <item> 
-  INDEX 205
-  </item> 
-  <item> 
-  INDEX 206
-  </item> 
-  <item> 
-  INDEX 207
-  </item> 
-  <item> 
-  INDEX 208
-  </item> 
-  <item> 
-  INDEX 209
-  </item> 
-  <item> 
-  INDEX 210
-  </item> 
-  <item> 
-  INDEX 211
-  </item> 
-  <item> 
-  INDEX 212
-  </item> 
-  <item> 
-  INDEX 213
-  </item> 
-  <item> 
-  INDEX 214
-  </item> 
-  <item> 
-  INDEX 215
-  </item> 
-  <item> 
-  INDEX 216
-  </item> 
-  <item> 
-  INDEX 217
-  </item> 
-  <item> 
-  INDEX 218
-  </item> 
-  <item> 
-  INDEX 219
-  </item> 
-  <item> 
-  INDEX 220
-  </item> 
-  <item> 
-  INDEX 221
-  </item> 
-  <item> 
-  INDEX 222
-  </item> 
-  <item> 
-  INDEX 223
-  </item> 
-  <item> 
-  INDEX 224
-  </item> 
-  <item> 
-  INDEX 225
-  </item> 
-  <item> 
-  INDEX 226
-  </item> 
-  <item> 
-  INDEX 227
-  </item> 
-  <item> 
-  INDEX 228
-  </item> 
-  <item> 
-  INDEX 229
-  </item> 
-  <item> 
-  INDEX 230
-  </item> 
-  <item> 
-  INDEX 231
-  </item> 
-  <item> 
-  INDEX 232
-  </item> 
-  <item> 
-  INDEX 233
-  </item> 
-  <item> 
-  INDEX 234
-  </item> 
-  <item> 
-  INDEX 235
-  </item> 
-  <item> 
-  INDEX 236
-  </item> 
-  <item> 
-  INDEX 237
-  </item> 
-  <item> 
-  INDEX 238
-  </item> 
-  <item> 
-  INDEX 239
-  </item> 
-  <item> 
-  INDEX 240
-  </item> 
-  <item> 
-  INDEX 241
-  </item> 
-  <item> 
-  INDEX 242
-  </item> 
-  <item> 
-  INDEX 243
-  </item> 
-  <item> 
-  INDEX 244
-  </item> 
-  <item> 
-  INDEX 245
-  </item> 
-  <item> 
-  INDEX 246
-  </item> 
-  <item> 
-  INDEX 247
-  </item> 
-  <item> 
-  INDEX 248
-  </item> 
-  <item> 
-  INDEX 249
-  </item> 
-  <item> 
-  INDEX 250
-  </item> 
-  <item> 
-  INDEX 251
-  </item> 
-  <item> 
-  INDEX 252
-  </item> 
-  <item> 
-  INDEX 253
-  </item> 
-  <item> 
-  INDEX 254
-  </item> 
-  <item> 
-  INDEX 255
-  </item> 
-  <item> 
-  INDEX 256
-  </item> 
-  <item> 
-  INDEX 257
-  </item> 
-  <item> 
-  INDEX 258
-  </item> 
-  <item> 
-  INDEX 259
-  </item> 
-  <item> 
-  INDEX 260
-  </item> 
-  <item> 
-  INDEX 261
-  </item> 
-  <item> 
-  INDEX 262
-  </item> 
-  <item> 
-  INDEX 263
-  </item> 
-  <item> 
-  INDEX 264
-  </item> 
-  <item> 
-  INDEX 265
-  </item> 
-  <item> 
-  INDEX 266
-  </item> 
-  <item> 
-  INDEX 267
-  </item> 
-  <item> 
-  INDEX 268
-  </item> 
-  <item> 
-  INDEX 269
-  </item> 
-  <item> 
-  INDEX 270
-  </item> 
-  <item> 
-  INDEX 271
-  </item> 
-  <item> 
-  INDEX 272
-  </item> 
-  <item> 
-  INDEX 273
-  </item> 
-  <item> 
-  INDEX 274
-  </item> 
-  <item> 
-  INDEX 275
-  </item> 
-  <item> 
-  INDEX 276
-  </item> 
-  <item> 
-  INDEX 277
-  </item> 
-  <item> 
-  INDEX 278
-  </item> 
-  <item> 
-  INDEX 279
-  </item> 
-  <item> 
-  INDEX 280
-  </item> 
-  <item> 
-  INDEX 281
-  </item> 
-  <item> 
-  INDEX 282
-  </item> 
-  <item> 
-  INDEX 283
-  </item> 
-  <item> 
-  INDEX 284
-  </item> 
-  <item> 
-  INDEX 285
-  </item> 
-  <item> 
-  INDEX 286
-  </item> 
-  <item> 
-  INDEX 287
-  </item> 
-  <item> 
-  INDEX 288
-  </item> 
-  <item> 
-  INDEX 289
-  </item> 
-  <item> 
-  INDEX 290
-  </item> 
-  <item> 
-  INDEX 291
-  </item> 
-  <item> 
-  INDEX 292
-  </item> 
-  <item> 
-  INDEX 293
-  </item> 
-  <item> 
-  INDEX 294
-  </item> 
-  <item> 
-  INDEX 295
-  </item> 
-  <item> 
-  INDEX 296
-  </item> 
-  <item> 
-  INDEX 297
-  </item> 
-  <item> 
-  INDEX 298
-  </item> 
-  <item> 
-  INDEX 299
-  </item> 
-  <item> 
-  INDEX 300
-  </item> 
-  <item> 
-  INDEX 301
-  </item> 
-  <item> 
-  INDEX 302
-  </item> 
-  <item> 
-  INDEX 303
-  </item> 
-  <item> 
-  INDEX 304
-  </item> 
-  <item> 
-  INDEX 305
-  </item> 
-  <item> 
-  INDEX 306
-  </item> 
-  <item> 
-  INDEX 307
-  </item> 
-  <item> 
-  INDEX 308
-  </item> 
-  <item> 
-  INDEX 309
-  </item> 
-  <item> 
-  INDEX 310
-  </item> 
-  <item> 
-  INDEX 311
-  </item> 
-  <item> 
-  INDEX 312
-  </item> 
-  <item> 
-  INDEX 313
-  </item> 
-  <item> 
-  INDEX 314
-  </item> 
-  <item> 
-  INDEX 315
-  </item> 
-  <item> 
-  INDEX 316
-  </item> 
-  <item> 
-  INDEX 317
-  </item> 
-  <item> 
-  INDEX 318
-  </item> 
-  <item> 
-  INDEX 319
-  </item> 
-  <item> 
-  INDEX 320
-  </item> 
-  <item> 
-  INDEX 321
-  </item> 
-  <item> 
-  INDEX 322
-  </item> 
-  <item> 
-  INDEX 323
-  </item> 
-  <item> 
-  INDEX 324
-  </item> 
-  <item> 
-  INDEX 325
-  </item> 
-  <item> 
-  INDEX 326
-  </item> 
-  <item> 
-  INDEX 327
-  </item> 
-  <item> 
-  INDEX 328
-  </item> 
-  <item> 
-  INDEX 329
-  </item> 
-  <item> 
-  INDEX 330
-  </item> 
-  <item> 
-  INDEX 331
-  </item> 
-  <item> 
-  INDEX 332
-  </item> 
-  <item> 
-  INDEX 333
-  </item> 
-  <item> 
-  INDEX 334
-  </item> 
-  <item> 
-  INDEX 335
-  </item> 
-  <item> 
-  INDEX 336
-  </item> 
-  <item> 
-  INDEX 337
-  </item> 
-  <item> 
-  INDEX 338
-  </item> 
-  <item> 
-  INDEX 339
-  </item> 
-  <item> 
-  INDEX 340
-  </item> 
-  <item> 
-  INDEX 341
-  </item> 
-  <item> 
-  INDEX 342
-  </item> 
-  <item> 
-  INDEX 343
-  </item> 
-  <item> 
-  INDEX 344
-  </item> 
-  <item> 
-  INDEX 345
-  </item> 
-  <item> 
-  INDEX 346
-  </item> 
-  <item> 
-  INDEX 347
-  </item> 
-  <item> 
-  INDEX 348
-  </item> 
-  <item> 
-  INDEX 349
-  </item> 
-  <item> 
-  INDEX 350
-  </item> 
-  <item> 
-  INDEX 351
-  </item> 
   SEQUENCE 0
-  TIME 460289.84375
+  TIME 460304.79125
   </container> 
   <container> 
   INDEX 0
@@ -10179,48 +9549,63 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 1280
+  STATUS 1
   </item> 
   <item> 
   INDEX 1281
+  STATUS 1
   </item> 
   <item> 
   INDEX 1282
+  STATUS 1
   </item> 
   <item> 
   INDEX 1283
+  STATUS 1
   </item> 
   <item> 
   INDEX 1284
+  STATUS 1
   </item> 
   <item> 
   INDEX 1285
+  STATUS 1
   </item> 
   <item> 
   INDEX 1286
+  STATUS 1
   </item> 
   <item> 
   INDEX 1287
+  STATUS -1
   </item> 
   <item> 
   INDEX 1288
+  STATUS -1
   </item> 
   <item> 
   INDEX 1289
+  STATUS -1
   </item> 
   <item> 
   INDEX 1290
+  STATUS -1
   </item> 
   <item> 
   INDEX 1291
+  STATUS -1
   </item> 
   <item> 
   INDEX 1292
+  STATUS -1
   </item> 
   <item> 
   INDEX 1293
+  STATUS -1
   </item> 
   <item> 
   INDEX 1294
+  STATUS 1
   </item> 
   <item> 
   INDEX 1295
@@ -10822,7 +10207,49 @@ PANELSWITCHES_END
   <item> 
   INDEX 1494
   </item> 
-  SEQUENCE 1280
+  <item> 
+  INDEX 1495
+  </item> 
+  <item> 
+  INDEX 1496
+  </item> 
+  <item> 
+  INDEX 1497
+  </item> 
+  <item> 
+  INDEX 1498
+  </item> 
+  <item> 
+  INDEX 1499
+  </item> 
+  <item> 
+  INDEX 1500
+  </item> 
+  <item> 
+  INDEX 1501
+  </item> 
+  <item> 
+  INDEX 1502
+  </item> 
+  <item> 
+  INDEX 1503
+  </item> 
+  <item> 
+  INDEX 1504
+  </item> 
+  <item> 
+  INDEX 1505
+  </item> 
+  <item> 
+  INDEX 1506
+  </item> 
+  <item> 
+  INDEX 1507
+  </item> 
+  <item> 
+  INDEX 1508
+  </item> 
+  SEQUENCE 1295
   TIME 15001.702148
   </container> 
   <group> 
@@ -11079,6 +10506,10 @@ PANELSWITCHES_END
   </group> 
   <group> 
   INDEX 123
+  CALLED 1
+  </group> 
+  <group> 
+  INDEX 124
   CALLED 1
   </group> 
   </checklist> 
@@ -19714,6 +19145,12 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 536
+  </item> 
+  <item> 
+  INDEX 537
+  </item> 
+  <item> 
+  INDEX 538
   </item> 
   SEQUENCE 467
   TIME 201602.828125

@@ -12447,7 +12447,7 @@ EVENTTIMER_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 9 LM Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 363888.03125
+  LASTITEMTIME 857616.9475
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -13730,134 +13730,192 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 319
+  STATUS 1
   </item> 
   <item> 
   INDEX 320
+  STATUS 1
   </item> 
   <item> 
   INDEX 321
+  STATUS 1
   </item> 
   <item> 
   INDEX 322
+  STATUS 1
   </item> 
   <item> 
   INDEX 323
+  STATUS 1
   </item> 
   <item> 
   INDEX 324
+  STATUS 1
   </item> 
   <item> 
   INDEX 325
+  STATUS 1
   </item> 
   <item> 
   INDEX 326
+  STATUS 1
   </item> 
   <item> 
   INDEX 327
+  STATUS 1
   </item> 
   <item> 
   INDEX 328
+  STATUS 1
   </item> 
   <item> 
   INDEX 329
+  STATUS 1
   </item> 
   <item> 
   INDEX 330
+  STATUS 1
   </item> 
   <item> 
   INDEX 331
+  STATUS 1
   </item> 
   <item> 
   INDEX 332
+  STATUS 1
   </item> 
   <item> 
   INDEX 333
+  STATUS 1
   </item> 
   <item> 
   INDEX 334
+  STATUS 1
   </item> 
   <item> 
   INDEX 335
+  STATUS 1
   </item> 
   <item> 
   INDEX 336
+  STATUS 1
   </item> 
   <item> 
   INDEX 337
+  STATUS 1
   </item> 
   <item> 
   INDEX 338
+  STATUS 1
   </item> 
   <item> 
   INDEX 339
+  STATUS 1
   </item> 
   <item> 
   INDEX 340
+  STATUS 1
   </item> 
   <item> 
   INDEX 341
+  STATUS 1
   </item> 
   <item> 
   INDEX 342
+  STATUS 1
   </item> 
   <item> 
   INDEX 343
+  STATUS 1
   </item> 
   <item> 
   INDEX 344
+  STATUS 1
   </item> 
   <item> 
   INDEX 345
+  STATUS 1
   </item> 
   <item> 
   INDEX 346
+  STATUS 1
   </item> 
   <item> 
   INDEX 347
+  STATUS 1
   </item> 
   <item> 
   INDEX 348
+  STATUS 1
   </item> 
   <item> 
   INDEX 349
+  STATUS 1
   </item> 
   <item> 
   INDEX 350
+  STATUS 1
   </item> 
   <item> 
   INDEX 351
+  STATUS 1
   </item> 
   <item> 
   INDEX 352
+  STATUS 1
   </item> 
   <item> 
   INDEX 353
+  STATUS 1
   </item> 
   <item> 
   INDEX 354
+  STATUS 1
   </item> 
   <item> 
   INDEX 355
+  STATUS 1
   </item> 
   <item> 
   INDEX 356
+  STATUS 1
   </item> 
   <item> 
   INDEX 357
+  STATUS 1
   </item> 
   <item> 
   INDEX 358
+  STATUS 1
   </item> 
   <item> 
   INDEX 359
+  STATUS 1
   </item> 
   <item> 
   INDEX 360
+  STATUS 1
   </item> 
   <item> 
   INDEX 361
+  STATUS 1
   </item> 
-  SEQUENCE 319
+  <item> 
+  INDEX 362
+  STATUS 1
+  </item> 
+  <item> 
+  INDEX 363
+  STATUS 1
+  </item> 
+  <item> 
+  INDEX 364
+  STATUS 1
+  </item> 
+  <item> 
+  INDEX 365
+  </item> 
+  SEQUENCE 365
   TIME 151500.78125
   </container> 
   <group> 

@@ -3976,13 +3976,13 @@ PANELSWITCHES_BEGIN
 PANELSWITCHES_END
   <checklist> 
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 7 Checklists.xls
-  COMPLETE 1
+  COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 755521.6875
+  LASTITEMTIME 755579.76
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
-  INDEX 108
+  INDEX 109
   <item> 
   INDEX 0
   STATUS 1
@@ -4314,7 +4314,6 @@ PANELSWITCHES_END
   <item> 
   INDEX 82
   STATUS 1
-  DSKYINDEX 2
   </item> 
   <item> 
   INDEX 83
@@ -4914,7 +4913,7 @@ PANELSWITCHES_END
   INDEX 260
   </item> 
   SEQUENCE 146
-  TIME 755401.1875
+  TIME 755579.76
   </container> 
   <container> 
   INDEX 6
@@ -9548,12 +9547,15 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 1157
+  STATUS 1
   </item> 
   <item> 
   INDEX 1158
+  STATUS 1
   </item> 
   <item> 
   INDEX 1159
+  STATUS 1
   </item> 
   <item> 
   INDEX 1160
@@ -10161,7 +10163,16 @@ PANELSWITCHES_END
   <item> 
   INDEX 1361
   </item> 
-  SEQUENCE 1157
+  <item> 
+  INDEX 1362
+  </item> 
+  <item> 
+  INDEX 1363
+  </item> 
+  <item> 
+  INDEX 1364
+  </item> 
+  SEQUENCE 1160
   TIME 8700.006836
   </container> 
   <group> 
@@ -10430,6 +10441,10 @@ PANELSWITCHES_END
   </group> 
   <group> 
   INDEX 108
+  CALLED 1
+  </group> 
+  <group> 
+  INDEX 109
   CALLED 1
   </group> 
   </checklist> 

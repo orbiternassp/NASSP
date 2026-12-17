@@ -3838,7 +3838,7 @@ PANELSWITCHES_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 12 Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 374427.578689
+  LASTITEMTIME 374434.135
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -5577,162 +5577,215 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 433
+  STATUS 1
   </item> 
   <item> 
   INDEX 434
+  STATUS 1
   </item> 
   <item> 
   INDEX 435
+  STATUS 1
   </item> 
   <item> 
   INDEX 436
+  STATUS 1
   </item> 
   <item> 
   INDEX 437
+  STATUS 1
   </item> 
   <item> 
   INDEX 438
+  STATUS 1
   </item> 
   <item> 
   INDEX 439
+  STATUS 1
   </item> 
   <item> 
   INDEX 440
+  STATUS 1
   </item> 
   <item> 
   INDEX 441
+  STATUS 1
   </item> 
   <item> 
   INDEX 442
+  STATUS 1
   </item> 
   <item> 
   INDEX 443
+  STATUS 1
   </item> 
   <item> 
   INDEX 444
+  STATUS 1
   </item> 
   <item> 
   INDEX 445
+  STATUS 1
   </item> 
   <item> 
   INDEX 446
+  STATUS 1
   </item> 
   <item> 
   INDEX 447
+  STATUS 1
   </item> 
   <item> 
   INDEX 448
+  STATUS 1
   </item> 
   <item> 
   INDEX 449
+  STATUS 1
   </item> 
   <item> 
   INDEX 450
+  STATUS 1
   </item> 
   <item> 
   INDEX 451
+  STATUS 1
   </item> 
   <item> 
   INDEX 452
+  STATUS 1
   </item> 
   <item> 
   INDEX 453
+  STATUS 1
   </item> 
   <item> 
   INDEX 454
+  STATUS 1
   </item> 
   <item> 
   INDEX 455
+  STATUS 1
   </item> 
   <item> 
   INDEX 456
+  STATUS 1
   </item> 
   <item> 
   INDEX 457
+  STATUS 1
   </item> 
   <item> 
   INDEX 458
+  STATUS 1
   </item> 
   <item> 
   INDEX 459
+  STATUS 1
   </item> 
   <item> 
   INDEX 460
+  STATUS 1
   </item> 
   <item> 
   INDEX 461
+  STATUS 1
   </item> 
   <item> 
   INDEX 462
+  STATUS 1
   </item> 
   <item> 
   INDEX 463
+  STATUS 1
   </item> 
   <item> 
   INDEX 464
+  STATUS 1
   </item> 
   <item> 
   INDEX 465
+  STATUS 1
   </item> 
   <item> 
   INDEX 466
+  STATUS 1
   </item> 
   <item> 
   INDEX 467
+  STATUS 1
   </item> 
   <item> 
   INDEX 468
+  STATUS 1
   </item> 
   <item> 
   INDEX 469
+  STATUS 1
   </item> 
   <item> 
   INDEX 470
+  STATUS 1
   </item> 
   <item> 
   INDEX 471
+  STATUS 1
   </item> 
   <item> 
   INDEX 472
+  STATUS 1
   </item> 
   <item> 
   INDEX 473
+  STATUS 1
   </item> 
   <item> 
   INDEX 474
+  STATUS 1
   </item> 
   <item> 
   INDEX 475
+  STATUS 1
   </item> 
   <item> 
   INDEX 476
+  STATUS 1
   </item> 
   <item> 
   INDEX 477
+  STATUS 1
   </item> 
   <item> 
   INDEX 478
+  STATUS 1
   </item> 
   <item> 
   INDEX 479
+  STATUS 1
   </item> 
   <item> 
   INDEX 480
+  STATUS 1
   </item> 
   <item> 
   INDEX 481
+  STATUS 1
   </item> 
   <item> 
   INDEX 482
+  STATUS 1
   </item> 
   <item> 
   INDEX 483
+  STATUS 1
   </item> 
   <item> 
   INDEX 484
+  STATUS 1
   </item> 
   <item> 
   INDEX 485
+  STATUS 1
   </item> 
   <item> 
   INDEX 486
@@ -10039,7 +10092,424 @@ PANELSWITCHES_END
   <item> 
   INDEX 1920
   </item> 
-  SEQUENCE 433
+  <item> 
+  INDEX 1921
+  </item> 
+  <item> 
+  INDEX 1922
+  </item> 
+  <item> 
+  INDEX 1923
+  </item> 
+  <item> 
+  INDEX 1924
+  </item> 
+  <item> 
+  INDEX 1925
+  </item> 
+  <item> 
+  INDEX 1926
+  </item> 
+  <item> 
+  INDEX 1927
+  </item> 
+  <item> 
+  INDEX 1928
+  </item> 
+  <item> 
+  INDEX 1929
+  </item> 
+  <item> 
+  INDEX 1930
+  </item> 
+  <item> 
+  INDEX 1931
+  </item> 
+  <item> 
+  INDEX 1932
+  </item> 
+  <item> 
+  INDEX 1933
+  </item> 
+  <item> 
+  INDEX 1934
+  </item> 
+  <item> 
+  INDEX 1935
+  </item> 
+  <item> 
+  INDEX 1936
+  </item> 
+  <item> 
+  INDEX 1937
+  </item> 
+  <item> 
+  INDEX 1938
+  </item> 
+  <item> 
+  INDEX 1939
+  </item> 
+  <item> 
+  INDEX 1940
+  </item> 
+  <item> 
+  INDEX 1941
+  </item> 
+  <item> 
+  INDEX 1942
+  </item> 
+  <item> 
+  INDEX 1943
+  </item> 
+  <item> 
+  INDEX 1944
+  </item> 
+  <item> 
+  INDEX 1945
+  </item> 
+  <item> 
+  INDEX 1946
+  </item> 
+  <item> 
+  INDEX 1947
+  </item> 
+  <item> 
+  INDEX 1948
+  </item> 
+  <item> 
+  INDEX 1949
+  </item> 
+  <item> 
+  INDEX 1950
+  </item> 
+  <item> 
+  INDEX 1951
+  </item> 
+  <item> 
+  INDEX 1952
+  </item> 
+  <item> 
+  INDEX 1953
+  </item> 
+  <item> 
+  INDEX 1954
+  </item> 
+  <item> 
+  INDEX 1955
+  </item> 
+  <item> 
+  INDEX 1956
+  </item> 
+  <item> 
+  INDEX 1957
+  </item> 
+  <item> 
+  INDEX 1958
+  </item> 
+  <item> 
+  INDEX 1959
+  </item> 
+  <item> 
+  INDEX 1960
+  </item> 
+  <item> 
+  INDEX 1961
+  </item> 
+  <item> 
+  INDEX 1962
+  </item> 
+  <item> 
+  INDEX 1963
+  </item> 
+  <item> 
+  INDEX 1964
+  </item> 
+  <item> 
+  INDEX 1965
+  </item> 
+  <item> 
+  INDEX 1966
+  </item> 
+  <item> 
+  INDEX 1967
+  </item> 
+  <item> 
+  INDEX 1968
+  </item> 
+  <item> 
+  INDEX 1969
+  </item> 
+  <item> 
+  INDEX 1970
+  </item> 
+  <item> 
+  INDEX 1971
+  </item> 
+  <item> 
+  INDEX 1972
+  </item> 
+  <item> 
+  INDEX 1973
+  </item> 
+  <item> 
+  INDEX 1974
+  </item> 
+  <item> 
+  INDEX 1975
+  </item> 
+  <item> 
+  INDEX 1976
+  </item> 
+  <item> 
+  INDEX 1977
+  </item> 
+  <item> 
+  INDEX 1978
+  </item> 
+  <item> 
+  INDEX 1979
+  </item> 
+  <item> 
+  INDEX 1980
+  </item> 
+  <item> 
+  INDEX 1981
+  </item> 
+  <item> 
+  INDEX 1982
+  </item> 
+  <item> 
+  INDEX 1983
+  </item> 
+  <item> 
+  INDEX 1984
+  </item> 
+  <item> 
+  INDEX 1985
+  </item> 
+  <item> 
+  INDEX 1986
+  </item> 
+  <item> 
+  INDEX 1987
+  </item> 
+  <item> 
+  INDEX 1988
+  </item> 
+  <item> 
+  INDEX 1989
+  </item> 
+  <item> 
+  INDEX 1990
+  </item> 
+  <item> 
+  INDEX 1991
+  </item> 
+  <item> 
+  INDEX 1992
+  </item> 
+  <item> 
+  INDEX 1993
+  </item> 
+  <item> 
+  INDEX 1994
+  </item> 
+  <item> 
+  INDEX 1995
+  </item> 
+  <item> 
+  INDEX 1996
+  </item> 
+  <item> 
+  INDEX 1997
+  </item> 
+  <item> 
+  INDEX 1998
+  </item> 
+  <item> 
+  INDEX 1999
+  </item> 
+  <item> 
+  INDEX 2000
+  </item> 
+  <item> 
+  INDEX 2001
+  </item> 
+  <item> 
+  INDEX 2002
+  </item> 
+  <item> 
+  INDEX 2003
+  </item> 
+  <item> 
+  INDEX 2004
+  </item> 
+  <item> 
+  INDEX 2005
+  </item> 
+  <item> 
+  INDEX 2006
+  </item> 
+  <item> 
+  INDEX 2007
+  </item> 
+  <item> 
+  INDEX 2008
+  </item> 
+  <item> 
+  INDEX 2009
+  </item> 
+  <item> 
+  INDEX 2010
+  </item> 
+  <item> 
+  INDEX 2011
+  </item> 
+  <item> 
+  INDEX 2012
+  </item> 
+  <item> 
+  INDEX 2013
+  </item> 
+  <item> 
+  INDEX 2014
+  </item> 
+  <item> 
+  INDEX 2015
+  </item> 
+  <item> 
+  INDEX 2016
+  </item> 
+  <item> 
+  INDEX 2017
+  </item> 
+  <item> 
+  INDEX 2018
+  </item> 
+  <item> 
+  INDEX 2019
+  </item> 
+  <item> 
+  INDEX 2020
+  </item> 
+  <item> 
+  INDEX 2021
+  </item> 
+  <item> 
+  INDEX 2022
+  </item> 
+  <item> 
+  INDEX 2023
+  </item> 
+  <item> 
+  INDEX 2024
+  </item> 
+  <item> 
+  INDEX 2025
+  </item> 
+  <item> 
+  INDEX 2026
+  </item> 
+  <item> 
+  INDEX 2027
+  </item> 
+  <item> 
+  INDEX 2028
+  </item> 
+  <item> 
+  INDEX 2029
+  </item> 
+  <item> 
+  INDEX 2030
+  </item> 
+  <item> 
+  INDEX 2031
+  </item> 
+  <item> 
+  INDEX 2032
+  </item> 
+  <item> 
+  INDEX 2033
+  </item> 
+  <item> 
+  INDEX 2034
+  </item> 
+  <item> 
+  INDEX 2035
+  </item> 
+  <item> 
+  INDEX 2036
+  </item> 
+  <item> 
+  INDEX 2037
+  </item> 
+  <item> 
+  INDEX 2038
+  </item> 
+  <item> 
+  INDEX 2039
+  </item> 
+  <item> 
+  INDEX 2040
+  </item> 
+  <item> 
+  INDEX 2041
+  </item> 
+  <item> 
+  INDEX 2042
+  </item> 
+  <item> 
+  INDEX 2043
+  </item> 
+  <item> 
+  INDEX 2044
+  </item> 
+  <item> 
+  INDEX 2045
+  </item> 
+  <item> 
+  INDEX 2046
+  </item> 
+  <item> 
+  INDEX 2047
+  </item> 
+  <item> 
+  INDEX 2048
+  </item> 
+  <item> 
+  INDEX 2049
+  </item> 
+  <item> 
+  INDEX 2050
+  </item> 
+  <item> 
+  INDEX 2051
+  </item> 
+  <item> 
+  INDEX 2052
+  </item> 
+  <item> 
+  INDEX 2053
+  </item> 
+  <item> 
+  INDEX 2054
+  </item> 
+  <item> 
+  INDEX 2055
+  </item> 
+  <item> 
+  INDEX 2056
+  </item> 
+  <item> 
+  INDEX 2057
+  </item> 
+  <item> 
+  INDEX 2058
+  </item> 
+  <item> 
+  INDEX 2059
+  </item> 
+  SEQUENCE 486
   TIME 15001.810547
   </container> 
   <group> 

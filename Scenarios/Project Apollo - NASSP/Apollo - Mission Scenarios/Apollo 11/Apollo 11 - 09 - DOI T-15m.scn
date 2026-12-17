@@ -3894,7 +3894,7 @@ PANELSWITCHES_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 11 Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 365217.34375
+  LASTITEMTIME 365323.10375
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -7081,99 +7081,131 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 795
+  STATUS 1
   </item> 
   <item> 
   INDEX 796
+  STATUS 1
   </item> 
   <item> 
   INDEX 797
+  STATUS 1
   </item> 
   <item> 
   INDEX 798
+  STATUS 1
   </item> 
   <item> 
   INDEX 799
+  STATUS 1
   </item> 
   <item> 
   INDEX 800
+  STATUS 1
   </item> 
   <item> 
   INDEX 801
+  STATUS 1
   </item> 
   <item> 
   INDEX 802
+  STATUS 1
   </item> 
   <item> 
   INDEX 803
+  STATUS 1
   </item> 
   <item> 
   INDEX 804
+  STATUS 1
   </item> 
   <item> 
   INDEX 805
+  STATUS 1
   </item> 
   <item> 
   INDEX 806
+  STATUS 1
   </item> 
   <item> 
   INDEX 807
+  STATUS 1
   </item> 
   <item> 
   INDEX 808
+  STATUS 1
   </item> 
   <item> 
   INDEX 809
+  STATUS 1
   </item> 
   <item> 
   INDEX 810
+  STATUS 1
   </item> 
   <item> 
   INDEX 811
+  STATUS 1
   </item> 
   <item> 
   INDEX 812
+  STATUS 1
   </item> 
   <item> 
   INDEX 813
+  STATUS 1
   </item> 
   <item> 
   INDEX 814
+  STATUS 1
   </item> 
   <item> 
   INDEX 815
+  STATUS 1
   </item> 
   <item> 
   INDEX 816
+  STATUS 1
   </item> 
   <item> 
   INDEX 817
+  STATUS 1
   </item> 
   <item> 
   INDEX 818
+  STATUS 1
   </item> 
   <item> 
   INDEX 819
+  STATUS 1
   </item> 
   <item> 
   INDEX 820
+  STATUS 1
   </item> 
   <item> 
   INDEX 821
+  STATUS 1
   </item> 
   <item> 
   INDEX 822
+  STATUS 1
   </item> 
   <item> 
   INDEX 823
+  STATUS 1
   </item> 
   <item> 
   INDEX 824
+  STATUS 1
   </item> 
   <item> 
   INDEX 825
+  STATUS 1
   </item> 
   <item> 
   INDEX 826
+  STATUS 1
   </item> 
   <item> 
   INDEX 827
@@ -9179,7 +9211,49 @@ PANELSWITCHES_END
   <item> 
   INDEX 1494
   </item> 
-  SEQUENCE 795
+  <item> 
+  INDEX 1495
+  </item> 
+  <item> 
+  INDEX 1496
+  </item> 
+  <item> 
+  INDEX 1497
+  </item> 
+  <item> 
+  INDEX 1498
+  </item> 
+  <item> 
+  INDEX 1499
+  </item> 
+  <item> 
+  INDEX 1500
+  </item> 
+  <item> 
+  INDEX 1501
+  </item> 
+  <item> 
+  INDEX 1502
+  </item> 
+  <item> 
+  INDEX 1503
+  </item> 
+  <item> 
+  INDEX 1504
+  </item> 
+  <item> 
+  INDEX 1505
+  </item> 
+  <item> 
+  INDEX 1506
+  </item> 
+  <item> 
+  INDEX 1507
+  </item> 
+  <item> 
+  INDEX 1508
+  </item> 
+  SEQUENCE 827
   TIME 15001.702148
   </container> 
   <group> 
@@ -15539,9 +15613,9 @@ EVENTTIMER_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 11 LM Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 365212.34375
+  LASTITEMTIME 365323.135
   AUTOEXECUTESLOWDELAY 2.0
-  WAITFORCOMPLETION 1
+  WAITFORCOMPLETION 0
   <container> 
   INDEX 87
   <item> 
@@ -16024,7 +16098,10 @@ EVENTTIMER_END
   <item> 
   INDEX 147
   </item> 
-  SEQUENCE 35
+  <item> 
+  INDEX 148
+  </item> 
+  SEQUENCE 36
   TIME 364346.40625
   </container> 
   <container> 
@@ -17962,6 +18039,12 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 536
+  </item> 
+  <item> 
+  INDEX 537
+  </item> 
+  <item> 
+  INDEX 538
   </item> 
   SEQUENCE 321
   TIME 201602.828125

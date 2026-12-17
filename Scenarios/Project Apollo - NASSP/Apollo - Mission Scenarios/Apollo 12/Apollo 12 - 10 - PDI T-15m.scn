@@ -3958,7 +3958,7 @@ PANELSWITCHES_END
   FILE Doc\Project Apollo - NASSP\Checklists\Apollo 12 Checklists.xls
   COMPLETE 0
   FLASHING 0
-  LASTITEMTIME 396036.8125
+  LASTITEMTIME 396367.54125
   AUTOEXECUTESLOWDELAY 2.0
   WAITFORCOMPLETION 0
   <container> 
@@ -6902,162 +6902,215 @@ PANELSWITCHES_END
   </item> 
   <item> 
   INDEX 734
+  STATUS 1
   </item> 
   <item> 
   INDEX 735
+  STATUS 1
   </item> 
   <item> 
   INDEX 736
+  STATUS 1
   </item> 
   <item> 
   INDEX 737
+  STATUS 1
   </item> 
   <item> 
   INDEX 738
+  STATUS 1
   </item> 
   <item> 
   INDEX 739
+  STATUS 1
   </item> 
   <item> 
   INDEX 740
+  STATUS 1
   </item> 
   <item> 
   INDEX 741
+  STATUS 1
   </item> 
   <item> 
   INDEX 742
+  STATUS 1
   </item> 
   <item> 
   INDEX 743
+  STATUS 1
   </item> 
   <item> 
   INDEX 744
+  STATUS 1
   </item> 
   <item> 
   INDEX 745
+  STATUS 1
   </item> 
   <item> 
   INDEX 746
+  STATUS 1
   </item> 
   <item> 
   INDEX 747
+  STATUS 1
   </item> 
   <item> 
   INDEX 748
+  STATUS 1
   </item> 
   <item> 
   INDEX 749
+  STATUS 1
   </item> 
   <item> 
   INDEX 750
+  STATUS 1
   </item> 
   <item> 
   INDEX 751
+  STATUS 1
   </item> 
   <item> 
   INDEX 752
+  STATUS 1
   </item> 
   <item> 
   INDEX 753
+  STATUS 1
   </item> 
   <item> 
   INDEX 754
+  STATUS 1
   </item> 
   <item> 
   INDEX 755
+  STATUS 1
   </item> 
   <item> 
   INDEX 756
+  STATUS 1
   </item> 
   <item> 
   INDEX 757
+  STATUS 1
   </item> 
   <item> 
   INDEX 758
+  STATUS 1
   </item> 
   <item> 
   INDEX 759
+  STATUS 1
   </item> 
   <item> 
   INDEX 760
+  STATUS 1
   </item> 
   <item> 
   INDEX 761
+  STATUS 1
   </item> 
   <item> 
   INDEX 762
+  STATUS 1
   </item> 
   <item> 
   INDEX 763
+  STATUS 1
   </item> 
   <item> 
   INDEX 764
+  STATUS 1
   </item> 
   <item> 
   INDEX 765
+  STATUS 1
   </item> 
   <item> 
   INDEX 766
+  STATUS 1
   </item> 
   <item> 
   INDEX 767
+  STATUS 1
   </item> 
   <item> 
   INDEX 768
+  STATUS 1
   </item> 
   <item> 
   INDEX 769
+  STATUS 1
   </item> 
   <item> 
   INDEX 770
+  STATUS 1
   </item> 
   <item> 
   INDEX 771
+  STATUS 1
   </item> 
   <item> 
   INDEX 772
+  STATUS 1
   </item> 
   <item> 
   INDEX 773
+  STATUS 1
   </item> 
   <item> 
   INDEX 774
+  STATUS 1
   </item> 
   <item> 
   INDEX 775
+  STATUS 1
   </item> 
   <item> 
   INDEX 776
+  STATUS 1
   </item> 
   <item> 
   INDEX 777
+  STATUS 1
   </item> 
   <item> 
   INDEX 778
+  STATUS 1
   </item> 
   <item> 
   INDEX 779
+  STATUS 1
   </item> 
   <item> 
   INDEX 780
+  STATUS 1
   </item> 
   <item> 
   INDEX 781
+  STATUS 1
   </item> 
   <item> 
   INDEX 782
+  STATUS 1
   </item> 
   <item> 
   INDEX 783
+  STATUS 1
   </item> 
   <item> 
   INDEX 784
+  STATUS 1
   </item> 
   <item> 
   INDEX 785
+  STATUS 1
   </item> 
   <item> 
   INDEX 786
+  STATUS 1
   </item> 
   <item> 
   INDEX 787
@@ -10398,7 +10451,487 @@ PANELSWITCHES_END
   <item> 
   INDEX 1899
   </item> 
-  SEQUENCE 734
+  <item> 
+  INDEX 1900
+  </item> 
+  <item> 
+  INDEX 1901
+  </item> 
+  <item> 
+  INDEX 1902
+  </item> 
+  <item> 
+  INDEX 1903
+  </item> 
+  <item> 
+  INDEX 1904
+  </item> 
+  <item> 
+  INDEX 1905
+  </item> 
+  <item> 
+  INDEX 1906
+  </item> 
+  <item> 
+  INDEX 1907
+  </item> 
+  <item> 
+  INDEX 1908
+  </item> 
+  <item> 
+  INDEX 1909
+  </item> 
+  <item> 
+  INDEX 1910
+  </item> 
+  <item> 
+  INDEX 1911
+  </item> 
+  <item> 
+  INDEX 1912
+  </item> 
+  <item> 
+  INDEX 1913
+  </item> 
+  <item> 
+  INDEX 1914
+  </item> 
+  <item> 
+  INDEX 1915
+  </item> 
+  <item> 
+  INDEX 1916
+  </item> 
+  <item> 
+  INDEX 1917
+  </item> 
+  <item> 
+  INDEX 1918
+  </item> 
+  <item> 
+  INDEX 1919
+  </item> 
+  <item> 
+  INDEX 1920
+  </item> 
+  <item> 
+  INDEX 1921
+  </item> 
+  <item> 
+  INDEX 1922
+  </item> 
+  <item> 
+  INDEX 1923
+  </item> 
+  <item> 
+  INDEX 1924
+  </item> 
+  <item> 
+  INDEX 1925
+  </item> 
+  <item> 
+  INDEX 1926
+  </item> 
+  <item> 
+  INDEX 1927
+  </item> 
+  <item> 
+  INDEX 1928
+  </item> 
+  <item> 
+  INDEX 1929
+  </item> 
+  <item> 
+  INDEX 1930
+  </item> 
+  <item> 
+  INDEX 1931
+  </item> 
+  <item> 
+  INDEX 1932
+  </item> 
+  <item> 
+  INDEX 1933
+  </item> 
+  <item> 
+  INDEX 1934
+  </item> 
+  <item> 
+  INDEX 1935
+  </item> 
+  <item> 
+  INDEX 1936
+  </item> 
+  <item> 
+  INDEX 1937
+  </item> 
+  <item> 
+  INDEX 1938
+  </item> 
+  <item> 
+  INDEX 1939
+  </item> 
+  <item> 
+  INDEX 1940
+  </item> 
+  <item> 
+  INDEX 1941
+  </item> 
+  <item> 
+  INDEX 1942
+  </item> 
+  <item> 
+  INDEX 1943
+  </item> 
+  <item> 
+  INDEX 1944
+  </item> 
+  <item> 
+  INDEX 1945
+  </item> 
+  <item> 
+  INDEX 1946
+  </item> 
+  <item> 
+  INDEX 1947
+  </item> 
+  <item> 
+  INDEX 1948
+  </item> 
+  <item> 
+  INDEX 1949
+  </item> 
+  <item> 
+  INDEX 1950
+  </item> 
+  <item> 
+  INDEX 1951
+  </item> 
+  <item> 
+  INDEX 1952
+  </item> 
+  <item> 
+  INDEX 1953
+  </item> 
+  <item> 
+  INDEX 1954
+  </item> 
+  <item> 
+  INDEX 1955
+  </item> 
+  <item> 
+  INDEX 1956
+  </item> 
+  <item> 
+  INDEX 1957
+  </item> 
+  <item> 
+  INDEX 1958
+  </item> 
+  <item> 
+  INDEX 1959
+  </item> 
+  <item> 
+  INDEX 1960
+  </item> 
+  <item> 
+  INDEX 1961
+  </item> 
+  <item> 
+  INDEX 1962
+  </item> 
+  <item> 
+  INDEX 1963
+  </item> 
+  <item> 
+  INDEX 1964
+  </item> 
+  <item> 
+  INDEX 1965
+  </item> 
+  <item> 
+  INDEX 1966
+  </item> 
+  <item> 
+  INDEX 1967
+  </item> 
+  <item> 
+  INDEX 1968
+  </item> 
+  <item> 
+  INDEX 1969
+  </item> 
+  <item> 
+  INDEX 1970
+  </item> 
+  <item> 
+  INDEX 1971
+  </item> 
+  <item> 
+  INDEX 1972
+  </item> 
+  <item> 
+  INDEX 1973
+  </item> 
+  <item> 
+  INDEX 1974
+  </item> 
+  <item> 
+  INDEX 1975
+  </item> 
+  <item> 
+  INDEX 1976
+  </item> 
+  <item> 
+  INDEX 1977
+  </item> 
+  <item> 
+  INDEX 1978
+  </item> 
+  <item> 
+  INDEX 1979
+  </item> 
+  <item> 
+  INDEX 1980
+  </item> 
+  <item> 
+  INDEX 1981
+  </item> 
+  <item> 
+  INDEX 1982
+  </item> 
+  <item> 
+  INDEX 1983
+  </item> 
+  <item> 
+  INDEX 1984
+  </item> 
+  <item> 
+  INDEX 1985
+  </item> 
+  <item> 
+  INDEX 1986
+  </item> 
+  <item> 
+  INDEX 1987
+  </item> 
+  <item> 
+  INDEX 1988
+  </item> 
+  <item> 
+  INDEX 1989
+  </item> 
+  <item> 
+  INDEX 1990
+  </item> 
+  <item> 
+  INDEX 1991
+  </item> 
+  <item> 
+  INDEX 1992
+  </item> 
+  <item> 
+  INDEX 1993
+  </item> 
+  <item> 
+  INDEX 1994
+  </item> 
+  <item> 
+  INDEX 1995
+  </item> 
+  <item> 
+  INDEX 1996
+  </item> 
+  <item> 
+  INDEX 1997
+  </item> 
+  <item> 
+  INDEX 1998
+  </item> 
+  <item> 
+  INDEX 1999
+  </item> 
+  <item> 
+  INDEX 2000
+  </item> 
+  <item> 
+  INDEX 2001
+  </item> 
+  <item> 
+  INDEX 2002
+  </item> 
+  <item> 
+  INDEX 2003
+  </item> 
+  <item> 
+  INDEX 2004
+  </item> 
+  <item> 
+  INDEX 2005
+  </item> 
+  <item> 
+  INDEX 2006
+  </item> 
+  <item> 
+  INDEX 2007
+  </item> 
+  <item> 
+  INDEX 2008
+  </item> 
+  <item> 
+  INDEX 2009
+  </item> 
+  <item> 
+  INDEX 2010
+  </item> 
+  <item> 
+  INDEX 2011
+  </item> 
+  <item> 
+  INDEX 2012
+  </item> 
+  <item> 
+  INDEX 2013
+  </item> 
+  <item> 
+  INDEX 2014
+  </item> 
+  <item> 
+  INDEX 2015
+  </item> 
+  <item> 
+  INDEX 2016
+  </item> 
+  <item> 
+  INDEX 2017
+  </item> 
+  <item> 
+  INDEX 2018
+  </item> 
+  <item> 
+  INDEX 2019
+  </item> 
+  <item> 
+  INDEX 2020
+  </item> 
+  <item> 
+  INDEX 2021
+  </item> 
+  <item> 
+  INDEX 2022
+  </item> 
+  <item> 
+  INDEX 2023
+  </item> 
+  <item> 
+  INDEX 2024
+  </item> 
+  <item> 
+  INDEX 2025
+  </item> 
+  <item> 
+  INDEX 2026
+  </item> 
+  <item> 
+  INDEX 2027
+  </item> 
+  <item> 
+  INDEX 2028
+  </item> 
+  <item> 
+  INDEX 2029
+  </item> 
+  <item> 
+  INDEX 2030
+  </item> 
+  <item> 
+  INDEX 2031
+  </item> 
+  <item> 
+  INDEX 2032
+  </item> 
+  <item> 
+  INDEX 2033
+  </item> 
+  <item> 
+  INDEX 2034
+  </item> 
+  <item> 
+  INDEX 2035
+  </item> 
+  <item> 
+  INDEX 2036
+  </item> 
+  <item> 
+  INDEX 2037
+  </item> 
+  <item> 
+  INDEX 2038
+  </item> 
+  <item> 
+  INDEX 2039
+  </item> 
+  <item> 
+  INDEX 2040
+  </item> 
+  <item> 
+  INDEX 2041
+  </item> 
+  <item> 
+  INDEX 2042
+  </item> 
+  <item> 
+  INDEX 2043
+  </item> 
+  <item> 
+  INDEX 2044
+  </item> 
+  <item> 
+  INDEX 2045
+  </item> 
+  <item> 
+  INDEX 2046
+  </item> 
+  <item> 
+  INDEX 2047
+  </item> 
+  <item> 
+  INDEX 2048
+  </item> 
+  <item> 
+  INDEX 2049
+  </item> 
+  <item> 
+  INDEX 2050
+  </item> 
+  <item> 
+  INDEX 2051
+  </item> 
+  <item> 
+  INDEX 2052
+  </item> 
+  <item> 
+  INDEX 2053
+  </item> 
+  <item> 
+  INDEX 2054
+  </item> 
+  <item> 
+  INDEX 2055
+  </item> 
+  <item> 
+  INDEX 2056
+  </item> 
+  <item> 
+  INDEX 2057
+  </item> 
+  <item> 
+  INDEX 2058
+  </item> 
+  <item> 
+  INDEX 2059
+  </item> 
+  SEQUENCE 787
   TIME 15001.810547
   </container> 
   <group> 
@@ -17551,9 +18084,6 @@ EVENTTIMER_END
   <item> 
   INDEX 226
   </item> 
-  <item> 
-  INDEX 227
-  </item> 
   SEQUENCE 26
   TIME 395583.53125
   </container> 
@@ -19458,6 +19988,24 @@ EVENTTIMER_END
   </item> 
   <item> 
   INDEX 501
+  </item> 
+  <item> 
+  INDEX 502
+  </item> 
+  <item> 
+  INDEX 503
+  </item> 
+  <item> 
+  INDEX 504
+  </item> 
+  <item> 
+  INDEX 505
+  </item> 
+  <item> 
+  INDEX 506
+  </item> 
+  <item> 
+  INDEX 507
   </item> 
   SEQUENCE 394
   TIME 231003.921875
