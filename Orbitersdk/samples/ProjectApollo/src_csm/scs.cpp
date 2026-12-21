@@ -4987,6 +4987,10 @@ void EMS::TimeStep(double simdt) {
 	xaccG = xacc/constG;
 	dV = xacc * simdt * FPS;
 
+	// Scroll & RSI Lighting
+	CoilLogic();
+	ScrollRSILighting();
+
 	if (!IsPowered()) {
 		status = EMS_STATUS_OFF; 
 		return;
@@ -4997,10 +5001,6 @@ void EMS::TimeStep(double simdt) {
 		pt05GLightOn = false;
 		LiftVectLightOn = 0;
 	}
-
-	// Scroll & RSI Lighting
-	CoilLogic();
-	ScrollRSILighting();
 
 	// Turn on reset
 	if (status == EMS_STATUS_OFF && sat->EMSFunctionSwitch.GetState() != 0) {
