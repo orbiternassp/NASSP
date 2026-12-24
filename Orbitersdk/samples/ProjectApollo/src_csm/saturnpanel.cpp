@@ -275,7 +275,6 @@ void Saturn::ReleaseCustomCamera()
 {
 	if (hOpticsCustomCam)
 	{
-		gcCore *pCore = gcGetCoreInterface();
 		if (pCore) pCore->DeleteCustomCamera(hOpticsCustomCam);
 		hOpticsCustomCam = NULL;
 	}
