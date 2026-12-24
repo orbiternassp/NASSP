@@ -681,6 +681,7 @@ void CMOptics::UpdateCMVCOptics()
 	}
 
 	// If we are not in VC return
+	if (!sat->InVC) return;
 	if (!sat->vcmesh) return;
 	if (oapiGetFocusInterface() != sat) return;
 

@@ -617,6 +617,7 @@ Saturn::~Saturn()
 
 	ReleaseSurfaces();
 	ReleaseSurfacesVC();
+	ReleaseCustomCamera();
 
 	if (sivb)
 	{

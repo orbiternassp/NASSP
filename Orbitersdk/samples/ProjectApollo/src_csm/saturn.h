@@ -994,6 +994,7 @@ public:
 	///
 	void InitVC();
 	void ReleaseSurfacesVC();
+	void ReleaseCustomCamera();
 	void RegisterActiveAreas();
 
 	void PanelSwitchToggled(TwoPositionSwitch *s);
