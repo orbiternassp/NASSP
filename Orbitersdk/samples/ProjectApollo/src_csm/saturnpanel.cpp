@@ -267,12 +267,24 @@ void Saturn::RedrawPanel_MFDButton(SURFHANDLE surf, int mfd, int side, int xoffs
 	oapiReleaseSketchpad (skp);
 }
 
+//
+// Release Custom Camera.
+//
+
+void Saturn::ReleaseCustomCamera()
+{
+	if (hOpticsCustomCam)
+	{
+		if (pCore) pCore->DeleteCustomCamera(hOpticsCustomCam);
+		hOpticsCustomCam = NULL;
+	}
+}
 
 //
 // Free all allocated surfaces.
 //
 
-void Saturn::ReleaseSurfaces ()
+void Saturn::ReleaseSurfaces()
 {
 	for (int i = 0; i < nsurf; i++) {
 		if (srf[i]) {
@@ -698,6 +710,7 @@ bool Saturn::clbkLoadPanel (int id) {
 	// Release all surfaces
 	//
 	ReleaseSurfaces();
+	ReleaseCustomCamera();
 
 	//
 	// Should we display a panel for unmanned flights?
