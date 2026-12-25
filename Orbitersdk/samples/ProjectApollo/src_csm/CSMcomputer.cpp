@@ -681,7 +681,6 @@ void CMOptics::UpdateCMVCOptics()
 	}
 
 	// If we are not in VC return
-	if (!sat->InVC) return;
 	if (!sat->vcmesh) return;
 	if (oapiGetFocusInterface() != sat) return;
 
@@ -764,6 +763,7 @@ void CMOptics::UpdateCMVCOptics()
 		normalise(localDir);
 		normalise(localUp);
 
+		if (!sat->InVC) return;
 		UpdateOpticsCustomCam(camPos, localDir, localUp);
 
 		// Superimposing using Sketchpad3 in Orbiter2016Beta or Sketchpad(DrawAPi) in OpenOrbiter
