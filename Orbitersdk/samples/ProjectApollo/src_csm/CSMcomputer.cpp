@@ -763,6 +763,7 @@ void CMOptics::UpdateCMVCOptics()
 		normalise(localDir);
 		normalise(localUp);
 
+		if (!sat->InVC) return;
 		UpdateOpticsCustomCam(camPos, localDir, localUp);
 
 		// Superimposing using Sketchpad3 in Orbiter2016Beta or Sketchpad(DrawAPi) in OpenOrbiter
