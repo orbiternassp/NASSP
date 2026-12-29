@@ -42,7 +42,7 @@
 #define AID_RCS_HELIUM2_TALKBACK                            48
 #define AID_RCS_PROP1_TALKBACK                              49
 #define AID_RCS_PROP2_TALKBACK                              50
-#define AID_ABORT_BUTTON                                    51
+#define AID_ABORT_LIGHT                                     51
 #define AID_FUEL_DIGIT                                      52
 #define AID_SM_RCS_MODE                                     54
 #define AID_SPS_GIMBAL_SWITCHES                             55
@@ -296,7 +296,6 @@
 #define AID_MISSION_TIMER_SWITCHES                          528
 #define IDB_DSKY_DISP                                       529
 #define AID_FDAI_RIGHT                                      530
-#define IDB_FDAI_ROLLINDICATOR                              531
 #define IDB_FDAI_ROLL                                       532
 #define IDB_CWS_LIGHTS                                      533
 #define IDB_EVENT_TIMER                                     534
@@ -382,10 +381,10 @@
 #define AID_TELCOMSWITCHES                                  614
 #define IDB_CSMRIGHTWINDOWCOVER                             615
 #define AID_RIGHTWINDOWCOVER                                616
-#define AID_GNMODESWITCH                                    617
-#define AID_CONTROLLERSPEEDSWITCH                           618
+#define AID_GNZEROSWITCH                                    617
+#define AID_TELESCOPETRUNNIONSWITCH                         618
 #define AID_CONTROLLERCOUPLINGSWITCH                        619
-#define AID_CONTORLLERSWITCHES                              620
+#define AID_OPTICSMODESPEEDSWITCHES                         620
 #define AID_CONDITIONLAMPSSWITCH                            621
 #define AID_UPLINKTELEMETRYSWITCH                           622
 #define AID_LOWEREQUIPMENTBAYCWLIGHTS                       623
@@ -567,7 +566,6 @@
 #define IDB_CSM_MAIN_LEFT_PANEL                             851
 #define IDB_CSM_MAIN_RIGHT_PANEL                            852
 #define IDB_CSM_MAIN_MIDDLE_PANEL                           853
-#define IDB_SPS_INJ_VLV                                     854
 #define IDB_TELESCOPE_WIDE                                  855
 #define IDB_SEXTANT_WIDE                                    856
 #define IDB_THUMBWHEEL_GPI_PITCH                            857
@@ -759,12 +757,1006 @@
 #define AID_OPT_TRUNDISPLAY								   1044
 #define AID_LM_DP_GAUGE									   1045
 #define AID_HIGHGAINANTENNAMETERS						   1046
+#define IDB_EVENT_TIMER90								   1047
+#define IDB_DIGITAL90									   1048
+#define AID_EVENT_TIMER306                                 1049
+#define AID_MISSION_CLOCK306							   1050
+#define AID_PRESS_EQUAL_VALVE_HANDLE                       1051
+#define IDB_CSM_TUNNEL					                   1052
+#define IDB_CSM_TUNNEL_OPEN					               1053
+#define AID_FORWARD_HATCH								   1054
+#define IDB_CSM_LEFT_317_WINDOW                            1055
+#define IDB_CSM_PRESS_EQUAL_HANDLE                         1056
+#define AID_CSM_PANEL_181								   1057
+#define IDB_CSM_PANEL_181								   1058
+#define AID_CSM_PANEL_277								   1059
+#define IDB_CSM_PANEL_277								   1060
+#define AID_CSM_PANEL_278J								   1061
+#define IDB_CSM_PANEL_278_CSM112						   1062
+#define IDB_CSM_PANEL_278_CSM114						   1063
+#define IDB_INDICATOR90						               1064
+#define IDB_THREEPOSSWITCH90_RIGHT                         1065
+#define IDB_CRYO_SWITCHES_J                                1066
+#define IDB_CRYO_IND_J                                     1067
+#define IDB_SWITCHGUARDS90_RIGHT                           1068
+#define AID_DUMMY_PANEL_AREA							   1069
+
+// VC Active Areas
+#define AID_VC_SEATSCYCLE		                3000
+#define AID_VC_SIDEHATCH_HANDLE		            3001
+#define AID_VC_SIDEHATCH_GEARBOX_SEL	        3002
+#define AID_VC_SIDEHATCH_ACT_HANDLE_SEL	        3003
+#define AID_VC_SIDEHATCH_ACT_HANDLE_SEL_OPEN	3004
+#define AID_VC_SIDEHATCH_VENT_VALVE	            3005
+#define AID_VC_FWDHATCH_HANDLE		            3006
+#define AID_VC_FWDHATCH_PRESS_EQU_VLV		    3007
+#define AID_VC_SWITCH_P600_01		            3010
+#define AID_VC_SWITCH_P600_02		            3011
+#define AID_VC_COAS                             3012
+#define AID_VC_THC_HANDLE                       3013
+#define AID_VC_ORDEAL_ROT                       3014
+#define AID_VC_ALTIMETER                        3015
+#define AID_VC_SWITCH_P163_01                   3016
+#define AID_VC_SWITCH_PLVC                      3017
+
+// VC Active Areas (Panel 1)
+
+#define AID_VC_PANEL_1				    ((id >= 3100) && (id <= 3199))
+#define AID_VC_SWITCH_P1_01		        3101
+#define AID_VC_SWITCH_P1_02		        3102
+#define AID_VC_SWITCH_P1_03		        3103
+#define AID_VC_SWITCH_P1_04		        3104
+#define AID_VC_SWITCH_P1_05		        3105
+#define AID_VC_SWITCH_P1_06		        3106
+#define AID_VC_SWITCH_P1_07		        3107
+#define AID_VC_SWITCH_P1_08		        3108
+#define AID_VC_SWITCH_P1_09		        3109
+#define AID_VC_SWITCH_P1_10		        3110
+#define AID_VC_SWITCH_P1_11		        3111
+#define AID_VC_SWITCH_P1_12		        3112
+#define AID_VC_SWITCH_P1_13		        3113
+#define AID_VC_SWITCH_P1_14		        3114
+#define AID_VC_SWITCH_P1_15		        3115
+#define AID_VC_SWITCH_P1_16		        3116
+#define AID_VC_SWITCH_P1_17		        3117
+#define AID_VC_SWITCH_P1_18		        3118
+#define AID_VC_SWITCH_P1_19		        3119
+#define AID_VC_SWITCH_P1_20		        3120
+#define AID_VC_SWITCH_P1_21		        3121
+#define AID_VC_SWITCH_P1_22		        3122
+#define AID_VC_SWITCH_P1_23		        3123
+#define AID_VC_SWITCH_P1_24		        3124
+#define AID_VC_SWITCH_P1_25		        3125
+#define AID_VC_SWITCH_P1_26		        3126
+#define AID_VC_SWITCH_P1_27		        3127
+#define AID_VC_SWITCH_P1_28		        3128
+#define AID_VC_SWITCH_P1_29		        3129
+#define AID_VC_SWITCH_P1_30		        3130
+#define AID_VC_SWITCH_P1_31		        3131
+#define AID_VC_SWITCH_P1_32		        3132
+#define AID_VC_SWITCH_P1_33		        3133
+#define AID_VC_SWITCH_P1_34		        3134
+#define AID_VC_SWITCH_P1_35		        3135
+#define AID_VC_SWITCH_P1_36		        3136
+#define AID_VC_SWITCH_P1_37		        3137
+#define AID_VC_SWITCH_P1_38		        3138
+#define AID_VC_SWITCH_P1_39		        3139
+#define AID_VC_SWITCH_P1_40		        3140
+#define AID_VC_SWITCH_P1_41		        3141
+#define AID_VC_SWITCH_P1_42		        3142
+#define AID_VC_SWITCH_P1_43		        3143
+#define AID_VC_SWITCH_P1_44		        3144
+#define AID_VC_SWITCH_P1_45		        3145
+#define AID_VC_SWITCH_P1_46		        3146
+#define AID_VC_SWITCH_P1_47		        3147
+#define AID_VC_SWITCH_P1_48		        3148
+#define AID_VC_SWITCH_P1_49		        3149
+
+#define AID_VC_ROT_P1_01		        3150
+
+#define AID_VC_PUSHB_P1_01              3151
+#define AID_VC_PUSHB_P1_02              3152
+#define AID_VC_PUSHB_P1_03              3153
+#define AID_VC_PUSHB_P1_04              3154
+#define AID_VC_PUSHB_P1_05              3155
+#define AID_VC_PUSHB_P1_06              3156
+#define AID_VC_PUSHB_P1_07              3157
+#define AID_VC_PUSHB_P1_08              3158
+#define AID_VC_PUSHB_P1_09              3159
+#define AID_VC_PUSHB_P1_10              3160
+#define AID_VC_PUSHB_P1_11              3161
+
+#define AID_VC_TW_P1_01                 3163   // SPS Gimbal Pitch Thumbwheel
+#define AID_VC_TW_P1_02                 3164   // SPS Gimbal Yaw Thumbwheel
+
+#define AID_VC_FDAI_LEFT                3168
+#define AID_VC_MASTER_ALARM             3169
+#define AID_VC_LVENG_LIGHTS             3170
+#define AID_VC_EVENT_TIMER              3171
+#define AID_VC_EMS_SCROLL_LEO           3172
+#define AID_VC_SPS_LIGHT                3173
+#define AID_VC_PT05G_LIGHT              3174
+#define AID_VC_EMSDVDISPLAY             3175
+#define AID_VC_EMS_RSI_BKGRND           3176
+#define AID_VC_EMS_DVSET                3177
+#define AID_VC_SEQUENCERSWITCHES        3178
+#define AID_VC_ASCPROLL                 3179
+#define AID_VC_ASCPPITCH                3180
+#define AID_VC_ASCPYAW                  3181
+#define AID_VC_ASCPDISPLAYROLL          3182
+#define AID_VC_ASCPDISPLAYPITCH         3183
+#define AID_VC_ASCPDISPLAYYAW           3184
+#define AID_VC_POSTLDGVENTHANDLE        3185
+#define AID_VC_EMS_RSI                  3186
+#define AID_VC_ABORT_BUTTON				3187
+
+// VC Active Areas (Panel 325-326)
+#define AID_VC_ROT_P326_01		        3201
+#define AID_VC_ROT_P326_02		        3202
+#define AID_VC_ROT_P326_03		        3203
+#define AID_VC_ROT_P326_04		        3204
+#define AID_VC_ROT_P326_05		        3205
+#define AID_VC_ROT_P326_06		        3206
+
+#define AID_VC_Cab_Press_Rel_Handle1    3210
+#define AID_VC_Cab_Press_Rel_Handle2    3211
+#define AID_VC_Prim_Gly_Handle          3212
+#define AID_VC_Altimeter_Cover          3213
+#define AID_VC_Ordeal_Stowed			3214
+#define AID_VC_Waste_Disposal			3215
+#define AID_VC_Panel382_Cover			3216
+#define AID_VC_DSKY_Glareshade			3217
+#define AID_VC_EMSDV_Glareshade			3218
+#define AID_VC_AccelerometerCover		3219
+#define AID_VC_MissionTimer_Glareshade	3220
+#define AID_VC_Sextant_Eyepiece			3221
+#define AID_VC_Telescope_Eyepiece		3222
+
+// VC Active Areas (Panel 300/301/302/303/305)
+#define AID_VC_Panel300_SuitFlowValve_Handle	3223
+#define AID_VC_Panel301_SuitFlowValve_Handle 	3224
+#define AID_VC_Panel302_SuitFlowValve_Handle 	3225
+#define AID_VC_Rot_Panel303 					3226
+#define AID_VC_Panel305_FootPrepWater_Lever02	3227
+#define AID_VC_Panel305_FootPrepWater_Lever01	3228
+
+// VC Active Areas (Panel 2)
+#define AID_VC_PANEL_2			((id >= 4800) && (id <= 4999))
+#define AID_VC_PUSHB_P2_01      4801    // DSKY key Verb
+#define AID_VC_PUSHB_P2_02      4802    // DSKY key Noun
+#define AID_VC_PUSHB_P2_03      4803    // DSKY key +
+#define AID_VC_PUSHB_P2_04      4804    // DSKY key -
+#define AID_VC_PUSHB_P2_05      4805    // DSKY key 0
+#define AID_VC_PUSHB_P2_06      4806    // DSKY key 1
+#define AID_VC_PUSHB_P2_07      4807    // DSKY key 2
+#define AID_VC_PUSHB_P2_08      4808    // DSKY key 3
+#define AID_VC_PUSHB_P2_09      4809    // DSKY key 4
+#define AID_VC_PUSHB_P2_10      4810    // DSKY key 5
+#define AID_VC_PUSHB_P2_11      4811    // DSKY key 6
+#define AID_VC_PUSHB_P2_12      4812    // DSKY key 7
+#define AID_VC_PUSHB_P2_13      4813    // DSKY key 8
+#define AID_VC_PUSHB_P2_14      4814    // DSKY key 9
+#define AID_VC_PUSHB_P2_15      4815    // DSKY key Clear
+#define AID_VC_PUSHB_P2_16      4816    // DSKY key Pro
+#define AID_VC_PUSHB_P2_17      4817    // DSKY key k. rel
+#define AID_VC_PUSHB_P2_18      4818    // DSKY key Enter
+#define AID_VC_PUSHB_P2_19      4819    // DSKY key Reset
+
+#define AID_VC_SWITCH_P2_01		4820
+#define AID_VC_SWITCH_P2_02	    4821
+#define AID_VC_SWITCH_P2_03		4822
+#define AID_VC_SWITCH_P2_04		4823
+#define AID_VC_SWITCH_P2_05	    4824
+#define AID_VC_SWITCH_P2_06		4825
+#define AID_VC_SWITCH_P2_07		4826
+#define AID_VC_SWITCH_P2_08		4827
+#define AID_VC_SWITCH_P2_09		4828
+#define AID_VC_SWITCH_P2_10		4829
+#define AID_VC_SWITCH_P2_11		4830
+#define AID_VC_SWITCH_P2_12		4831
+#define AID_VC_SWITCH_P2_13		4832
+#define AID_VC_SWITCH_P2_14		4833
+#define AID_VC_SWITCH_P2_15		4834
+#define AID_VC_SWITCH_P2_16		4835
+#define AID_VC_SWITCH_P2_17		4836
+#define AID_VC_SWITCH_P2_18		4837
+#define AID_VC_SWITCH_P2_19		4838
+#define AID_VC_SWITCH_P2_20		4839
+#define AID_VC_SWITCH_P2_21		4840
+#define AID_VC_SWITCH_P2_22		4841
+#define AID_VC_SWITCH_P2_23		4842
+#define AID_VC_SWITCH_P2_24		4843
+#define AID_VC_SWITCH_P2_25		4844
+#define AID_VC_SWITCH_P2_26		4845
+#define AID_VC_SWITCH_P2_27		4846
+#define AID_VC_SWITCH_P2_28		4847
+#define AID_VC_SWITCH_P2_29		4848
+#define AID_VC_SWITCH_P2_30		4849
+#define AID_VC_SWITCH_P2_31		4850
+#define AID_VC_SWITCH_P2_32		4851
+#define AID_VC_SWITCH_P2_33		4852
+#define AID_VC_SWITCH_P2_34		4853
+#define AID_VC_SWITCH_P2_35		4854
+#define AID_VC_SWITCH_P2_36		4855
+#define AID_VC_SWITCH_P2_37		4856
+#define AID_VC_SWITCH_P2_38		4857
+#define AID_VC_SWITCH_P2_39		4858
+#define AID_VC_SWITCH_P2_40		4859
+#define AID_VC_SWITCH_P2_41		4860
+#define AID_VC_SWITCH_P2_42		4861
+#define AID_VC_SWITCH_P2_43		4862
+#define AID_VC_SWITCH_P2_44		4863
+#define AID_VC_SWITCH_P2_45		4864
+#define AID_VC_SWITCH_P2_46		4865
+#define AID_VC_SWITCH_P2_47		4866
+#define AID_VC_SWITCH_P2_48		4867
+#define AID_VC_SWITCH_P2_49		4868
+#define AID_VC_SWITCH_P2_50		4869
+#define AID_VC_SWITCH_P2_51		4870
+#define AID_VC_SWITCH_P2_52		4871
+#define AID_VC_SWITCH_P2_53		4872
+#define AID_VC_SWITCH_P2_54		4873
+#define AID_VC_SWITCH_P2_55		4874
+#define AID_VC_SWITCH_P2_56		4875
+#define AID_VC_SWITCH_P2_57		4876
+#define AID_VC_SWITCH_P2_58		4877
+#define AID_VC_SWITCH_P2_59		4878
+#define AID_VC_SWITCH_P2_60		4879
+#define AID_VC_SWITCH_P2_61		4880
+#define AID_VC_SWITCH_P2_62		4881
+#define AID_VC_SWITCH_P2_63		4882
+#define AID_VC_SWITCH_P2_64		4883
+#define AID_VC_SWITCH_P2_65		4884
+#define AID_VC_SWITCH_P2_66		4885
+#define AID_VC_SWITCH_P2_67		4886
+#define AID_VC_SWITCH_P2_68		4887
+#define AID_VC_SWITCH_P2_69		4888
+#define AID_VC_SWITCH_P2_70		4889
+#define AID_VC_SWITCH_P2_71		4890
+#define AID_VC_SWITCH_P2_72		4891
+#define AID_VC_SWITCH_P2_73		4892
+#define AID_VC_SWITCH_P2_74		4893
+#define AID_VC_SWITCH_P2_75		4894
+#define AID_VC_SWITCH_P2_76		4895
+#define AID_VC_SWITCH_P2_77		4896
+#define AID_VC_SWITCH_P2_78		4897
+#define AID_VC_SWITCH_P2_79		4898
+#define AID_VC_SWITCH_P2_80		4899
+#define AID_VC_SWITCH_P2_81		4900
+#define AID_VC_SWITCH_P2_82		4901
+#define AID_VC_SWITCH_P2_83		4902
+#define AID_VC_SWITCH_P2_84		4903
+#define AID_VC_SWITCH_P2_85		4904
+#define AID_VC_SWITCH_P2_86		4905
+#define AID_VC_SWITCH_P2_87		4906
+#define AID_VC_SWITCH_P2_88		4907
+#define AID_VC_SWITCH_P2_89		4908
+#define AID_VC_SWITCH_P2_90		4909
+
+#define AID_VC_ROT_P2_01		4920
+#define AID_VC_ROT_P2_02	    4921
+#define AID_VC_ROT_P2_03		4922
+#define AID_VC_ROT_P2_04		4923
+
+#define AID_VC_TW_P2_01         4930
+
+#define AID_VC_FDAI_RIGHT       4940
+#define AID_VC_DSKY_LIGHTS      4941
+#define AID_VC_DSKY_DISPLAY     4942
+#define AID_VC_DSKY_KEY         4943
+#define AID_VC_MISSION_CLOCK    4944
+#define AID_VC_CWS_LIGHTS_LEFT  4945
+#define AID_VC_CWS_LIGHTS_RIGHT 4946
+#define AID_VC_RCS_HELIUM1_TB   4947
+#define AID_VC_RCS_HELIUM2_TB   4948
+#define AID_VC_RCS_PROP1_TB     4949
+#define AID_VC_RCS_PROP2_TB     4950
+#define AID_VC_ECSRADIATORIND   4951
+#define AID_VC_DOCKINGPROBEIND  4952
+
+// VC Active Areas (Panel 3)
+#define AID_VC_PANEL_3			((id >= 3300) && (id <= 3399))
+#define AID_VC_SWITCH_P3_01		3301
+#define AID_VC_SWITCH_P3_02		3302
+#define AID_VC_SWITCH_P3_03		3303
+#define AID_VC_SWITCH_P3_04		3304
+#define AID_VC_SWITCH_P3_05		3305
+#define AID_VC_SWITCH_P3_06		3306
+#define AID_VC_SWITCH_P3_07		3307
+#define AID_VC_SWITCH_P3_08		3308
+#define AID_VC_SWITCH_P3_09		3309
+#define AID_VC_SWITCH_P3_10		3310
+#define AID_VC_SWITCH_P3_11		3311
+#define AID_VC_SWITCH_P3_12		3312
+#define AID_VC_SWITCH_P3_13		3313
+#define AID_VC_SWITCH_P3_14		3314
+#define AID_VC_SWITCH_P3_15		3315
+#define AID_VC_SWITCH_P3_16		3316
+#define AID_VC_SWITCH_P3_17		3317
+#define AID_VC_SWITCH_P3_18		3318
+#define AID_VC_SWITCH_P3_19		3319
+#define AID_VC_SWITCH_P3_20		3320
+#define AID_VC_SWITCH_P3_21		3321
+#define AID_VC_SWITCH_P3_22		3322
+#define AID_VC_SWITCH_P3_23		3323
+#define AID_VC_SWITCH_P3_24		3324
+#define AID_VC_SWITCH_P3_25		3325
+#define AID_VC_SWITCH_P3_26		3326
+#define AID_VC_SWITCH_P3_27		3327
+#define AID_VC_SWITCH_P3_28		3328
+#define AID_VC_SWITCH_P3_29		3329
+#define AID_VC_SWITCH_P3_30		3330
+#define AID_VC_SWITCH_P3_31		3331
+#define AID_VC_SWITCH_P3_32		3332
+#define AID_VC_SWITCH_P3_33		3333
+#define AID_VC_SWITCH_P3_34		3334
+#define AID_VC_SWITCH_P3_35		3335
+#define AID_VC_SWITCH_P3_36		3336
+#define AID_VC_SWITCH_P3_37		3337
+#define AID_VC_SWITCH_P3_38		3338
+#define AID_VC_SWITCH_P3_39		3339
+#define AID_VC_SWITCH_P3_40		3340
+#define AID_VC_SWITCH_P3_41		3341
+#define AID_VC_SWITCH_P3_42		3342
+#define AID_VC_SWITCH_P3_43		3343
+#define AID_VC_SWITCH_P3_44		3344
+#define AID_VC_SWITCH_P3_45		3345
+#define AID_VC_SWITCH_P3_46		3346
+#define AID_VC_SWITCH_P3_47		3347
+#define AID_VC_SWITCH_P3_48		3348
+#define AID_VC_SWITCH_P3_49		3349
+#define AID_VC_SWITCH_P3_50		3350
+#define AID_VC_SWITCH_P3_51		3351
+#define AID_VC_SWITCH_P3_52		3352
+#define AID_VC_SWITCH_P3_53		3353
+#define AID_VC_SWITCH_P3_54		3354
+#define AID_VC_SWITCH_P3_55		3355
+#define AID_VC_SWITCH_P3_56		3356
+#define AID_VC_SWITCH_P3_57		3357
+#define AID_VC_SWITCH_P3_58		3358
+#define AID_VC_SWITCH_P3_59		3359
+#define AID_VC_SWITCH_P3_60		3360
+#define AID_VC_SWITCH_P3_61		3361
+#define AID_VC_SWITCH_P3_62		3362
+#define AID_VC_SWITCH_P3_63		3363
+#define AID_VC_SWITCH_P3_64		3364
+
+#define AID_VC_ROT_P3_01		3370
+#define AID_VC_ROT_P3_02		3371
+#define AID_VC_ROT_P3_03		3372
+#define AID_VC_ROT_P3_04		3373
+#define AID_VC_ROT_P3_05		3374
+
+#define AID_VC_TW_P3_01         3377
+#define AID_VC_TW_P3_02         3378
+
+#define AID_VC_MASTER_ALARM2    3381
+#define AID_VC_FCPHRADTEMPIND   3382
+#define AID_VC_FCRADIATORSIND   3383
+#define ADI_VC_MAINBUSAIND      3384
+#define AID_VC_SPSHEVALVEIND    3385
+#define AID_VC_FCREACTANTSIND   3386
+#define AID_VC_TELECOMTB        3387
+#define AID_VC_SPS_OXID_PCT     3388
+#define AID_VC_SPS_FUEL_PCT     3389
+#define AID_VC_SPSOXIDFLOWIND   3390
+
+// VC Active Areas (Panel 4)
+#define AID_VC_PANEL_4			((id >= 3400) && (id <= 3499))
+#define AID_VC_SWITCH_P4_01		3401
+#define AID_VC_SWITCH_P4_02		3402
+#define AID_VC_SWITCH_P4_03		3403
+#define AID_VC_SWITCH_P4_04		3404
+#define AID_VC_SWITCH_P4_05		3405
+
+#define AID_VC_ROT_P4_01		3410
+
+#define AID_VC_CB_P4_01         3428
+#define AID_VC_CB_P4_02         3429
+#define AID_VC_CB_P4_03         3430
+#define AID_VC_CB_P4_04         3431
+#define AID_VC_CB_P4_05         3432
+#define AID_VC_CB_P4_06         3433
+#define AID_VC_CB_P4_07         3434
+#define AID_VC_CB_P4_08         3435
+#define AID_VC_CB_P4_09         3436
+#define AID_VC_CB_P4_10         3437
+#define AID_VC_CB_P4_11         3438
+#define AID_VC_CB_P4_12         3439
+
+// VC Active Areas (Panel 5)
+#define AID_VC_PANEL_5			((id >= 3500) && (id <= 3599))
+#define AID_VC_SWITCH_P5_01		3501
+#define AID_VC_SWITCH_P5_02		3502
+#define AID_VC_SWITCH_P5_03		3503
+#define AID_VC_SWITCH_P5_04		3504
+#define AID_VC_SWITCH_P5_05		3505
+#define AID_VC_SWITCH_P5_06		3506
+#define AID_VC_SWITCH_P5_07		3507
+#define AID_VC_SWITCH_P5_08		3508
+#define AID_VC_SWITCH_P5_09		3509
+#define AID_VC_SWITCH_P5_10		3510
+
+#define AID_VC_ROT_P5_01		3515
+#define AID_VC_ROT_P5_02		3516
+
+#define AID_VC_CB_P5_01         3528
+#define AID_VC_CB_P5_02         3529
+#define AID_VC_CB_P5_03         3530
+#define AID_VC_CB_P5_04         3531
+#define AID_VC_CB_P5_05         3532
+#define AID_VC_CB_P5_06         3533
+#define AID_VC_CB_P5_07         3534
+#define AID_VC_CB_P5_08         3535
+#define AID_VC_CB_P5_09         3536
+#define AID_VC_CB_P5_10         3537
+#define AID_VC_CB_P5_11         3538
+#define AID_VC_CB_P5_12         3539
+#define AID_VC_CB_P5_13         3540
+#define AID_VC_CB_P5_14         3541
+#define AID_VC_CB_P5_15         3542
+#define AID_VC_CB_P5_16         3543
+#define AID_VC_CB_P5_17         3544
+#define AID_VC_CB_P5_18         3545
+#define AID_VC_CB_P5_19         3546
+#define AID_VC_CB_P5_20         3547
+#define AID_VC_CB_P5_21         3548
+#define AID_VC_CB_P5_22         3549
+#define AID_VC_CB_P5_23         3550
+#define AID_VC_CB_P5_24         3551
+#define AID_VC_CB_P5_25         3552
+#define AID_VC_CB_P5_26         3553
+#define AID_VC_CB_P5_27         3554
+#define AID_VC_CB_P5_28         3555
+#define AID_VC_CB_P5_29         3556
+#define AID_VC_CB_P5_30         3557
+#define AID_VC_CB_P5_31         3558
+#define AID_VC_CB_P5_32         3559
+#define AID_VC_CB_P5_33         3560
+#define AID_VC_CB_P5_34         3561
+#define AID_VC_CB_P5_35         3562
+#define AID_VC_CB_P5_36         3563
+#define AID_VC_CB_P5_37         3564
+#define AID_VC_CB_P5_38         3565
+#define AID_VC_CB_P5_39         3566
+#define AID_VC_CB_P5_40         3567
+#define AID_VC_CB_P5_41         3568
+#define AID_VC_CB_P5_42         3569
+#define AID_VC_CB_P5_43         3570
+#define AID_VC_CB_P5_44         3571
+#define AID_VC_CB_P5_45         3572
+#define AID_VC_CB_P5_46         3573
+#define AID_VC_CB_P5_47         3574
+#define AID_VC_CB_P5_48         3575
+#define AID_VC_CB_P5_49         3576
+#define AID_VC_CB_P5_50         3577
+#define AID_VC_CB_P5_51         3578
+#define AID_VC_CB_P5_52         3579
+#define AID_VC_CB_P5_53         3580
+#define AID_VC_CB_P5_54         3581
+#define AID_VC_CB_P5_55         3582
+#define AID_VC_CB_P5_56         3583
+#define AID_VC_CB_P5_57         3584
+#define AID_VC_CB_P5_58         3585
+#define AID_VC_CB_P5_59         3586
+#define AID_VC_CB_P5_60         3587
+#define AID_VC_CB_P5_61         3588
+#define AID_VC_CB_P5_62         3589
+#define AID_VC_CB_P5_63         3590
+#define AID_VC_CB_P5_64         3591
+#define AID_VC_CB_P5_65         3592
+#define AID_VC_CB_P5_66         3593
+#define AID_VC_CB_P5_67         3594
+#define AID_VC_CB_P5_68         3595
+#define AID_VC_CB_P5_69         3596
+
+// VC Active Areas (Panel 6)
+#define AID_VC_PANEL_6			((id >= 3600) && (id <= 3699))
+#define AID_VC_SWITCH_P6_01		3601
+#define AID_VC_SWITCH_P6_02		3602
+#define AID_VC_SWITCH_P6_03		3603
+#define AID_VC_SWITCH_P6_04		3604
+#define AID_VC_SWITCH_P6_05		3605
+#define AID_VC_SWITCH_P6_06		3606
+#define AID_VC_SWITCH_P6_07		3607
+#define AID_VC_SWITCH_P6_08		3608
+
+#define AID_VC_TW_P6_01         3612
+#define AID_VC_TW_P6_02         3613
+#define AID_VC_TW_P6_03         3614
+#define AID_VC_TW_P6_04         3615
+#define AID_VC_TW_P6_05         3616
+#define AID_VC_TW_P6_06         3617
+
+// VC Active Areas (Panel 7)
+#define AID_VC_PANEL_7			((id >= 3700) && (id <= 3799))
+#define AID_VC_SWITCH_P7_01		3701
+#define AID_VC_SWITCH_P7_02		3702
+#define AID_VC_SWITCH_P7_03		3703
+#define AID_VC_SWITCH_P7_04		3704
+#define AID_VC_SWITCH_P7_05		3705
+#define AID_VC_SWITCH_P7_06		3706
+
+#define AID_VC_ROT_P7_01		3709
+#define AID_VC_ROT_P7_02		3710
+#define AID_VC_ROT_P7_03		3711
+#define AID_VC_ROT_P7_04		3712
+#define AID_VC_ROT_P7_05		3713
+
+// VC Active Areas (Panel 8)
+#define AID_VC_PANEL_8			((id >= 3800) && (id <= 3899))
+#define AID_VC_SWITCH_P8_01		3801
+#define AID_VC_SWITCH_P8_02		3802
+#define AID_VC_SWITCH_P8_03		3803
+#define AID_VC_SWITCH_P8_04		3804
+#define AID_VC_SWITCH_P8_05		3805
+#define AID_VC_SWITCH_P8_06		3806
+#define AID_VC_SWITCH_P8_07		3807
+#define AID_VC_SWITCH_P8_08		3808
+#define AID_VC_SWITCH_P8_09		3809
+#define AID_VC_SWITCH_P8_10		3810
+#define AID_VC_SWITCH_P8_11		3811
+#define AID_VC_SWITCH_P8_12		3812
+#define AID_VC_SWITCH_P8_13		3813
+#define AID_VC_SWITCH_P8_14		3814
+#define AID_VC_SWITCH_P8_15		3815
+#define AID_VC_SWITCH_P8_16		3816
+#define AID_VC_SWITCH_P8_17		3817
+#define AID_VC_SWITCH_P8_18		3818
+#define AID_VC_SWITCH_P8_19		3819
+#define AID_VC_SWITCH_P8_20		3820
+#define AID_VC_SWITCH_P8_21		3821
+#define AID_VC_SWITCH_P8_22		3822
+#define AID_VC_SWITCH_P8_23		3823
+#define AID_VC_SWITCH_P8_24		3824
+#define AID_VC_SWITCH_P8_25		3825
+
+#define AID_VC_CB_P8_01         3828
+#define AID_VC_CB_P8_02         3829
+#define AID_VC_CB_P8_03         3830
+#define AID_VC_CB_P8_04         3831
+#define AID_VC_CB_P8_05         3832
+#define AID_VC_CB_P8_06         3833
+#define AID_VC_CB_P8_07         3834
+#define AID_VC_CB_P8_08         3835
+#define AID_VC_CB_P8_09         3836
+#define AID_VC_CB_P8_10         3837
+#define AID_VC_CB_P8_11         3838
+#define AID_VC_CB_P8_12         3839
+#define AID_VC_CB_P8_13         3840
+#define AID_VC_CB_P8_14         3841
+#define AID_VC_CB_P8_15         3842
+#define AID_VC_CB_P8_16         3843
+#define AID_VC_CB_P8_17         3844
+#define AID_VC_CB_P8_18         3845
+#define AID_VC_CB_P8_19         3846
+#define AID_VC_CB_P8_20         3847
+#define AID_VC_CB_P8_21         3848
+#define AID_VC_CB_P8_22         3849
+#define AID_VC_CB_P8_23         3850
+#define AID_VC_CB_P8_24         3851
+#define AID_VC_CB_P8_25         3852
+#define AID_VC_CB_P8_26         3853
+#define AID_VC_CB_P8_27         3854
+#define AID_VC_CB_P8_28         3855
+#define AID_VC_CB_P8_29         3856
+#define AID_VC_CB_P8_30         3857
+#define AID_VC_CB_P8_31         3858
+#define AID_VC_CB_P8_32         3859
+#define AID_VC_CB_P8_33         3860
+#define AID_VC_CB_P8_34         3861
+#define AID_VC_CB_P8_35         3862
+#define AID_VC_CB_P8_36         3863
+#define AID_VC_CB_P8_37         3864
+#define AID_VC_CB_P8_38         3865
+#define AID_VC_CB_P8_39         3866
+#define AID_VC_CB_P8_40         3867
+#define AID_VC_CB_P8_41         3868
+#define AID_VC_CB_P8_42         3869
+#define AID_VC_CB_P8_43         3870
+#define AID_VC_CB_P8_44         3871
+#define AID_VC_CB_P8_45         3872
+#define AID_VC_CB_P8_46         3873
+#define AID_VC_CB_P8_47         3874
+#define AID_VC_CB_P8_48         3875
+#define AID_VC_CB_P8_49         3876
+#define AID_VC_CB_P8_50         3877
+#define AID_VC_CB_P8_51         3878
+#define AID_VC_CB_P8_52         3879
+#define AID_VC_CB_P8_53         3880
+#define AID_VC_CB_P8_54         3881
+#define AID_VC_CB_P8_55         3882
+#define AID_VC_CB_P8_56         3883
+#define AID_VC_CB_P8_57         3884
+#define AID_VC_CB_P8_58         3885
+#define AID_VC_CB_P8_59         3886
+#define AID_VC_CB_P8_60         3887
+#define AID_VC_CB_P8_61         3888
+#define AID_VC_CB_P8_62         3889
+#define AID_VC_CB_P8_63         3890
+#define AID_VC_CB_P8_64         3891
+#define AID_VC_CB_P8_65         3892
+#define AID_VC_CB_P8_66         3893
+#define AID_VC_CB_P8_67         3894
+
+#define AID_VC_ROT_P8_01		3897
+#define AID_VC_ROT_P8_02		3898
+#define AID_VC_ROT_P8_03		3899
+
+// VC Active Areas (Panel 9)
+#define AID_VC_PANEL_9			((id >= 3900) && (id <= 3999))
+#define AID_VC_SWITCH_P9_01		3901
+#define AID_VC_SWITCH_P9_02		3902
+#define AID_VC_SWITCH_P9_03		3903
+#define AID_VC_SWITCH_P9_04		3904
+#define AID_VC_SWITCH_P9_05		3905
+#define AID_VC_SWITCH_P9_06		3906
+#define AID_VC_SWITCH_P9_07		3907
+#define AID_VC_SWITCH_P9_08		3908
+#define AID_VC_SWITCH_P9_09		3909
+
+#define AID_VC_TW_P9_01         3912
+#define AID_VC_TW_P9_02         3913
+#define AID_VC_TW_P9_03         3914
+#define AID_VC_TW_P9_04         3915
+#define AID_VC_TW_P9_05         3916
+#define AID_VC_TW_P9_06         3917
+
+// VC Active Areas (Panel 13)
+#define AID_VC_PANEL_13			((id >= 4300) && (id <= 4399))
+#define AID_VC_SWITCH_P13_01		4301
+#define AID_VC_SWITCH_P13_02		4302
+#define AID_VC_SWITCH_P13_03		4303
+#define AID_VC_SWITCH_P13_04		4304
+#define AID_VC_SWITCH_P13_05		4305
+#define AID_VC_SWITCH_P13_06		4306
+
+// VC Active Areas (Panel 15)
+#define AID_VC_PANEL_15			((id >= 4500) && (id <= 4599))
+#define AID_VC_SWITCH_P15_01		4501
+#define AID_VC_SWITCH_P15_02		4502
+#define AID_VC_SWITCH_P15_03		4503
+#define AID_VC_SWITCH_P15_04		4504
+#define AID_VC_SWITCH_P15_05		4505
+
+// VC Active Areas (Panel 16)
+#define AID_VC_PANEL_16			((id >= 4600) && (id <= 4699))
+#define AID_VC_SWITCH_P16_01		4601
+#define AID_VC_SWITCH_P16_02		4602
+#define AID_VC_SWITCH_P16_03		4603
+
+// VC Active Areas (LEB Right wall)
+
+#define AID_VC_CB_LEB_R1_01         5101
+#define AID_VC_CB_LEB_R1_02         5102
+#define AID_VC_CB_LEB_R1_03         5103
+#define AID_VC_CB_LEB_R1_04         5104
+#define AID_VC_CB_LEB_R1_05         5105
+#define AID_VC_CB_LEB_R1_06         5106
+#define AID_VC_CB_LEB_R1_07         5107
+#define AID_VC_CB_LEB_R1_08         5108
+#define AID_VC_CB_LEB_R1_09         5109
+#define AID_VC_CB_LEB_R1_10         5110
+#define AID_VC_CB_LEB_R1_11         5111
+#define AID_VC_CB_LEB_R1_12         5112
+#define AID_VC_CB_LEB_R1_13         5113
+#define AID_VC_CB_LEB_R1_14         5114
+#define AID_VC_CB_LEB_R1_15         5115
+#define AID_VC_CB_LEB_R1_16         5116
+#define AID_VC_CB_LEB_R1_17         5117
+#define AID_VC_CB_LEB_R1_18         5118
+#define AID_VC_CB_LEB_R1_19         5119
+#define AID_VC_CB_LEB_R1_20         5120
+#define AID_VC_CB_LEB_R1_21         5121
+#define AID_VC_CB_LEB_R1_22         5122
+#define AID_VC_CB_LEB_R1_23         5123
+#define AID_VC_CB_LEB_R1_24         5124
+#define AID_VC_CB_LEB_R1_25         5125
+#define AID_VC_CB_LEB_R1_26         5126
+#define AID_VC_CB_LEB_R1_27         5127
+#define AID_VC_CB_LEB_R1_28         5128
+#define AID_VC_CB_LEB_R1_29         5129
+#define AID_VC_CB_LEB_R1_30         5130
+#define AID_VC_CB_LEB_R1_31         5131
+#define AID_VC_CB_LEB_R1_32         5132
+#define AID_VC_CB_LEB_R1_33         5133
+#define AID_VC_CB_LEB_R1_34         5134
+#define AID_VC_CB_LEB_R1_35         5135
+#define AID_VC_CB_LEB_R1_36         5136
+#define AID_VC_CB_LEB_R1_37         5137
+#define AID_VC_CB_LEB_R1_38         5138
+#define AID_VC_CB_LEB_R1_39         5139
+#define AID_VC_CB_LEB_R1_40         5140
+#define AID_VC_CB_LEB_R1_41         5141
+#define AID_VC_CB_LEB_R1_42         5142
+#define AID_VC_CB_LEB_R1_43         5143
+#define AID_VC_CB_LEB_R1_44         5144
+#define AID_VC_CB_LEB_R1_45         5145
+#define AID_VC_CB_LEB_R1_46         5146
+#define AID_VC_CB_LEB_R1_47         5147
+#define AID_VC_CB_LEB_R1_48         5148
+#define AID_VC_CB_LEB_R1_49         5149
+#define AID_VC_CB_LEB_R1_50         5150
+#define AID_VC_CB_LEB_R1_51         5151
+#define AID_VC_CB_LEB_R1_52         5152
+#define AID_VC_CB_LEB_R1_53         5153
+#define AID_VC_CB_LEB_R1_54         5154
+#define AID_VC_CB_LEB_R1_55         5155
+#define AID_VC_CB_LEB_R1_56         5156
+#define AID_VC_CB_LEB_R1_57         5157
+#define AID_VC_CB_LEB_R1_58         5158
+#define AID_VC_CB_LEB_R1_59         5159
+#define AID_VC_CB_LEB_R1_60         5160
+#define AID_VC_CB_LEB_R1_61         5161
+#define AID_VC_CB_LEB_R1_62         5162
+#define AID_VC_CB_LEB_R1_63         5163
+#define AID_VC_CB_LEB_R1_64         5164
+#define AID_VC_CB_LEB_R1_65         5165
+#define AID_VC_CB_LEB_R1_66         5166
+#define AID_VC_CB_LEB_R1_67         5167
+#define AID_VC_CB_LEB_R1_68         5168
+#define AID_VC_CB_LEB_R1_69         5169
+#define AID_VC_CB_LEB_R1_70         5170
+#define AID_VC_CB_LEB_R1_71         5171
+#define AID_VC_CB_LEB_R1_72         5172
+#define AID_VC_CB_LEB_R1_73         5173
+#define AID_VC_CB_LEB_R1_74         5174
+#define AID_VC_CB_LEB_R1_75         5175
+#define AID_VC_CB_LEB_R1_76         5176
+#define AID_VC_CB_LEB_R1_77         5177
+#define AID_VC_CB_LEB_R1_78         5178
+#define AID_VC_CB_LEB_R1_79         5179
+#define AID_VC_CB_LEB_R1_80         5180
+#define AID_VC_CB_LEB_R1_81         5181
+
+#define AID_VC_CB_LEB_R2_01         5201
+#define AID_VC_CB_LEB_R2_02         5202
+#define AID_VC_CB_LEB_R2_03         5203
+#define AID_VC_CB_LEB_R2_04         5204
+#define AID_VC_CB_LEB_R2_05         5205
+#define AID_VC_CB_LEB_R2_06         5206
+#define AID_VC_CB_LEB_R2_07         5207
+#define AID_VC_CB_LEB_R2_08         5208
+#define AID_VC_CB_LEB_R2_09         5209
+#define AID_VC_CB_LEB_R2_10         5210
+#define AID_VC_CB_LEB_R2_11         5211
+#define AID_VC_CB_LEB_R2_12         5212
+#define AID_VC_CB_LEB_R2_13         5213
+#define AID_VC_CB_LEB_R2_14         5214
+#define AID_VC_CB_LEB_R2_15         5215
+#define AID_VC_CB_LEB_R2_16         5216
+#define AID_VC_CB_LEB_R2_17         5217
+#define AID_VC_CB_LEB_R2_18         5218
+#define AID_VC_CB_LEB_R2_19         5219
+#define AID_VC_CB_LEB_R2_20         5220
+#define AID_VC_CB_LEB_R2_21         5221
+#define AID_VC_CB_LEB_R2_22         5222
+#define AID_VC_CB_LEB_R2_23         5223
+#define AID_VC_CB_LEB_R2_24         5224
+#define AID_VC_CB_LEB_R2_25         5225
+#define AID_VC_CB_LEB_R2_26         5226
+#define AID_VC_CB_LEB_R2_27         5227
+#define AID_VC_CB_LEB_R2_28         5228
+#define AID_VC_CB_LEB_R2_29         5229
+#define AID_VC_CB_LEB_R2_30         5230
+#define AID_VC_CB_LEB_R2_31         5231
+
+#define AID_VC_ROT_LEB_R_01         5250
+#define AID_VC_ROT_LEB_R_02         5251
+#define AID_VC_ROT_LEB_R_03         5252
+
+// VC Active Areas (LEB Left wall)
+
+#define AID_VC_ROT_LEB_L_01         5300
+#define AID_VC_ROT_LEB_L_02         5301
+#define AID_VC_ROT_LEB_L_03         5302
+#define AID_VC_ROT_LEB_L_04         5303
+#define AID_VC_ROT_LEB_L_05         5304
+#define AID_VC_ROT_LEB_L_06         5305
+#define AID_VC_ROT_LEB_L_07         5306
+#define AID_VC_ROT_LEB_L_08         5307
+#define AID_VC_ROT_LEB_L_09         5308
+#define AID_VC_ROT_LEB_L_10         5309
+#define AID_VC_ROT_LEB_L_11         5310
+#define AID_VC_ROT_LEB_L_12         5311
+#define AID_VC_ROT_LEB_L_13         5312
+#define AID_VC_ROT_LEB_L_14         5313
+#define AID_VC_ROT_LEB_L_15         5314
+#define AID_VC_ROT_LEB_L_16         5315
+#define AID_VC_ROT_LEB_L_17         5316
+#define AID_VC_ROT_LEB_L_18         5317
+#define AID_VC_ROT_LEB_L_19         5318
+#define AID_VC_ROT_LEB_L_20         5319
+#define AID_VC_ROT_LEB_L_21         5320
+#define AID_VC_ROT_LEB_L_22         5321
+
+#define AID_VC_PUSHB_LEB_L_01       5340
+#define AID_VC_PUSHB_LEB_L_02       5341
+#define AID_VC_PUSHB_LEB_L_03       5342
+#define AID_VC_PUSHB_LEB_L_04       5343
+
+// VC Active Areas (Panel 100)
+#define AID_VC_PANEL_100			((id >= 6000) && (id <= 6099))
+#define AID_VC_SWITCH_P100_01		6001
+#define AID_VC_SWITCH_P100_02		6002
+#define AID_VC_SWITCH_P100_03		6003
+#define AID_VC_SWITCH_P100_04		6004
+#define AID_VC_SWITCH_P100_05		6005
+#define AID_VC_SWITCH_P100_06		6006
+
+#define AID_VC_ROT_P100_01          6010
+#define AID_VC_ROT_P100_02          6011
+#define AID_VC_ROT_P100_03          6012
+
+// VC Active Areas (Panel 101)
+#define AID_VC_PANEL_101			((id >= 6100) && (id <= 6199))
+#define AID_VC_SWITCH_P101_01		6101
+#define AID_VC_SWITCH_P101_02		6102
+#define AID_VC_SWITCH_P101_03		6103
+#define AID_VC_SWITCH_P101_04		6104
+
+#define AID_VC_ROT_P101_01          6110
+#define AID_VC_ROT_P101_02          6111
+
+// VC Active Areas (Panel 122)
+
+#define AID_VC_PANEL_122			((id >= 6200) && (id <= 6299))
+#define AID_VC_SWITCH_P122_01		6201
+#define AID_VC_SWITCH_P122_02		6202
+#define AID_VC_SWITCH_P122_03		6203
+#define AID_VC_SWITCH_P122_04		6204
+#define AID_VC_SWITCH_P122_05		6205
+#define AID_VC_SWITCH_P122_06		6206
+#define AID_VC_SWITCH_P122_07		6207
+
+#define AID_VC_MASTER_ALARM3        6210
+#define AID_VC_OPT_SHAFTDISPLAY     6211
+#define AID_VC_OPT_TRUNDISPLAY      6212
+#define AID_VC_CWS_GNLIGHTS         6213
+#define AID_VC_DSKY_DISPLAY2        6214
+#define AID_VC_DSKY_LIGHTS2         6215
+
+#define AID_VC_PUSHB_P122_01      6220    // DSKY key Verb
+#define AID_VC_PUSHB_P122_02      6221    // DSKY key Noun
+#define AID_VC_PUSHB_P122_03      6222    // DSKY key +
+#define AID_VC_PUSHB_P122_04      6223    // DSKY key -
+#define AID_VC_PUSHB_P122_05      6224    // DSKY key 0
+#define AID_VC_PUSHB_P122_06      6225    // DSKY key 1
+#define AID_VC_PUSHB_P122_07      6226    // DSKY key 2
+#define AID_VC_PUSHB_P122_08      6227    // DSKY key 3
+#define AID_VC_PUSHB_P122_09      6228    // DSKY key 4
+#define AID_VC_PUSHB_P122_10      6229    // DSKY key 5
+#define AID_VC_PUSHB_P122_11      6230    // DSKY key 6
+#define AID_VC_PUSHB_P122_12      6231    // DSKY key 7
+#define AID_VC_PUSHB_P122_13      6232    // DSKY key 8
+#define AID_VC_PUSHB_P122_14      6233    // DSKY key 9
+#define AID_VC_PUSHB_P122_15      6234    // DSKY key Clear
+#define AID_VC_PUSHB_P122_16      6235    // DSKY key Pro
+#define AID_VC_PUSHB_P122_17      6236    // DSKY key k. rel
+#define AID_VC_PUSHB_P122_18      6237    // DSKY key Enter
+#define AID_VC_PUSHB_P122_19      6238    // DSKY key Reset
+
+#define AID_VC_PANEL_306			((id >= 6300) && (id <= 6399))
+#define AID_VC_SWITCH_P306_01		6301
+#define AID_VC_SWITCH_P306_02		6302
+#define AID_VC_SWITCH_P306_03		6303
+#define AID_VC_SWITCH_P306_04		6304
+#define AID_VC_SWITCH_P306_05		6305
+#define AID_VC_SWITCH_P306_06		6306
+#define AID_VC_SWITCH_P306_07		6307
+#define AID_VC_SWITCH_P306_08		6308
+
+#define AID_VC_MISSION_CLOCK306     6320
+#define AID_VC_EVENT_TIMER306       6321
+
+// Panel 10-12
+#define AID_VC_SWITCH_P10_01		6401
+#define AID_VC_SWITCH_P10_02		6402
+#define AID_VC_SWITCH_P10_03		6403
+#define AID_VC_SWITCH_P10_04		6404
+#define AID_VC_SWITCH_P10_05		6405
+#define AID_VC_SWITCH_P10_06		6406
+#define AID_VC_SWITCH_P10_07		6407
+#define AID_VC_SWITCH_P10_08		6408
+
+#define AID_VC_TW_P10_01         6412
+#define AID_VC_TW_P10_02         6413
+#define AID_VC_TW_P10_03         6414
+#define AID_VC_TW_P10_04         6415
+#define AID_VC_TW_P10_05         6416
+#define AID_VC_TW_P10_06         6417
+
+#define AID_VC_ROT_P12_01          6420
+
+// Cue Cards
+#define AID_VC_CUE_CARD_LOCATION_1	7000
+#define AID_VC_CUE_CARD_LOCATION_2	7001
+#define AID_VC_CUE_CARD_LOCATION_3	7002
+#define AID_VC_CUE_CARD_LOCATION_4A	7003
+#define AID_VC_CUE_CARD_LOCATION_5	7004
+#define AID_VC_CUE_CARD_LOCATION_6	7005
+#define AID_VC_CUE_CARD_LOCATION_7	7006
+#define AID_VC_CUE_CARD_LOCATION_8	7007
+#define AID_VC_CUE_CARD_LOCATION_9	7008
+#define AID_VC_CUE_CARD_LOCATION_10	7009
+#define AID_VC_CUE_CARD_LOCATION_11	7010
+#define AID_VC_CUE_CARD_LOCATION_12	7011
+#define AID_VC_CUE_CARD_LOCATION_13	7012
+#define AID_VC_CUE_CARD_LOCATION_14	7013
+#define AID_VC_CUE_CARD_LOCATION_15	7014
+#define AID_VC_CUE_CARD_LOCATION_16	7015
+#define AID_VC_CUE_CARD_LOCATION_17	7016
+#define AID_VC_CUE_CARD_LOCATION_4B	7017
+
+// CMVC Lighting
+#define AID_CMVC_LIGHTING 7019
+
+// Integral Lights Cue Card
+#define AID_VC_CUE_CARDS_LIGHTING  7020
+
+// Pointing arrow
+#define AID_CMVC_POINTINGARROW 7021
+
+// CMVC OPTICS 
+enum VCOptics {
+	AID_VC_OPTICS = 7030,
+	AID_VC_OPTICS_DSKY_VERB,
+	AID_VC_OPTICS_DSKY_NOUN,
+	AID_VC_OPTICS_DSKY_PLUS,
+	AID_VC_OPTICS_DSKY_MINUS,
+	AID_VC_OPTICS_DSKY_ZERO,
+	AID_VC_OPTICS_DSKY_ONE,
+	AID_VC_OPTICS_DSKY_TWO,
+	AID_VC_OPTICS_DSKY_THREE,
+	AID_VC_OPTICS_DSKY_FOUR,
+	AID_VC_OPTICS_DSKY_FIVE,
+	AID_VC_OPTICS_DSKY_SIX,
+	AID_VC_OPTICS_DSKY_SEVEN,
+	AID_VC_OPTICS_DSKY_EIGHT,
+	AID_VC_OPTICS_DSKY_NINE,
+	AID_VC_OPTICS_DSKY_CLR,
+	AID_VC_OPTICS_DSKY_PRO,
+	AID_VC_OPTICS_DSKY_KEYREL,
+	AID_VC_OPTICS_DSKY_ENTR,
+	AID_VC_OPTICS_DSKY_RESET,
+
+	AID_VC_OPTICS_ZERO_UP,
+	AID_VC_OPTICS_ZERO_DOWN,
+	AID_VC_OPTICS_TEL_TRUN_UP,
+	AID_VC_OPTICS_TEL_TRUN_DOWN,
+	AID_VC_OPTICS_COUPLING_UP,
+	AID_VC_OPTICS_COUPLING_DOWN,
+	AID_VC_OPTICS_MODE_UP,
+	AID_VC_OPTICS_MODE_DOWN,
+	AID_VC_OPTICS_SPEED_UP,
+	AID_VC_OPTICS_SPEED_DOWN,
+
+	AID_VC_OPTICS_LEFT_STICK_UP,
+	AID_VC_OPTICS_LEFT_STICK_DOWN,
+	AID_VC_OPTICS_LEFT_STICK_LEFT,
+	AID_VC_OPTICS_LEFT_STICK_RIGHT,
+	AID_VC_OPTICS_LEFT_STICK_ROTLEFT,
+	AID_VC_OPTICS_LEFT_STICK_ROTRIGHT,
+
+	AID_VC_OPTICS_RIGHT_STICK_UP,
+	AID_VC_OPTICS_RIGHT_STICK_DOWN,
+	AID_VC_OPTICS_RIGHT_STICK_LEFT,
+	AID_VC_OPTICS_RIGHT_STICK_RIGHT,
+
+	AID_VC_OPTICS_MARK_BUTTON,
+	AID_VC_OPTICS_REJECT_BUTTON,
+
+	AID_VC_OPTICS_HIDEPANELS,
+	AID_VC_OPTICS_DUALVIEW_FLASHING,
+	AID_VC_OPTICS_RETICLE_PLUS,
+	AID_VC_OPTICS_RETICLE_MINUS,
+};
 
 // Next default values for new objects
 //
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE                            1047
+#define _APS_NEXT_RESOURCE_VALUE                            1069
 #define _APS_NEXT_COMMAND_VALUE                             40001
 #define _APS_NEXT_CONTROL_VALUE                             1000
 #define _APS_NEXT_SYMED_VALUE                               10001

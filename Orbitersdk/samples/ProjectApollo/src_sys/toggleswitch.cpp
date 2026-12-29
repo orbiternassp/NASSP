@@ -25,15 +25,8 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "Orbitersdk.h"
-#include <stdio.h>
-#include <math.h>
-#include "soundlib.h"
-
-#include "nasspdefs.h"
-#include "nasspsound.h"
 
 #include "toggleswitch.h"
 
@@ -42,7 +35,7 @@
 #include "apolloguidance.h"
 #include "ioChannels.h"
 #include "powersource.h"
-#include "fdai.h"
+#include "FDAI.h"
 #include "scs.h"
 #include "connector.h"
 #include "checklistController.h"
@@ -53,7 +46,7 @@
 // Generic panel switch item.
 //
 
-PanelSwitchItem::PanelSwitchItem()
+PanelSwitchItem::PanelSwitchItem() : fInitialAnimState(0.0)
 
 {
 	Failed = false;
@@ -70,6 +63,13 @@ PanelSwitchItem::PanelSwitchItem()
 	doTimeStep = false;
 
 	callback = 0;
+
+	bHasAnimations = false;
+	bHasDirection = false;
+	bHasReference = false;
+	bHasMeshGroup = false;
+
+	reference = dir = arrowoffset = { 0,0,0 };
 }
 
 PanelSwitchItem::~PanelSwitchItem()
@@ -115,12 +115,66 @@ void PanelSwitchItem::SetState(int value)
 	state = value;
 }
 
+void PanelSwitchItem::DefineVCAnimations(UINT vc_idx)
+{
+}
+
+bool PanelSwitchItem::VerifyAnimations()
+{
+	bHasAnimations = true;
+	return true;
+}
+
+void PanelSwitchItem::SetReference(const VECTOR3& ref)
+{
+	bHasReference = true;
+	reference = ref;
+}
+
+void PanelSwitchItem::SetDirection(const VECTOR3& _dir)
+{
+	bHasDirection = true;
+	dir = _dir;
+}
+
+void PanelSwitchItem::SetArrowOffset(const VECTOR3 & _off)
+{
+	arrowoffset = _off;
+}
+
+void PanelSwitchItem::SetReference(const VECTOR3& ref, const VECTOR3& dir)
+{
+	bHasReference = true;
+	bHasDirection = true;
+	reference = ref;
+	this->dir = dir;
+}
+
+void PanelSwitchItem::SetInitialAnimState(double fState)
+{
+	fInitialAnimState = fState;
+}
+
+const VECTOR3& PanelSwitchItem::GetReference() const
+{
+	return reference;
+}
+
+VECTOR3 PanelSwitchItem::GetChecklistReference() const
+{
+	return (reference + arrowoffset);
+}
+
+const VECTOR3& PanelSwitchItem::GetDirection() const
+{
+	return dir;
+}
 
 //
 // Generic toggle switch.
 //
 
-ToggleSwitch::ToggleSwitch() {
+TwoPositionSwitch::TwoPositionSwitch() {
 
 	x = 0;
 	y = 0;
@@ -138,16 +192,18 @@ ToggleSwitch::ToggleSwitch() {
 
 	Active = true;
 	Held = false;
-	Sideways = false;
+	Sideways = 0;
 	delayTime = 0;
 	resetTime = 0;
+
+	anim_switch = NULL;
+	grpIndex = 0;
 }
 
-ToggleSwitch::~ToggleSwitch() {
-	Sclick.done();
+TwoPositionSwitch::~TwoPositionSwitch() {
 }
 
-void ToggleSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int springloaded, char *dname) {
+void TwoPositionSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int springloaded, char *dname) {
 
 	name = n;
 	state = defaultState;
@@ -157,7 +213,7 @@ void ToggleSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defau
 	DisplayName = dname;
 }
 
-void ToggleSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, int xoffset, int yoffset)
+void TwoPositionSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, int xoffset, int yoffset)
 
 {
 	x = xp;
@@ -178,7 +234,7 @@ void ToggleSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDL
 	InitSound(switchRow->panelSwitches->soundlib);
 }
 
-void ToggleSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SoundLib &s, int xoffset, int yoffset) {
+void TwoPositionSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SoundLib &s, int xoffset, int yoffset) {
 
 	x = xp;
 	y = yp;
@@ -191,13 +247,13 @@ void ToggleSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SoundLib 
 	InitSound(&s);
 }
 
-void ToggleSwitch::InitSound(SoundLib *s) {
+void TwoPositionSwitch::InitSound(SoundLib *s) {
 
 	if (!Sclick.isValid())
-		s->LoadSound(Sclick, CLICK_SOUND);
+		s->LoadSound(Sclick, CLICK_SOUND, INTERNAL_ONLY);
 }
 
-bool ToggleSwitch::SwitchTo(int newState, bool dontspring) {
+bool TwoPositionSwitch::SwitchTo(int newState, bool dontspring) {
 
 	if (Active)
 	{
@@ -232,7 +288,7 @@ bool ToggleSwitch::SwitchTo(int newState, bool dontspring) {
 	return false;
 }
 
-unsigned int ToggleSwitch::GetFlags()
+unsigned int TwoPositionSwitch::GetFlags()
 
 {
 	ToggleSwitchFlags fs;
@@ -242,7 +298,7 @@ unsigned int ToggleSwitch::GetFlags()
 	return fs.flags;
 }
 
-void ToggleSwitch::SetFlags(unsigned int f)
+void TwoPositionSwitch::SetFlags(unsigned int f)
 
 {
 	ToggleSwitchFlags fs;
@@ -252,7 +308,7 @@ void ToggleSwitch::SetFlags(unsigned int f)
 	Held = (fs.Held != 0);
 }
 
-bool ToggleSwitch::DoCheckMouseClick(int event, int mx, int my) {
+bool TwoPositionSwitch::DoCheckMouseClick(int event, int mx, int my) {
 
 	int OldState = state;
 
@@ -300,7 +356,7 @@ bool ToggleSwitch::DoCheckMouseClick(int event, int mx, int my) {
 	return true;
 }
 
-bool ToggleSwitch::CheckMouseClick(int event, int mx, int my) {
+bool TwoPositionSwitch::CheckMouseClick(int event, int mx, int my) {
 
 	if (visible)
 		return DoCheckMouseClick(event, mx, my);
@@ -308,10 +364,33 @@ bool ToggleSwitch::CheckMouseClick(int event, int mx, int my) {
 		return false;
 }
 
-void ToggleSwitch::DoDrawSwitch(SURFHANDLE DrawSurface)
+bool TwoPositionSwitch::DoCheckMouseClickVC(int event, VECTOR3 &p)
+{
+	int mx, my;
+
+	mx = x + int(p.x * width);
+	my = y + int(p.y * height);
+
+	return CheckMouseClick(event, mx, my);
+}
+
+bool TwoPositionSwitch::CheckMouseClickVC(int event, VECTOR3 &p)
+{
+	return DoCheckMouseClickVC(event, p);
+}
+
+void TwoPositionSwitch::VesimSwitchTo(int newState)
+{
+	if (newState != state) {
+		SwitchTo(newState, true);
+		Sclick.play();
+	}
+}
+
+void TwoPositionSwitch::DoDrawSwitch(SURFHANDLE DrawSurface)
 
 {
-	if (IsUp())
+	if (state == TOGGLESWITCH_UP)
 	{
 		oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset, width, height, SURF_PREDEF_CK);
 	}
@@ -321,11 +400,30 @@ void ToggleSwitch::DoDrawSwitch(SURFHANDLE DrawSurface)
 	}
 }
 
-void ToggleSwitch::DrawSwitch(SURFHANDLE DrawSurface)
+void TwoPositionSwitch::DrawSwitch(SURFHANDLE DrawSurface)
 
 {
 	if (visible) 
 		DoDrawSwitch(DrawSurface);
+}
+
+void TwoPositionSwitch::DrawSwitchVC(int id, int event, SURFHANDLE surf)
+{
+	if (!bHasAnimations) return;
+
+	if (state == TOGGLESWITCH_UP) {
+		OurVessel->SetAnimation(anim_switch, 1.0);
+	}
+	else
+	{
+		OurVessel->SetAnimation(anim_switch, 0.0);
+	}
+}
+
+void TwoPositionSwitch::DefineMeshGroup(UINT _grpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
 }
 
 //
@@ -333,7 +431,7 @@ void ToggleSwitch::DrawSwitch(SURFHANDLE DrawSurface)
 // flashing is currently active.
 //
 
-void ToggleSwitch::DrawFlash(SURFHANDLE DrawSurface)
+void TwoPositionSwitch::DrawFlash(SURFHANDLE DrawSurface)
 
 {
 	if (!visible)
@@ -343,11 +441,11 @@ void ToggleSwitch::DrawFlash(SURFHANDLE DrawSurface)
 		oapiBlt(DrawSurface, BorderSurface, x, y, 0, 0, width, height, SURF_PREDEF_CK);
 }
 
-void ToggleSwitch::SetActive(bool s) {
+void TwoPositionSwitch::SetActive(bool s) {
 	Active = s;
 }
 
-void ToggleSwitch::SaveState(FILEHANDLE scn)
+void TwoPositionSwitch::SaveState(FILEHANDLE scn)
 
 {
 	char buffer[1000];
@@ -356,7 +454,7 @@ void ToggleSwitch::SaveState(FILEHANDLE scn)
 	oapiWriteScenario_string(scn, name, buffer);
 }
 
-void ToggleSwitch::LoadState(char *line)
+void TwoPositionSwitch::LoadState(char *line)
 {
 	// Load state
 	char buffer[100];
@@ -370,7 +468,7 @@ void ToggleSwitch::LoadState(char *line)
 	}
 }
 
-void ToggleSwitch::SetState(int value)
+void TwoPositionSwitch::SetState(int value)
 {
 	if (!delayTime) {
 		if (SwitchTo(value))
@@ -384,7 +482,7 @@ void ToggleSwitch::SetState(int value)
 	}
 }
 
-void ToggleSwitch::timestep(double missionTime)
+void TwoPositionSwitch::timestep(double missionTime)
 {
 	if (missionTime <= resetTime)
 		return;
@@ -392,6 +490,50 @@ void ToggleSwitch::timestep(double missionTime)
 	SwitchTo(state);
 }
 
+//
+// Toggle switch
+//
+
+ToggleSwitch::ToggleSwitch()
+{
+	pswitchrot = NULL;
+	RotationRange = PI / 4;
+}
+
+ToggleSwitch::~ToggleSwitch()
+{
+	if (pswitchrot)
+		delete pswitchrot;
+}
+
+void ToggleSwitch::SetRotationRange(const double range)
+{
+	RotationRange = range;
+}
+
+const double ToggleSwitch::GetRotationRange() const
+{
+	return RotationRange;
+}
+
+void ToggleSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		pswitchrot = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), GetDirection(), (float)(GetRotationRange()));
+		anim_switch = OurVessel->CreateAnimation(0.5);
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
 
 //
 // Three pos switch.
@@ -424,7 +566,7 @@ bool ThreePosSwitch::CheckMouseClick(int event, int mx, int my) {
 	// off click.
 	//
 	if (event & PANEL_MOUSE_LBDOWN) {
-		if ((!Sideways && my > (y + (height / 2.0))) || (Sideways && mx < (x + (width / 2.0)))) {
+		if ((Sideways == 0 && my > (y + (height / 2.0))) || (Sideways == 1 && mx < (x + (width / 2.0))) || (Sideways == 2 && mx > (x + (width / 2.0)))) {
 			if (state > 0) {
 				SwitchTo(state - 1, true);
 				Sclick.play();
@@ -452,10 +594,37 @@ bool ThreePosSwitch::CheckMouseClick(int event, int mx, int my) {
 	return true;
 }
 
+bool ThreePosSwitch::CheckMouseClickVC(int event, VECTOR3 &p)
+{
+	int mx, my;
+
+	mx = x + int(p.x * width);
+	my = y + int(p.y * height);
+
+	return CheckMouseClick(event, mx, my);
+}
+
 void ThreePosSwitch::DrawSwitch(SURFHANDLE DrawSurface)
 
 {
 	oapiBlt(DrawSurface, SwitchSurface, x, y, (state * width), 0, width, height, SURF_PREDEF_CK);
+}
+
+void ThreePosSwitch::DrawSwitchVC(int id, int event, SURFHANDLE surf)
+{
+	if (!bHasAnimations) return;
+
+	if (IsUp()) {
+		OurVessel->SetAnimation(anim_switch, 1.0);
+	}
+	else if (IsCenter())
+	{
+		OurVessel->SetAnimation(anim_switch, 0.5);
+	}
+	else
+	{
+		OurVessel->SetAnimation(anim_switch, 0.0);
+	}
 }
 
 bool ThreePosSwitch::SwitchTo(int newState, bool dontspring)
@@ -585,10 +754,144 @@ bool FivePosSwitch::CheckMouseClick(int event, int mx, int my) {
 	return true;
 }
 
-void FivePosSwitch::DrawSwitch(SURFHANDLE DrawSurface)
+bool FivePosSwitch::CheckMouseClickVC(int event, VECTOR3 &p) {
 
+	int OldState = state;
+
+	///
+	/// \todo Get CTRL state properly if and when Orbiter supports it.
+	///
+	SHORT ctrlState = GetKeyState(VK_SHIFT);
+
+	if (IsSpringLoaded())
+		SetHeld((ctrlState & 0x8000) != 0);
+
+	//
+	// Yes, so now we just need to check whether it's an on or
+	// off click.
+	//
+	if (event == PANEL_MOUSE_LBDOWN) {
+		if (p.y > 0.5 && (p.x < 0.66 && p.x > 0.33)) {
+			// Down
+			if (state != FIVEPOSSWITCH_DOWN) {
+				SwitchTo(FIVEPOSSWITCH_DOWN, true);
+				Sclick.play();
+			}
+			return true;
+		}
+		if (p.y < 0.5 && (p.x < 0.66 && p.x > 0.33)) {
+			// Up
+			if (state != FIVEPOSSWITCH_UP) {
+				SwitchTo(FIVEPOSSWITCH_UP, true);
+				Sclick.play();
+			}
+			return true;
+		}
+		if (p.x > 0.66) {
+			// Right
+			if (state != FIVEPOSSWITCH_RIGHT) {
+				SwitchTo(FIVEPOSSWITCH_RIGHT, true);
+				Sclick.play();
+			}
+			return true;
+		}
+		if (p.x < 0.33) {
+			// Left
+			if (state != FIVEPOSSWITCH_LEFT) {
+				SwitchTo(FIVEPOSSWITCH_LEFT, true);
+				Sclick.play();
+			}
+			return true;
+		}
+		// Otherwise
+		if (state != FIVEPOSSWITCH_CENTER) {
+			SwitchTo(FIVEPOSSWITCH_CENTER, true);
+			Sclick.play();
+		}
+	}
+	else if (IsSpringLoaded() && event == PANEL_MOUSE_LBUP && !IsHeld()) {
+		if (springLoaded == SPRINGLOADEDSWITCH_DOWN)   SwitchTo(FIVEPOSSWITCH_DOWN, true);
+		if (springLoaded == SPRINGLOADEDSWITCH_CENTER) SwitchTo(FIVEPOSSWITCH_CENTER, true);
+		if (springLoaded == SPRINGLOADEDSWITCH_UP)     SwitchTo(FIVEPOSSWITCH_UP, true);
+
+		if (springLoaded == SPRINGLOADEDSWITCH_CENTER_SPRINGUP && state == FIVEPOSSWITCH_UP)
+			SwitchTo(FIVEPOSSWITCH_CENTER, true);
+
+		if (springLoaded == SPRINGLOADEDSWITCH_CENTER_SPRINGDOWN && state == FIVEPOSSWITCH_DOWN)
+			SwitchTo(FIVEPOSSWITCH_CENTER);
+	}
+	return true;
+}
+
+FivePosSwitch::FivePosSwitch()
+{
+	pswitchroty = NULL;
+	diry = _V(0, 0, 0);
+	anim_switchy = -1;
+}
+
+FivePosSwitch::~FivePosSwitch()
+{
+	if (pswitchroty)
+		delete pswitchroty;
+}
+
+void FivePosSwitch::DrawSwitch(SURFHANDLE DrawSurface)
 {
 	oapiBlt(DrawSurface, SwitchSurface, x, y, (state * width), 0, width, height, SURF_PREDEF_CK);
+}
+
+void FivePosSwitch::SetDirection(const VECTOR3& _dirx, const VECTOR3 & _diry)
+{
+	dir = _dirx;
+	diry = _diry;
+	bHasDirection = true;
+}
+
+void FivePosSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasDirection && bHasReference && !bHasAnimations)
+	{
+		pswitchrot = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), dir, (float)PI / 4);
+		pswitchroty = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), diry, (float)PI / 4);
+		anim_switch = OurVessel->CreateAnimation(0.5);
+		anim_switchy = OurVessel->CreateAnimation(0.5);
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchrot);
+		OurVessel->AddAnimationComponent(anim_switchy, 0.0f, 1.0f, pswitchroty);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void FivePosSwitch::OnPostStep(double SimT, double DeltaT, double MJD)
+{
+	if (state == FIVEPOSSWITCH_UP) {
+		OurVessel->SetAnimation(anim_switch, 0.5);
+		OurVessel->SetAnimation(anim_switchy, 1.0);
+	}
+	else if (state == FIVEPOSSWITCH_RIGHT) {
+		OurVessel->SetAnimation(anim_switch, 1.0);
+		OurVessel->SetAnimation(anim_switchy, 0.5);
+	}
+	else if (state == FIVEPOSSWITCH_DOWN) {
+		OurVessel->SetAnimation(anim_switch, 0.5);
+		OurVessel->SetAnimation(anim_switchy, 0.0);
+	}
+	else if (state == FIVEPOSSWITCH_LEFT) {
+		OurVessel->SetAnimation(anim_switch, 0.0);
+		OurVessel->SetAnimation(anim_switchy, 0.5);
+	}
+	else {
+		OurVessel->SetAnimation(anim_switch, 0.5);
+		OurVessel->SetAnimation(anim_switchy, 0.5);
+	}
 }
 
 bool FivePosSwitch::SwitchTo(int newState, bool dontspring)
@@ -635,12 +938,44 @@ bool FivePosSwitch::SwitchTo(int newState, bool dontspring)
 	return false;
 }
 
+//Like push button, but not springloaded
+SimplePushSwitch::SimplePushSwitch()
+{
+	pswitchtrans = NULL;
+}
+
+SimplePushSwitch::~SimplePushSwitch()
+{
+	if (pswitchtrans)
+		delete pswitchtrans;
+}
+
+void SimplePushSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasDirection && !bHasAnimations)
+	{
+		pswitchtrans = new MGROUP_TRANSLATE(vc_idx, &grpIndex, 1, GetDirection());
+		anim_switch = OurVessel->CreateAnimation(InitialAnimState());
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchtrans);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
 //
 // Push button like switch.  Now implemented as a special case of toggle switch (springloaded and special sound)
 //
+
 void PushSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, char *dname)
 {
-	ToggleSwitch::Register(scnh, n, defaultState, 1, dname);
+	TwoPositionSwitch::Register(scnh, n, defaultState, 1, dname);
 }
 
 // Special case check mouse click, same result top and Bottom.
@@ -658,27 +993,55 @@ bool PushSwitch::CheckMouseClick(int event, int mx, int my) {
 	SHORT ctrlState = GetKeyState(VK_SHIFT);
 	SetHeld((ctrlState & 0x8000) != 0);
 
-	if (event == PANEL_MOUSE_LBDOWN) {
+	if (event & PANEL_MOUSE_LBDOWN) {
 		SwitchTo(1, true);
 		Sclick.play();
-	} else if (event == PANEL_MOUSE_LBUP && !IsHeld()) {
+	} else if (event & PANEL_MOUSE_LBUP && !IsHeld()) {
 		SwitchTo(0, true);
 	}
 	return true;
 }
 
+bool PushSwitch::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	int OldState = state;
+
+	if (!visible) return false;
+
+	///
+	/// \todo Get CTRL state properly if and when Orbiter supports it.
+	///
+	SHORT ctrlState = GetKeyState(VK_SHIFT);
+	SetHeld((ctrlState & 0x8000) != 0);
+
+	if (event & PANEL_MOUSE_LBDOWN) {
+		SwitchTo(1, true);
+		Sclick.play();
+	}
+	else if (event & PANEL_MOUSE_LBUP && !IsHeld()) {
+		SwitchTo(0, true);
+	}
+	return true;
+}
+
+void PushSwitch::VesimSwitchTo(int newState) {
+	if (newState != state) {
+		SwitchTo(newState, true);
+		if (newState) Sclick.play();
+	}
+}
+
 void PushSwitch::InitSound(SoundLib *s) {
 
 	if (!Sclick.isValid())
-		s->LoadSound(Sclick, BUTTON_SOUND);
+		s->LoadSound(Sclick, BUTTON_SOUND, INTERNAL_ONLY);
 }
 
-
 //
-// Circuit braker switch.  Special case of Toggle Switch
+// Toggled push switch.  Special case of PushSwitch
 //
 
-bool CircuitBrakerSwitch::CheckMouseClick(int event, int mx, int my) {
+bool ToggledPushSwitch::CheckMouseClick(int event, int mx, int my) {
 
 	int OldState = state;
 
@@ -690,7 +1053,8 @@ bool CircuitBrakerSwitch::CheckMouseClick(int event, int mx, int my) {
 		if (state) {
 			SwitchTo(0);
 			Sclick.play();
-		} else {
+		}
+		else {
 			SwitchTo(1);
 			Sclick.play();
 		}
@@ -698,9 +1062,30 @@ bool CircuitBrakerSwitch::CheckMouseClick(int event, int mx, int my) {
 	return true;
 }
 
+bool ToggledPushSwitch::CheckMouseClickVC(int event, VECTOR3 &p)
+{
+	int OldState = state;
+
+	if (event == PANEL_MOUSE_LBDOWN) {
+		if (state) {
+			SwitchTo(0);
+			Sclick.play();
+		}
+		else {
+			SwitchTo(1);
+			Sclick.play();
+		}
+	}
+	return true;
+}
+
+//
+// Circuit braker switch.  Special case of Toggle Switch
+//
+
 double CircuitBrakerSwitch::Voltage()
 {
-	if ((state != 0) && SRC)
+	if ((GetState() != 0) && SRC)
 		return SRC->Voltage();
 
 	return 0.0;
@@ -708,20 +1093,31 @@ double CircuitBrakerSwitch::Voltage()
 
 double CircuitBrakerSwitch::Current()
 {	
-	if ((state != 0) && SRC && SRC->IsEnabled()) {
+	if ((GetState() != 0) && SRC && SRC->IsEnabled()) {
 		Volts = SRC->Voltage();
 		if (Volts > 0.0)
 			Amperes = (power_load / Volts);
 		else 
 			Amperes = 0.0; 
 	}
+	else {
+		return 0.0; //remove the else part of this if it causes problems. the function is only ever called by debug strings and I find this implimentation to be more useful --n7275
+	}
 	return Amperes;
+}
+
+double CircuitBrakerSwitch::Frequency()
+{
+	if ((GetState() != 0) && SRC)
+		return SRC->Frequency();
+
+	return 0.0;
 }
 
 void CircuitBrakerSwitch::InitSound(SoundLib *s) {
 
 	if (!Sclick.isValid())
-		s->LoadSound(Sclick, CIRCUITBREAKER_SOUND);
+		s->LoadSound(Sclick, CIRCUITBREAKER_SOUND, INTERNAL_ONLY);
 }
 
 void CircuitBrakerSwitch::DrawPower(double watts)
@@ -736,7 +1132,7 @@ void CircuitBrakerSwitch::DrawPower(double watts)
 	// Do nothing if the breaker is open.
 	//
 
-	if (state == 0){
+	if (GetState() == 0){
 		return;
 	}
 
@@ -771,7 +1167,7 @@ void CircuitBrakerSwitch::DrawPower(double watts)
 void CircuitBrakerSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, e_object *s, double amps)
 
 {
-	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+	SimplePushSwitch::Init(xp, yp, w, h, surf, bsurf, row);
 	if (s) {
 		WireTo(s);
 	}
@@ -1065,6 +1461,79 @@ bool SwitchRow::DrawRow(int id, SURFHANDLE DrawSurface, bool FlashOn) {
 	return true;
 }
 
+void PanelSwitchesVC::DefineVCAnimations(UINT vcidx)
+{
+	for (unsigned int i = 0; i < SwitchList.size(); i++)
+		SwitchList.at(i)->DefineVCAnimations(vcidx);
+}
+
+bool PanelSwitchesVC::VCMouseEvent(int id, int event, VECTOR3 &p)
+{
+	for (unsigned i = 0;i < SwitchList.size();i++)
+	{
+		if (id == SwitchArea[i])
+		{
+			return SwitchList[i]->CheckMouseClickVC(event, p);
+		}
+	}
+	return false;
+}
+
+bool PanelSwitchesVC::VCRedrawEvent(int id, int event, SURFHANDLE surf)
+{
+	bool bRedraw = false;
+	for (unsigned i = 0;i < SwitchList.size();i++)
+	{
+		if (id == SwitchArea[i])
+		{
+			SwitchList[i]->DrawSwitchVC(id, event, surf);
+			bRedraw = true;
+		}
+	}
+	return bRedraw;
+}
+
+void PanelSwitchesVC::OnPostStep(double SimT, double DeltaT, double MJD)
+{
+	for (unsigned i = 0;i < SwitchList.size();i++)
+	{
+		SwitchList[i]->OnPostStep(SimT, DeltaT, MJD);
+	}
+}
+
+void PanelSwitchesVC::OnPostCreation()
+{
+	for (unsigned i = 0; i < SwitchList.size(); i++)
+	{
+		SwitchList[i]->OnPostCreation();
+	}
+}
+
+
+void PanelSwitchesVC::AddSwitch(PanelSwitchItem *s, int area)
+{
+	SwitchList.push_back(s);
+	SwitchArea.push_back(area);
+}
+
+void PanelSwitchesVC::ClearSwitches()
+{
+	SwitchList.clear();
+	SwitchArea.clear();
+}
+
+PanelSwitchItem *PanelSwitchesVC::GetFlashingItem()
+{
+    for (unsigned i = 0; i < SwitchList.size(); i++)
+    {
+        if (SwitchList[i]->IsFlashing())
+        {
+            return SwitchList[i];
+        }
+    }
+    return NULL;
+}
+
 //
 // Panel of switches. This code wraps up a whole panel with multiple
 // rows of switches, and passes redraw and mouse events to the appropriate
@@ -1124,6 +1593,13 @@ bool PanelSwitches::SetFlashing(const char *n, bool flash)
 		if (p)
 		{
 			p->SetFlashing(flash);
+/*
+			if (flash) {
+				nextActiveSwitch = p;
+			}else{
+				nextActiveSwitch = nullptr;
+			}
+*/
 			return true;
 		}
 
@@ -1165,6 +1641,22 @@ int PanelSwitches::GetState(const char *n)
 	}
 
 	return -1;
+}
+
+void PanelSwitches::SetFailedState(const char *n, bool fail, int fail_state)
+{
+	PanelSwitchItem *p;
+	SwitchRow *row = RowList;
+
+	while (row) {
+		p = row->GetItemByName(n);
+		if (p)
+		{
+			p->SetFailed(fail, fail_state);
+			return;
+		}
+		row = row->GetNext();
+	}
 }
 
 bool PanelSwitches::GetFailedState(const char *n)
@@ -1212,6 +1704,42 @@ bool PanelSwitches::SetState(const char *n, int value, bool guard, bool hold)
 
 }
 
+SwitchCover::SwitchCover()
+{
+	guardAnim = -1;
+	pcoverrot = NULL;
+	coverGrpIndex = 0;
+	coverreference = _V(0, 0, 0);
+	coverdir = _V(0, 0, 0);
+	coverrotation = 0.0;
+}
+
+SwitchCover::~SwitchCover()
+{
+	if (pcoverrot)
+		delete pcoverrot;
+}
+
+const VECTOR3& SwitchCover::GetCoverReference() const
+{
+	return coverreference;
+}
+
+const VECTOR3& SwitchCover::GetCoverDirection() const
+{
+	return coverdir;
+}
+
+void SwitchCover::SetCoverRotationAngle(const double rot)
+{
+	coverrotation = rot;
+}
+
+const double& SwitchCover::GetCoverRotation() const
+{
+	return coverrotation;
+}
+
 //
 // Guarded toggle switch.
 //
@@ -1228,7 +1756,6 @@ GuardedToggleSwitch::GuardedToggleSwitch() {
 }
 
 GuardedToggleSwitch::~GuardedToggleSwitch() {
-	guardClick.done();
 }
 
 void GuardedToggleSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int defaultGuardState, int springloaded) 
@@ -1280,6 +1807,19 @@ void GuardedToggleSwitch::DrawSwitch(SURFHANDLE DrawSurface) {
 	}
 }
 
+void GuardedToggleSwitch::DrawSwitchVC(int id, int event, SURFHANDLE surf) {
+
+	ToggleSwitch::DrawSwitchVC(id, event, surf);
+
+	if (guardAnim != -1) {
+		if (guardState) {
+			OurVessel->SetAnimation(guardAnim, 1.0);
+		}
+		else {
+			OurVessel->SetAnimation(guardAnim, 0.0);
+		}
+	}
+}
 
 void GuardedToggleSwitch::DrawFlash(SURFHANDLE DrawSurface)
 
@@ -1338,6 +1878,59 @@ bool GuardedToggleSwitch::CheckMouseClick(int event, int mx, int my) {
 	return false;
 }
 
+void GuardedToggleSwitch::DefineMeshGroup(UINT _grpIndex, UINT _coverGrpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
+	coverGrpIndex = _coverGrpIndex;
+}
+
+void GuardedToggleSwitch::SetReference(const VECTOR3& ref, const VECTOR3& coverref, const VECTOR3& _dir, const VECTOR3& _coverdir)
+{
+	bHasReference = true;
+	bHasDirection = true;
+	reference = ref;
+	coverreference = coverref;
+	coverdir = _coverdir;
+	dir = _dir;
+}
+
+void GuardedToggleSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		ToggleSwitch::DefineVCAnimations(vc_idx);
+		pcoverrot = new MGROUP_ROTATE(vc_idx, &coverGrpIndex, 1, GetCoverReference(), GetCoverDirection(), (float)(RAD * 90));
+		guardAnim = OurVessel->CreateAnimation(0.0);
+		OurVessel->AddAnimationComponent(guardAnim, 0.0f, 1.0f, pcoverrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+bool GuardedToggleSwitch::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	int mx, my;
+
+	mx = x + int(p.x * width);
+	my = y + int(p.y * height);
+
+	return CheckMouseClick(event, mx, my);
+}
+
+void GuardedToggleSwitch::VesimSwitchTo(int newState) {
+	if (guardState) {
+		return ToggleSwitch::VesimSwitchTo(newState);
+	}
+}
+
 void GuardedToggleSwitch::SaveState(FILEHANDLE scn) {
 
 	char buffer[100];
@@ -1372,8 +1965,12 @@ GuardedPushSwitch::GuardedPushSwitch() {
 	guardSurface = 0;
 	guardBorder = 0;
 	guardState = 0;
+	guardResetsState = true;
 
 	lit = false;
+}
+
+GuardedPushSwitch::~GuardedPushSwitch() {
 }
 
 void GuardedPushSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, int xoffset, int yoffset, int lxoffset, int lyoffset)
@@ -1382,11 +1979,7 @@ void GuardedPushSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURF
 	litOffsetX = lxoffset;
 	litOffsetY = lyoffset;
 
-	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row, xoffset, yoffset);
-}
-
-GuardedPushSwitch::~GuardedPushSwitch() {
-	guardClick.done();
+	TwoPositionSwitch::Init(xp, yp, w, h, surf, bsurf, row, xoffset, yoffset);
 }
 
 void GuardedPushSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int defaultGuardState) {
@@ -1412,6 +2005,13 @@ void GuardedPushSwitch::InitGuard(int xp, int yp, int w, int h, SURFHANDLE surf,
 		switchRow->panelSwitches->soundlib->LoadSound(guardClick, GUARD_SOUND, INTERNAL_ONLY);
 }
 
+void GuardedPushSwitch::DefineMeshGroup(UINT _grpIndex, UINT _coverGrpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
+	coverGrpIndex = _coverGrpIndex;
+}
+
 void GuardedPushSwitch::DoDrawSwitch(SURFHANDLE DrawSurface)
 
 {
@@ -1420,7 +2020,7 @@ void GuardedPushSwitch::DoDrawSwitch(SURFHANDLE DrawSurface)
 		oapiBlt(DrawSurface, SwitchSurface, x, y, litOffsetX, litOffsetY, width, height, SURF_PREDEF_CK);
 	}
 	else
-		ToggleSwitch::DoDrawSwitch(DrawSurface);
+		TwoPositionSwitch::DoDrawSwitch(DrawSurface);
 }
 
 void GuardedPushSwitch::DrawSwitch(SURFHANDLE DrawSurface) {
@@ -1439,6 +2039,50 @@ void GuardedPushSwitch::DrawSwitch(SURFHANDLE DrawSurface) {
 	}
 }
 
+void GuardedPushSwitch::SetReference(const VECTOR3& _dir, const VECTOR3& coverref, const VECTOR3& ref, const VECTOR3& _coverdir)
+{
+	bHasReference = true;
+	bHasDirection = true;
+	dir = _dir;
+	coverreference = coverref;
+	reference = ref;
+	coverdir = _coverdir;
+}
+
+void GuardedPushSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		PushSwitch::DefineVCAnimations(vc_idx);
+		pcoverrot = new MGROUP_ROTATE(vc_idx, &coverGrpIndex, 1, GetCoverReference(), GetCoverDirection(), (float)(GetCoverRotation()));
+		guardAnim = OurVessel->CreateAnimation(0.0);
+		OurVessel->AddAnimationComponent(guardAnim, 0.0f, 1.0f, pcoverrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void GuardedPushSwitch::DrawSwitchVC(int id, int event, SURFHANDLE surf) {
+
+	PushSwitch::DrawSwitchVC(id, event, surf);
+
+	if (guardAnim != -1) {
+		if (guardState) {
+			OurVessel->SetAnimation(guardAnim, 1.0);
+		}
+		else {
+			OurVessel->SetAnimation(guardAnim, 0.0);
+		}
+	}
+}
+
 void GuardedPushSwitch::DrawFlash(SURFHANDLE DrawSurface)
 
 {
@@ -1448,14 +2092,14 @@ void GuardedPushSwitch::DrawFlash(SURFHANDLE DrawSurface)
 	if (!guardState && guardBorder)
 		oapiBlt(DrawSurface, guardBorder, guardX, guardY, 0, 0, guardWidth, guardHeight, SURF_PREDEF_CK);
 	else
-		ToggleSwitch::DrawFlash(DrawSurface);
+		TwoPositionSwitch::DrawFlash(DrawSurface);
 }
 
 void GuardedPushSwitch::Guard() {
 			
 	if (guardState) {
 		guardState = 0;
-		if (Active && state) 
+		if (Active && state && guardResetsState)
 			SwitchTo(0,true);
 	}
 }
@@ -1481,6 +2125,28 @@ bool GuardedPushSwitch::CheckMouseClick(int event, int mx, int my)
 	else if (event & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP)) {
 		if (guardState) {
 			return PushSwitch::CheckMouseClick(event, mx, my);
+		}
+	}
+	return false;
+}
+
+bool GuardedPushSwitch::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	if (event & PANEL_MOUSE_RBDOWN) {
+
+		if (guardState) {
+			Guard();
+		}
+		else {
+			guardState = 1;
+		}
+		guardClick.play();
+		return true;
+
+	}
+	else if (event & (PANEL_MOUSE_LBDOWN | PANEL_MOUSE_LBUP)) {
+		if (guardState) {
+			return PushSwitch::CheckMouseClickVC(event, p);
 		}
 	}
 	return false;
@@ -1528,7 +2194,6 @@ GuardedThreePosSwitch::GuardedThreePosSwitch() {
 }
 
 GuardedThreePosSwitch::~GuardedThreePosSwitch() {
-	guardClick.done();
 }
 
 void GuardedThreePosSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int defaultGuardState, 
@@ -1550,6 +2215,43 @@ void GuardedThreePosSwitch::InitGuard(int xp, int yp, int w, int h, SURFHANDLE s
 
 	if (!guardClick.isValid())
 		switchRow->panelSwitches->soundlib->LoadSound(guardClick, GUARD_SOUND, INTERNAL_ONLY);
+}
+
+void GuardedThreePosSwitch::DefineMeshGroup(UINT _grpIndex, UINT _coverGrpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
+	coverGrpIndex = _coverGrpIndex;
+}
+
+void GuardedThreePosSwitch::SetReference(const VECTOR3& ref, const VECTOR3& coverref, const VECTOR3& _dir, const VECTOR3& _coverdir)
+{
+	bHasReference = true;
+	bHasDirection = true;
+	reference = ref;
+	coverreference = coverref;
+	coverdir = _coverdir;
+	dir = _dir;
+}
+
+void GuardedThreePosSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		ToggleSwitch::DefineVCAnimations(vc_idx);
+		pcoverrot = new MGROUP_ROTATE(vc_idx, &coverGrpIndex, 1, GetCoverReference(), GetCoverDirection(), (float)(RAD * 90));
+		guardAnim = OurVessel->CreateAnimation(0.0);
+		OurVessel->AddAnimationComponent(guardAnim, 0.0f, 1.0f, pcoverrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
 }
 
 void GuardedThreePosSwitch::DrawSwitch(SURFHANDLE DrawSurface) {
@@ -1575,6 +2277,20 @@ void GuardedThreePosSwitch::DrawSwitch(SURFHANDLE DrawSurface) {
 			} else {
 				oapiBlt(DrawSurface, guardSurface, guardX, guardY, guardXOffset + 3 * guardWidth, guardYOffset, guardWidth, guardHeight, SURF_PREDEF_CK);
 			}
+		}
+	}
+}
+
+void GuardedThreePosSwitch::DrawSwitchVC(int id, int event, SURFHANDLE surf) {
+
+	ThreePosSwitch::DrawSwitchVC(id, event, surf);
+
+	if (guardAnim != -1) {
+		if (guardState) {
+			OurVessel->SetAnimation(guardAnim, 1.0);
+		}
+		else {
+			OurVessel->SetAnimation(guardAnim, 0.0);
 		}
 	}
 }
@@ -1627,6 +2343,16 @@ bool GuardedThreePosSwitch::CheckMouseClick(int event, int mx, int my) {
 	return false;
 }
 
+bool GuardedThreePosSwitch::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	int mx, my;
+
+	mx = x + int(p.x * width);
+	my = y + int(p.y * height);
+
+	return CheckMouseClick(event, mx, my);
+}
+
 void GuardedThreePosSwitch::SaveState(FILEHANDLE scn) {
 
 	char buffer[100];
@@ -1647,6 +2373,518 @@ void GuardedThreePosSwitch::LoadState(char *line) {
 	}
 }
 
+ContinuousSwitch::ContinuousSwitch()
+{
+	state = 0.0;
+	minValue = 0.0;
+	maxValue = 1.0;
+	slope = 1.0;
+	Wraparound = false;
+	LowerLimit = 0.0;
+	UpperLimit = 1.0;
+
+	grpIndex = NULL;
+	pswitchrot = NULL;
+	anim_switch = NULL;
+
+	OurVessel = NULL;
+
+	x = 0;
+	y = 0;
+	width = 0;
+	height = 0;
+	maxState = 1;
+	switchSurface = 0;
+	switchBorder = 0;
+	switchRow = 0;
+
+	RotationRange = 0.0;
+}
+
+ContinuousSwitch::~ContinuousSwitch()
+{
+	if (pswitchrot)
+		delete pswitchrot;
+}
+
+void ContinuousSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, double defaultVal, double minVal, double maxVal)
+{
+	//defaultValue: default display value (e.g. 0°)
+	//minValue: minimum displayed value (e.g. -4°)
+	//maxValue: maximum displayed value (e.g. +4°)
+	//maxState: maximum number of bitmap positions
+
+	minValue = minVal;
+	maxValue = maxVal;
+
+	slope = 1.0 / (maxValue - minValue);
+
+	name = n;
+	SetValue(DisplayToAngle(defaultVal));
+	scnh.RegisterSwitch(this);
+}
+
+void ContinuousSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row)
+{
+	x = xp;
+	y = yp;
+	width = w;
+	height = h;
+
+	switchSurface = surf;
+	switchBorder = bsurf;
+
+	row.AddSwitch(this);
+	switchRow = &row;
+
+	OurVessel = switchRow->panelSwitches->vessel;
+}
+
+void ContinuousSwitch::SetWraparound(bool _Wraparound)
+{
+	Wraparound = _Wraparound;
+}
+
+void ContinuousSwitch::SetLowerLimit(double val)
+{
+	LowerLimit = val;
+}
+
+void ContinuousSwitch::SetUpperLimit(double val)
+{
+	UpperLimit = val;
+}
+
+double ContinuousSwitch::GetValue()
+{
+	//Returns value of displayed state
+	return AngletoDisplay(state);
+}
+
+double ContinuousSwitch::GetOutput()
+{
+	return state;
+}
+
+void ContinuousSwitch::SetRotationRange(double _range)
+{
+	RotationRange = _range;
+}
+
+void ContinuousSwitch::SetState(int value)
+{
+	//This function called by checklist controller
+	SwitchTo(DisplayToAngle((double)value));
+}
+
+int ContinuousSwitch::GetState()
+{
+	//Return to checklist controller
+	double value = AngletoDisplay(state);
+
+	if (value < 0.0)
+	{
+		return (int)(value - 0.5);
+	}
+	return (int)(value + 0.5);
+}
+
+bool ContinuousSwitch::SwitchTo(double newPosition)
+{
+	//Remember old state
+	double oldState = state;
+	//Actually change state
+	SetValue(newPosition);
+	//Did it change?
+	if (state != oldState)
+	{
+		//Play sound
+		if (sclick.isValid()) sclick.play();
+		return true;
+	}
+	return false;
+}
+
+void ContinuousSwitch::SetValue(double newAngle)
+{
+	//Limit
+	if (Wraparound)
+	{
+		while (newAngle < 0.0)
+		{
+			newAngle += 1.0;
+		}
+		while (newAngle >= 1.0)
+		{
+			newAngle -= 1.0;
+		}
+	}
+	else
+	{
+		if (newAngle < LowerLimit)
+		{
+			newAngle = LowerLimit;
+		}
+		else if (newAngle > UpperLimit)
+		{
+			newAngle = UpperLimit;
+		}
+	}
+
+	state = newAngle;
+}
+
+double ContinuousSwitch::DisplayToAngle(double value) const
+{
+	return slope * (value - minValue);
+}
+
+double ContinuousSwitch::AngletoDisplay(double angle) const
+{
+	return minValue + angle / slope;
+}
+
+void ContinuousSwitch::SetInitValue(double defaultValue)
+{
+	SetValue(DisplayToAngle(defaultValue));
+}
+
+void ContinuousSwitch::DefineMeshGroup(UINT _grpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
+}
+
+void ContinuousSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		pswitchrot = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), GetDirection(), (float)(RotationRange));
+		anim_switch = OurVessel->CreateAnimation(InitialAnimState());
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void ContinuousSwitch::DrawFlash(SURFHANDLE drawSurface)
+{
+	if (!visible)
+		return;
+
+	if (switchBorder)
+		oapiBlt(drawSurface, switchBorder, x, y, 0, 0, width, height, SURF_PREDEF_CK);
+}
+
+void ContinuousSwitch::DrawSwitchVC(int id, int event, SURFHANDLE drawSurface)
+{
+	if (!bHasAnimations) return;
+	OurVessel->SetAnimation(anim_switch, state);
+}
+
+void ContinuousSwitch::SaveState(FILEHANDLE scn)
+{
+	oapiWriteScenario_float(scn, name, state);
+}
+
+void ContinuousSwitch::LoadState(char *line)
+{
+	char buffer[100];
+	double st;
+
+	sscanf(line, "%s %lf", buffer, &st);
+	if (!strnicmp(buffer, name, strlen(name)))
+	{
+		SetValue(st);
+	}
+}
+
+void ContinuousSwitch::LoadSound(char *soundname)
+{
+	if (!sclick.isValid()) {
+		switchRow->panelSwitches->soundlib->LoadSound(sclick, soundname);
+	}
+}
+
+ContinuousThumbwheelSwitch::ContinuousThumbwheelSwitch()
+{
+	maxState = 17;
+	isHorizontal = false;
+	clickIncrement = 0.0;
+}
+
+ContinuousThumbwheelSwitch::~ContinuousThumbwheelSwitch()
+{
+
+}
+
+void ContinuousThumbwheelSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, double defaultValue, double minValue, double maxValue, double clickIncr, bool horizontal)
+{
+	ContinuousSwitch::Register(scnh, n, defaultValue, minValue, maxValue);
+
+	isHorizontal = horizontal;
+	clickIncrement = clickIncr * abs(slope); //clickIncrement in units of actual state 0.0-1.0
+}
+
+void ContinuousThumbwheelSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row)
+{
+	ContinuousSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+
+	LoadSound(THUMBWHEEL_SOUND);
+}
+
+void ContinuousThumbwheelSwitch::SetState(int value)
+{
+	//This function called by checklist controller. Input is integer, so to get fine control this assumes the checklist has a value of 10x the desired one
+	SwitchTo(DisplayToAngle((double)(value) / 10.0));
+}
+
+int ContinuousThumbwheelSwitch::GetState()
+{
+	//Return to checklist controller
+	double value = AngletoDisplay(state)*10.0;
+
+	if (value < 0.0)
+	{
+		return (int)(value - 0.5);
+	}
+	return (int)(value + 0.5);
+}
+
+void ContinuousThumbwheelSwitch::DrawSwitch(SURFHANDLE drawSurface)
+{
+	//Scaled to number of bitmap positions
+	double val2 = state * (double)(maxState - 1);
+	//Same in integer
+	int srcx = (int)(val2 + 0.5);
+
+	oapiBlt(drawSurface, switchSurface, x, y, srcx * width, 0, width, height, SURF_PREDEF_CK);
+}
+
+bool ContinuousThumbwheelSwitch::CheckMouseClick(int event, int mx, int my)
+{
+	//
+	// Check whether it's actually in our switch region.
+	//
+
+	if (mx < x || my < y)
+		return false;
+
+	if (mx > (x + width) || my > (y + height))
+		return false;
+
+	//
+	// Yes, so now we just need to check whether it's an on or
+	// off click.
+	//
+
+	if (event == PANEL_MOUSE_LBDOWN || event == PANEL_MOUSE_RBDOWN)
+	{
+		//Choose increment
+		double incr = clickIncrement;
+		if (event == PANEL_MOUSE_RBDOWN) incr *= 0.2;
+
+		bool positive = false;
+
+		if (isHorizontal)
+		{
+			if (mx < (x + (width / 2.0))) positive = true;
+		}
+		else
+		{
+			if (my < (y + (height / 2.0))) positive = true;
+		}
+
+		if (positive)
+		{
+			SwitchTo(state + incr);
+		}
+		else
+		{
+			SwitchTo(state - incr);
+		}
+	}
+
+	return true;
+}
+
+bool ContinuousThumbwheelSwitch::CheckMouseClickVC(int event, VECTOR3 &p)
+{
+	if (event == PANEL_MOUSE_LBDOWN || event == PANEL_MOUSE_RBDOWN)
+	{
+		//Choose increment
+		double incr = clickIncrement;
+		if (event == PANEL_MOUSE_RBDOWN) incr *= 0.2;
+
+		bool positive = false;
+
+		if (isHorizontal)
+		{
+			if (p.x < 0.5) positive = true;
+		}
+		else
+		{
+			if (p.y < 0.5) positive = true;
+		}
+
+		if (positive)
+		{
+			SwitchTo(state + incr);
+		}
+		else
+		{
+			SwitchTo(state - incr);
+		}
+	}
+
+	return true;
+}
+
+
+ContinuousRotationalSwitch::ContinuousRotationalSwitch()
+{
+	maxState = 24;
+	lastX = 0.0;
+	mouseDown = false;
+	rotOffset = 0.0;
+}
+
+ContinuousRotationalSwitch::~ContinuousRotationalSwitch()
+{
+
+}
+
+void ContinuousRotationalSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row)
+{
+	ContinuousSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+}
+
+void ContinuousRotationalSwitch::SetOffset(double Offset)
+{
+	//Angle by which the switch has to be rotated from the up position to an animation state of zero, i.e. usually the minimum position
+	rotOffset = Offset;
+}
+
+void ContinuousRotationalSwitch::DrawSwitch(SURFHANDLE drawSurface)
+{
+	//Convert animation state to bitmap state (0-1)
+	double val = (rotOffset + state * RotationRange) / PI2;
+	if (val < 0.0)
+	{
+		val += 1.0;
+	}
+	//Scaled to number of bitmap positions
+	double val2 = val * (double)(maxState);
+	//Same in integer
+	int srcx = (int)(val2 + 0.5);
+	//Overflow
+	if (srcx < 0)
+	{
+		srcx = 0;
+	}
+	if (srcx >= maxState)
+	{
+		srcx -= maxState;
+	}
+	//Default bitmap has alternating 15° positions up and down
+	int srcx2, srcy;
+	if (maxState > 12)
+	{
+		if (srcx % 2 == 0)
+		{
+			srcy = 0;
+		}
+		else
+		{
+			srcy = 1;
+		}
+		srcx2 = srcx / 2;
+	}
+	else
+	{
+		//Bitmap with only 12 switch positions
+		srcx2 = srcx;
+		srcy = 0;
+	}
+
+	oapiBlt(drawSurface, switchSurface, x, y, srcx2 * width, srcy*height, width, height, SURF_PREDEF_CK);
+}
+
+bool ContinuousRotationalSwitch::CheckMouseClick(int event, int mx, int my)
+{
+	if (event & PANEL_MOUSE_LBDOWN)
+	{
+		// Check whether it's actually in our switch region.
+		if (mx < x || my < y)
+			return false;
+
+		if (mx > (x + width) || my > (y + height))
+			return false;
+
+		//Mouse click to start
+		lastX = ((double)(mx - x)) / ((double)(width));
+		mouseDown = true;
+
+		return true;
+	}
+	else if (((event & PANEL_MOUSE_LBPRESSED) != 0) && mouseDown)
+	{
+		//Process held left mouse button
+		double px;
+		px = ((double)(mx - x)) / ((double)(width));
+
+		ChangeSwitchState(px);
+		return true;
+	}
+	else if (event & PANEL_MOUSE_LBUP && mouseDown)
+	{
+		//Stop
+		mouseDown = false;
+		return false;
+	}
+	return false;
+}
+
+bool ContinuousRotationalSwitch::CheckMouseClickVC(int event, VECTOR3 &p)
+{
+	if (event & PANEL_MOUSE_LBDOWN)
+	{
+		//Mouse click to start
+		lastX = p.x;
+		mouseDown = true;
+	}
+	else if (((event & PANEL_MOUSE_LBPRESSED) != 0) && mouseDown)
+	{
+		ChangeSwitchState(p.x);
+	}
+	else if (event & PANEL_MOUSE_LBUP)
+	{
+		//Stop
+		mouseDown = false;
+		return false;
+	}
+	return true;
+}
+
+void ContinuousRotationalSwitch::ChangeSwitchState(double px)
+{
+	if (abs(px - lastX) >= 0.01)
+	{
+		//Increase state by difference in mouse position
+		double incr = 60.0*RAD / RotationRange * (px - lastX);
+		//Update state
+		SwitchTo(state + incr);
+		//Save last position
+		lastX = px;
+	}
+}
 
 //
 // Rotational Switch
@@ -1662,6 +2900,12 @@ RotationalSwitch::RotationalSwitch() {
 	positionList = 0;
 	next = 0;
 	soundEnabled = true;
+	maxState = -1;
+	Wraparound = false;
+
+	anim_switch = NULL;
+	pswitchrot = NULL;
+	grpIndex = 0;
 
 	switchSurface = 0;
 	switchBorder = 0;
@@ -1766,9 +3010,9 @@ RotationalSwitch::RotationalSwitch() {
 }
 
 RotationalSwitch::~RotationalSwitch() {
-
+	if (pswitchrot)
+		delete pswitchrot;
 	DeletePositions();
-	sclick.done();
 }
 
 void RotationalSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultValue) {
@@ -1792,8 +3036,10 @@ void RotationalSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFH
 	switchRow = &row;
 
 	if (!sclick.isValid()) {
-		row.panelSwitches->soundlib->LoadSound(sclick, ROTARY_SOUND);
+		row.panelSwitches->soundlib->LoadSound(sclick, ROTARY_SOUND, INTERNAL_ONLY);
 	}
+
+	OurVessel = switchRow->panelSwitches->vessel;
 }
 
 void RotationalSwitch::AddPosition(int value, double angle) {
@@ -1801,6 +3047,7 @@ void RotationalSwitch::AddPosition(int value, double angle) {
 	RotationalSwitchPosition *p = new RotationalSwitchPosition(value, angle);
 	p->SetNext(positionList);
 	positionList = p;
+	maxState++;
 
 	if (position == 0) {
 		position = p;
@@ -1855,24 +3102,23 @@ bool RotationalSwitch::CheckMouseClick(int event, int mx, int my) {
 	if (mx > (x + width) || my > (y + height))
 		return false;
 
-	// Calculate angle of click
-	double angle = atan((mx - x - width / 2.0) / (height / 2.0 - my + y)) * DEG;
-	if ((height / 2.0 - my + y) < 0.0) angle += 180.0;
-	if (angle < 0.0) angle += 360.0;
+	int state = GetState();
 
-	// Find closest position
-	RotationalSwitchPosition *bestPosition = 0, *p = positionList; 
-	while (p) {
-		if (bestPosition == 0) {
-			bestPosition = p;
-		} else if (AngleDiff(p->GetAngle(), angle) < AngleDiff(bestPosition->GetAngle(), angle)) {
-			bestPosition = p;
+	if (event == PANEL_MOUSE_LBDOWN) {
+		if (state > 0) {
+			SwitchTo(state - 1);
 		}
-		p = p->GetNext();
+		else if (state == 0 && Wraparound) {
+			SwitchTo(maxState);
+		}
 	}
-
-	if (position != bestPosition) {
-		SwitchTo(bestPosition->GetValue());
+	else if (event == PANEL_MOUSE_RBDOWN) {
+		if (state < maxState) {
+			SwitchTo(state + 1);
+		}
+		else if (state == maxState && Wraparound) {
+			SwitchTo(0);
+		}
 	}
 	return true;
 }
@@ -1952,6 +3198,65 @@ void RotationalSwitch::SetState(int value)
 	SwitchTo(value);
 }
 
+void RotationalSwitch::DefineMeshGroup(UINT _grpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
+}
+
+void RotationalSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		pswitchrot = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), GetDirection(), (float)(RAD * 360));
+		anim_switch = OurVessel->CreateAnimation(0.0);
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void RotationalSwitch::DrawSwitchVC(int id, int event, SURFHANDLE drawSurface)
+{
+	if (!bHasAnimations) return;
+
+	double state = 0;
+
+	if (position) state = position->GetAngle();
+
+	OurVessel->SetAnimation(anim_switch, state / 360);
+}
+
+bool RotationalSwitch::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	int state = GetState();
+
+	if (event == PANEL_MOUSE_LBDOWN) {
+		if (state > 0) {
+			SwitchTo(state - 1);
+		}
+		else if (state == 0 && Wraparound) {
+			SwitchTo(maxState);
+		}
+	}
+	else if (event == PANEL_MOUSE_RBDOWN) {
+		if (state < maxState) {
+			SwitchTo(state + 1);
+		}
+		else if (state == maxState && Wraparound) {
+			SwitchTo(0);
+		}
+	}
+	return true;
+}
+
 RotationalSwitchPosition::RotationalSwitchPosition(int v, double a) {
 
 	value = v;
@@ -1960,7 +3265,6 @@ RotationalSwitchPosition::RotationalSwitchPosition(int v, double a) {
 
 RotationalSwitchPosition::~RotationalSwitchPosition() {
 }
-
 
 PowerStateRotationalSwitch::PowerStateRotationalSwitch()
 
@@ -2039,6 +3343,103 @@ void PowerStateRotationalSwitch::LoadState(char *line)
 	CheckPowerState();
 }
 
+void OrdealRotationalSwitch::DrawSwitch(SURFHANDLE drawSurface) {
+
+	ContinuousRotationalSwitch::DrawSwitch(drawSurface);
+
+	if (mouseDown) {
+		RECT rt;
+		double value;
+		int rotstate;
+		char label[100];
+		value = GetValue();
+		sprintf(label, "%.0lf", value);
+		rotstate = (int)(value*19.0 / 600.0 - 0.25); //31.57894736842105
+
+		oapi::Sketchpad* skp = oapiGetSketchpad(drawSurface);
+		oapi::Font* font = oapiCreateFont(22, true, "Arial", FONT_BOLD);
+		oapi::Brush* brush = oapiCreateBrush(RGB(146, 146, 146));
+		oapi::Pen* pen = oapiCreatePen(1, 1, RGB(146, 146, 146));
+		skp->SetBrush(brush);
+		skp->SetPen(pen);
+		skp->SetFont(font);
+		skp->SetTextColor(RGB(255, 255, 255));
+		skp->SetTextAlign(oapi::Sketchpad::CENTER);
+		skp->SetBackgroundMode(oapi::Sketchpad::BK_OPAQUE);
+		skp->SetBackgroundColor(RGB(146, 146, 146));
+
+		switch (rotstate)
+		{
+		case 0: //-120°
+			rt.left = 29 + x;
+			rt.top = 24 + y;
+			rt.right = 60 + x;
+			rt.bottom = 55 + y;
+			skp->Rectangle(rt.left, rt.top, rt.right, rt.bottom);
+			skp->Text(44 + x, 28 + y, label, strlen(label));
+			break;
+		case 1: //-90°
+			rt.left = 35 + x;
+			rt.top = 30 + y;
+			rt.right = 59 + x;
+			rt.bottom = 52 + y;
+			skp->Rectangle(rt.left, rt.top, rt.right, rt.bottom);
+			skp->Text(49 + x, 31 + y, label, strlen(label));
+			break;
+		case 2: //-60°
+			rt.left = 32 + x;
+			rt.top = 29 + y;
+			rt.right = 63 + x;
+			rt.bottom = 59 + y;
+			skp->Rectangle(rt.left, rt.top, rt.right, rt.bottom);
+			skp->Text(47 + x, 34 + y, label, strlen(label));
+			break;
+		case 3: //-30°
+			rt.left = 29 + x;
+			rt.top = 29 + y;
+			rt.right = 60 + x;
+			rt.bottom = 59 + y;
+			skp->Rectangle(rt.left, rt.top, rt.right, rt.bottom);
+			skp->Text(44 + x, 34 + y, label, strlen(label));
+			break;
+		case 4: //0°
+			rt.left = 29 + x;
+			rt.top = 35 + y;
+			rt.right = 57 + x;
+			rt.bottom = 59 + y;
+			skp->Rectangle(rt.left, rt.top, rt.right, rt.bottom);
+			skp->Text(42 + x, 36 + y, label, strlen(label));
+			break;
+		case 5: //30°
+		case 6: //60°
+			rt.left = 28 + x;
+			rt.top = 30 + y;
+			rt.right = 54 + x;
+			rt.bottom = 60 + y;
+			skp->Rectangle(rt.left, rt.top, rt.right, rt.bottom);
+			skp->Text(37 + x, 34 + y, label, strlen(label));
+			break;
+		case 7: //90°
+			skp->Text(32 + x, 31 + y, label, strlen(label));
+			break;
+		case 8: //120°
+		case 9: //150°
+			rt.left = 25 + x;
+			rt.top = 24 + y;
+			rt.right = 55 + x;
+			rt.bottom = 54 + y;
+			skp->Rectangle(rt.left, rt.top, rt.right, rt.bottom);
+			skp->Text(39 + x, 28 + y, label, strlen(label));
+			break;
+		}
+
+		oapiReleaseFont(font);
+		oapiReleaseBrush(brush);
+		oapiReleasePen(pen);
+		oapiReleaseSketchpad(skp);
+	}
+}
+
 //
 // Thumbwheel Switch
 //
@@ -2053,10 +3454,17 @@ ThumbwheelSwitch::ThumbwheelSwitch() {
 	maxState = 0;
 	switchSurface = 0;
 	switchRow = 0;
+	OurVessel = 0;
+	pswitchrot = NULL;
+	grpIndex = 0;
+	anim_switch = 0;
+
+	RotationRange = RAD * 324;
 }
 
 ThumbwheelSwitch::~ThumbwheelSwitch() {
-	sclick.done();
+	if (pswitchrot)
+		delete pswitchrot;
 }
 
 void ThumbwheelSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int maximumState) {
@@ -2086,8 +3494,10 @@ void ThumbwheelSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFH
 	switchRow = &row;
 
 	if (!sclick.isValid()) {
-		row.panelSwitches->soundlib->LoadSound(sclick, THUMBWHEEL_SOUND);
+		row.panelSwitches->soundlib->LoadSound(sclick, THUMBWHEEL_SOUND, INTERNAL_ONLY);
 	}
+
+	OurVessel = switchRow->panelSwitches->vessel;
 }
 
 int ThumbwheelSwitch::GetState() {
@@ -2147,6 +3557,59 @@ bool ThumbwheelSwitch::CheckMouseClick(int event, int mx, int my) {
 	return true;
 }
 
+void ThumbwheelSwitch::SetRotationRange(const double range)
+{
+	RotationRange = range;
+}
+
+const double ThumbwheelSwitch::GetRotationRange() const
+{
+	return RotationRange;
+}
+
+void ThumbwheelSwitch::DefineMeshGroup(UINT _grpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
+}
+
+void ThumbwheelSwitch::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		pswitchrot = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), GetDirection(), (float)(GetRotationRange()));
+		anim_switch = OurVessel->CreateAnimation(InitialAnimState());
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+bool ThumbwheelSwitch::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	if (event == PANEL_MOUSE_LBDOWN) {
+		if (state < maxState) {
+			SwitchTo(state + 1);
+			sclick.play();
+		}
+	}
+	else {
+		if (state > 0) {
+			SwitchTo(state - 1);
+			sclick.play();
+		}
+	}
+
+	return true;
+}
+
 bool ThumbwheelSwitch::SwitchTo(int newState) {
 
 	if (newState >= 0 && newState <= maxState && state != newState) {
@@ -2162,6 +3625,12 @@ bool ThumbwheelSwitch::SwitchTo(int newState) {
 void ThumbwheelSwitch::DrawSwitch(SURFHANDLE DrawSurface) {
 
 	oapiBlt(DrawSurface, switchSurface, x, y, state * width, 0, width, height, SURF_PREDEF_CK);
+}
+
+void ThumbwheelSwitch::DrawSwitchVC(int id, int event, SURFHANDLE drawSurface) {
+
+	double s = ((double)state) / ((double)maxState);
+	OurVessel->SetAnimation(anim_switch, s);
 }
 
 void ThumbwheelSwitch::DrawFlash(SURFHANDLE DrawSurface)
@@ -2338,6 +3807,51 @@ void IndicatorSwitch::DrawSwitch(SURFHANDLE drawSurface) {
 	oapiBlt(drawSurface, switchSurface, x, y, width * (int) displayState, 0, width, height);
 }
 
+void IndicatorSwitch::InitVC(SURFHANDLE surf)
+{
+	switchsurfacevc = surf;
+}
+
+void IndicatorSwitch::DrawSwitchVC(int id, int event, SURFHANDLE drawSurface) {
+
+	int drawState = 0;
+	if (switchRow) {
+		if (switchRow->panelSwitches->listener)
+			switchRow->panelSwitches->listener->PanelIndicatorSwitchStateRequested(this);
+	}
+	if (callback)
+		callback->call(this);
+
+	// Require power if wired
+	if (SRC != NULL) {
+		if (SRC->Voltage() > SP_MIN_DCVOLTAGE) {
+			drawState = GetState();
+		}
+		else {
+			drawState = (failOpen ? 1 : 0);
+		}
+	}
+	else {
+		drawState = GetState();
+	}
+
+	if (drawState && displayState < 3.0)
+		displayState += oapiGetSimStep() * 64.0;
+
+	if (!drawState && displayState > 0.0)
+		displayState -= oapiGetSimStep() * 64.0;
+
+	if (displayState > 3.0) displayState = 3.0;
+	if (displayState < 0.0) displayState = 0.0;
+
+	// Cheating beyond normal saves switch subclasses and associated etcetera
+	if (displayState == 3.0 && drawState > 1) {
+		displayState += (drawState - 1);
+	}
+
+	oapiBlt(drawSurface, switchsurfacevc, x*TexMul, y*TexMul, width * (int)displayState*TexMul, 0, width*TexMul, height*TexMul);
+}
+
 void IndicatorSwitch::SaveState(FILEHANDLE scn) {
 
 	oapiWriteScenario_int (scn, name, state); 
@@ -2376,6 +3890,9 @@ MeterSwitch::MeterSwitch() {
 	maxValue = 0;
 	switchRow = 0;
 	lastDrawTime = -1;
+
+	grpIndex = 0;
+	anim_switch = 0;
 }
 
 MeterSwitch::~MeterSwitch() {
@@ -2401,6 +3918,14 @@ void MeterSwitch::Init(SwitchRow &row) {
 
 	row.AddSwitch(this);
 	switchRow = &row;
+
+	OurVessel = switchRow->panelSwitches->vessel;
+}
+
+void MeterSwitch::DefineMeshGroup(UINT _grpIndex)
+{
+	bHasMeshGroup = true;
+	grpIndex = _grpIndex;
 }
 
 bool MeterSwitch::CheckMouseClick(int event, int mx, int my) {
@@ -2421,7 +3946,7 @@ double MeterSwitch::GetDisplayValue() {
 		return displayValue;
 
 	if (lastDrawTime == -1) {
-		lastDrawTime = oapiGetSysTime(); // oapiGetSimTime();
+		lastDrawTime = oapiGetSimTime(); // oapiGetSimTime();
 		return displayValue;
 	}
 
@@ -2432,16 +3957,16 @@ double MeterSwitch::GetDisplayValue() {
 	if (minMaxTime == 0) {
 		displayValue = value;
 	} else {
-		double dt = oapiGetSysTime() - lastDrawTime; // oapiGetSimTime() - lastDrawTime;
-		if (dt > 0) {
-			if (fabs(value - displayValue) / dt > (maxValue - minValue) / minMaxTime) {
-				displayValue += ((value - displayValue) / fabs(value - displayValue)) * (maxValue - minValue) / minMaxTime * dt;
-			} else {
-				displayValue = value;
-			}
+		double dt = oapiGetSimTime() - lastDrawTime; // oapiGetSimTime() - lastDrawTime;
+		if (dt > 0.0) {
+			// discrete time LPF where y[n] = y[n-1]*(1-a) + x[n]*a
+			// assumed that 5tau is minMaxTime, i.e. time to reach 99.3% of a step input.
+			// therefore 1/tau is (5/minMaxTime) for each slice {dt}.
+			double filtConstant = max(min(GAUGE_LPF_SCALAR * dt * 5.0 / minMaxTime, 1.0), 0.0);
+			displayValue = displayValue * (1.0 - filtConstant) + (value * filtConstant);
 		}
 	}
-	lastDrawTime = oapiGetSysTime(); // oapiGetSimTime();
+	lastDrawTime = oapiGetSimTime(); // oapiGetSimTime();
 	return displayValue;
 }
 
@@ -2486,7 +4011,103 @@ void MeterSwitch::LoadState(char *line) {
 	}
 }
 
-void RoundMeter::Init(HPEN p0, HPEN p1, SwitchRow &row)
+CurvedMeter::CurvedMeter()
+{
+	pswitchrot = NULL;
+	RotationRange = RAD * 34;
+}
+
+CurvedMeter::~CurvedMeter()
+{
+	if (pswitchrot)
+		delete pswitchrot;
+}
+
+void CurvedMeter::SetRotationRange(const double range)
+{
+	RotationRange = range;
+}
+
+const double CurvedMeter::GetRotationRange() const
+{
+	return RotationRange;
+}
+
+void CurvedMeter::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasReference && bHasMeshGroup && !bHasAnimations)
+	{
+		pswitchrot = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), _V(1, 0, 0), (float)(GetRotationRange()));
+		anim_switch = OurVessel->CreateAnimation(0.0);
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void CurvedMeter::OnPostStep(double SimT, double DeltaT, double MJD)
+{
+	double v = (GetDisplayValue() - minValue) / (maxValue - minValue);
+	OurVessel->SetAnimation(anim_switch, v);
+}
+
+LinearMeter::LinearMeter()
+{
+	pswitchtrans = NULL;
+}
+
+LinearMeter::~LinearMeter()
+{
+	if (pswitchtrans)
+		delete pswitchtrans;
+}
+
+void LinearMeter::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasDirection && !bHasAnimations)
+	{
+		pswitchtrans = new MGROUP_TRANSLATE(vc_idx, &grpIndex, 1, GetDirection());
+		anim_switch = OurVessel->CreateAnimation(0.0);
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchtrans);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void LinearMeter::OnPostStep(double SimT, double DeltaT, double MJD)
+{
+	double v = (GetDisplayValue() - minValue) / (maxValue - minValue);
+	OurVessel->SetAnimation(anim_switch, v);
+}
+
+RoundMeter::RoundMeter()
+{
+	pswitchrot = NULL;
+	RotationRange = RAD * 270;
+	fInitialAnimState = 0.5;
+}
+
+RoundMeter::~RoundMeter()
+{
+	if (pswitchrot)
+		delete pswitchrot;
+}
+
+void RoundMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row)
 
 {
 	MeterSwitch::Init(row);
@@ -2494,22 +4115,68 @@ void RoundMeter::Init(HPEN p0, HPEN p1, SwitchRow &row)
 	Pen1 = p1;
 }
 
-void RoundMeter::DrawNeedle (SURFHANDLE surf, int x, int y, double rad, double angle)
+void RoundMeter::SetRotationRange(const double range)
+{
+	RotationRange = range;
+}
 
+const double RoundMeter::GetRotationRange() const
+{
+	return RotationRange;
+}
+
+void RoundMeter::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasDirection && bHasReference && !bHasAnimations)
+	{
+		pswitchrot = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), GetDirection(), (float)(GetRotationRange()));
+		anim_switch = OurVessel->CreateAnimation(InitialAnimState());
+		OurVessel->AddAnimationComponent(anim_switch, 0.0f, 1.0f, pswitchrot);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void RoundMeter::OnPostStep(double SimT, double DeltaT, double MJD)
+{
+	double v = (GetDisplayValue() - minValue) / (maxValue - minValue);
+	OurVessel->SetAnimation(anim_switch, v);
+}
+
+void RoundMeter::DrawNeedle (SURFHANDLE surf, int x, int y, double rad, double angle)
 {
 	// Needle function by Rob Conley from Mercury code
+	// Drawn from center of rotation to "rad" distance
 	
 	double dx = rad * cos(angle), dy = rad * sin(angle);
-	HGDIOBJ oldObj;
 
-	HDC hDC = oapiGetDC (surf);
-	oldObj = SelectObject (hDC, Pen1);
-	MoveToEx (hDC, x, y, 0); LineTo (hDC, x + (int)(0.85*dx+0.5), y - (int)(0.85*dy+0.5));
-	SelectObject (hDC, oldObj);
-	oldObj = SelectObject (hDC, Pen0);
-	MoveToEx (hDC, x, y, 0); LineTo (hDC, x + (int)(dx+0.5), y - (int)(dy+0.5));
-	SelectObject (hDC, oldObj);
-	oapiReleaseDC (surf, hDC);
+	oapi::Sketchpad* skp = oapiGetSketchpad(surf);
+	skp->SetPen(Pen1);
+	skp->MoveTo(x, y); skp->LineTo(x + (int)(0.85 * dx + 0.5), y - (int)(0.85 * dy + 0.5));
+	skp->SetPen(Pen0);
+	skp->MoveTo(x, y); skp->LineTo(x + (int)(dx + 0.5), y - (int)(dy + 0.5));
+	oapiReleaseSketchpad(skp);
+}
+
+void RoundMeter::DrawNeedle2(SURFHANDLE surf, int x, int y, double rad_1, double rad_2, double angle)
+{
+	// Drawn from center of rotation to "rad_1" distance in one direction, "rad_2" in the other direction
+	// If rad_1 and rad_2 are set identical then the needle is centered on the axis of rotation
+
+	double dx1 = -rad_1 * cos(angle), dy1 = -rad_1 * sin(angle);
+	double dx2 = rad_2 * cos(angle), dy2 = rad_2 * sin(angle);
+
+	oapi::Sketchpad* skp = oapiGetSketchpad(surf);
+	skp->SetPen(Pen0);
+	skp->Line(x + (int)(dx1 + 0.5), y - (int)(dy1 + 0.5), x + (int)(dx2 + 0.5), y - (int)(dy2 + 0.5));
+	oapiReleaseSketchpad(skp);
 }
 
 ElectricMeter::ElectricMeter(double minVal, double maxVal, double vMin, double vMax)
@@ -2534,7 +4201,7 @@ void ElectricMeter::SetSurface(SURFHANDLE srf, int x, int y)
 	FrameSurface = srf;
 }
 
-void ElectricMeter::Init(HPEN p0, HPEN p1, SwitchRow &row, e_object *dcindicatorswitch)
+void ElectricMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, e_object *dcindicatorswitch)
 
 {
 	RoundMeter::Init(p0, p1, row);
@@ -2547,6 +4214,12 @@ void ElectricMeter::DoDrawSwitch(double volts, SURFHANDLE drawSurface)
 	double v = minAngle + (ScaleFactor * (volts - minValue));
 	DrawNeedle(drawSurface, xSize / 2, ySize / 2, 25.0, v * RAD);
 	oapiBlt(drawSurface, FrameSurface, 0, 0, 0, 0, xSize, ySize, SURF_PREDEF_CK);
+
+	//angle debug lines
+	//if (strcmp(name, "DCAmpMeter") == 0)
+	//{
+	//	sprintf(oapiDebugString(), "Angle %lf Current %.2f", 90.0 - v, volts);
+	//}
 }
 
 DCVoltMeter::DCVoltMeter(double minVal, double maxVal, double vMin, double vMax) :
@@ -2653,13 +4326,19 @@ void MissionTimerSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SUR
 // of the switch.
 //
 
+void ThreeSourceSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row)
+
+{
+	ThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+}
+
 void ThreeSourceSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, e_object *s1, e_object *s2, e_object *s3)
 
 {
 	ThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row);
-	source1 = s1;
-	source2 = s2;
-	source3 = s3;
+	source[0] = s1;
+	source[1] = s2;
+	source[2] = s3;
 
 	UpdateSourceState();
 }
@@ -2689,13 +4368,13 @@ void ThreeSourceSwitch::UpdateSourceState()
 
 {
 	if (IsUp()) {
-		WireTo(source1);
+		WireTo(source[0]);
 	}
 	else if (IsCenter()) {
-		WireTo(source2);
+		WireTo(source[1]);
 	}
 	else if (IsDown()) {
-		WireTo(source3);
+		WireTo(source[2]);
 	}
 }
 
@@ -2703,6 +4382,13 @@ void ThreeSourceSwitch::LoadState(char *line)
 
 {
 	ThreePosSwitch::LoadState(line);
+	UpdateSourceState();
+}
+
+void ThreeSourceSwitch::SetSource(int i, e_object *s)
+{
+	source[i] = s;
+
 	UpdateSourceState();
 }
 
@@ -2888,6 +4574,83 @@ void TwoOutputSwitch::LoadState(char *line)
 }
 
 
+NSourceDestSwitch::NSourceDestSwitch(int n)
+{
+	nSources = n;
+	sources = new e_object *[nSources];
+	buses = new DCbus *[nSources];
+
+	int i;
+
+	for (i = 0; i < nSources; i++)
+	{
+		sources[i] = 0;
+		buses[i] = 0;
+	}
+}
+
+NSourceDestSwitch::~NSourceDestSwitch()
+{
+	if (sources)
+	{
+		delete[] sources;
+		sources = 0;
+	}
+	if (buses)
+	{
+		delete[] buses;
+		buses = 0;
+	}
+}
+
+void NSourceDestSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row)
+{
+	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+
+	UpdateSourceState();
+}
+
+bool NSourceDestSwitch::SwitchTo(int newState, bool dontspring)
+{
+	if (ToggleSwitch::SwitchTo(newState, dontspring))
+	{
+		UpdateSourceState();
+		return true;
+	}
+	return false;
+}
+
+void NSourceDestSwitch::UpdateSourceState()
+{
+	if (IsUp()) {
+		for (int i = 0;i < nSources;i++)
+		{
+			buses[i]->WireTo(sources[i]);
+		}
+	}
+	else if (IsDown()) {
+		for (int i = 0;i < nSources;i++)
+		{
+			buses[i]->Disconnect();
+		}
+	}
+}
+
+void NSourceDestSwitch::WireSourcesToBuses(int bus, e_object* i, DCbus* o)
+{
+	if (bus > 0 && bus <= nSources)
+	{
+		sources[bus - 1] = i;
+		buses[bus - 1] = o;
+	}
+}
+
+void NSourceDestSwitch::LoadState(char *line)
+{
+	ToggleSwitch::LoadState(line);
+	UpdateSourceState();
+}
+
 //
 // ThreeOutputSwitch allows you to connect one of the three outputs to the input based on the position
 // of the switch.
@@ -3034,9 +4797,9 @@ void ThreeSourceTwoDestSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE sur
 
 {
 	ThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row);
-	source1 = s1;
-	source2 = s2;
-	source3 = s3;
+	source[0] = s1;
+	source[1] = s2;
+	source[2] = s3;
 	dest1 = d1;
 	dest2 = d2;
 
@@ -3050,16 +4813,22 @@ void ThreeSourceTwoDestSwitch::UpdateSourceState()
 		//
 		// Source 1 to dest 1, source 3 to dest 2
 		//
+		dest1->WireTo(source[0]);
+		dest2->WireTo(source[1]);
 	}
 	else if (IsCenter()) {
 		//
-		// Disconnect.
+		// Disconnect. Center is usually wired to NULL, for an "Off" state
 		//
+		dest1->WireTo(source[1]);
+		dest2->WireTo(source[1]);
 	}
 	else if (IsDown()) {
 		//
 		// Source 2 to dest 2, source 3 to dest 1.
 		//
+		dest1->WireTo(source[1]);
+		dest2->WireTo(source[2]);
 	}
 }
 
@@ -3567,81 +5336,16 @@ bool CMCModeHoldFreeSwitch::SwitchTo(int newState, bool dontspring)
 // CMC Optics Mode Switch
 //
 
-bool CMCOpticsModeSwitch::SwitchTo(int newState, bool dontspring)
-
+void CMCOpticsZeroSwitch::DoDrawSwitch(SURFHANDLE DrawSurface)
 {
-	if (AGCThreePoswitch::SwitchTo(newState,dontspring)) {
-		if (agc) {
-			unsigned int SwitchBits;
-			SwitchBits = agc->GetCh33Switches();
-			SwitchBits &= 077707;  // Clear bits
-			if (IsUp()) {
-				SwitchBits |= 010; // CMC MODE, ZERO OFF				
-				agc->SetCh33Switches(SwitchBits);
-				return true;
-			}
-			if (IsCenter()) {
-				SwitchBits |= 030; // MANUAL MODE, ZERO OFF
-				
-				agc->SetCh33Switches(SwitchBits);
-				return true;
-			}
-			if (IsDown()) {
-				SwitchBits |= 020; // MANUAL MODE, ZERO ON
-				agc->SetCh33Switches(SwitchBits);
-				return true;
-			}
-		}
-		return true;
+	if (IsUp())
+	{
+		oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset, width, height, SURF_PREDEF_CK);
 	}
-
-	return false;
-}
-
-//
-// LEM PGNS switch.
-//
-
-bool PGNSSwitch::SwitchTo(int newState, bool dontspring)
-{
-	if (AGCThreePoswitch::SwitchTo(newState,dontspring)) {
-		if (agc) {
-			bool Hold = false;
-			bool Auto = false;
-
-			if (IsCenter()) {
-				Hold = true;
-			}
-			else if (IsUp()) {
-				Auto = true;
-			}
-
-			agc->SetInputChannelBit(031, HoldFunction, Hold);
-			agc->SetInputChannelBit(031, FreeFunction, Auto);
-		}
-		return true;
+	else
+	{
+		oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset - width, yOffset, width, height, SURF_PREDEF_CK);
 	}
-
-	return false;
-}
-
-bool ModeSelectSwitch::SwitchTo(int newState, bool dontspring)
-{
-	if (AGCThreePoswitch::SwitchTo(newState, dontspring)) {
-		if (agc) {
-			bool PGNS = false;
-
-			if (IsCenter()) {
-				PGNS = true;
-			}
-
-			//Actually Display Inertial Data
-			agc->SetInputChannelBit(030, GuidanceReferenceRelease, PGNS);
-		}
-		return true;
-	}
-
-	return false;
 }
 
 //
@@ -3657,10 +5361,10 @@ void CWSSourceSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHA
 }
 
 
-void AGCSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, ApolloGuidance *c)
+void AGCSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, ApolloGuidance *c, int xoffset, int yoffset)
 
 {
-	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row, xoffset, yoffset);
 	agc = c;
 }
 
@@ -3669,6 +5373,29 @@ void AGCThreePoswitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFH
 {
 	ThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row);
 	agc = c;
+}
+
+void AGCGuardedToggleSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, ApolloGuidance *c)
+
+{
+	GuardedToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+	agc = c;
+}
+
+bool AGCIOGuardedToggleSwitch::SwitchTo(int newState, bool dontspring)
+{
+	if (AGCGuardedToggleSwitch::SwitchTo(newState, dontspring)) {
+		if (agc) {
+			if (IsUp()) {
+				agc->SetInputChannelBit(Channel, Bit, UpValue);
+			}
+			else if (IsDown()) {
+				agc->SetInputChannelBit(Channel, Bit, !UpValue);
+			}
+		}
+		return true;
+	}
+	return false;
 }
 
 
@@ -3689,7 +5416,6 @@ HandcontrollerSwitch::HandcontrollerSwitch() {
 }
 
 HandcontrollerSwitch::~HandcontrollerSwitch() {
-	sclick.done();
 }
 
 void HandcontrollerSwitch::Register(PanelSwitchScenarioHandler &scnh, char *n, bool hasyawaxis) {
@@ -3712,7 +5438,7 @@ void HandcontrollerSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, 	
 	switchRow = &row;
 
 	if (!sclick.isValid()) {
-		row.panelSwitches->soundlib->LoadSound(sclick, THUMBWHEEL_SOUND);
+		row.panelSwitches->soundlib->LoadSound(sclick, THUMBWHEEL_SOUND, INTERNAL_ONLY);
 	}
 }
 
@@ -3891,6 +5617,18 @@ bool PanelConnector::ReceiveMessage(Connector *from, ConnectorMessage &m)
 	case MFD_PANEL_CHECKLIST_FLASHING:
 		checklist.setFlashing(m.val1.bValue);
 		return true;
+	case MFD_PANEL_GET_CHECKLIST_AUTOEXECUTE:
+		m.val1.bValue = checklist.autoExecute();
+		return true;
+	case MFD_PANEL_SET_CHECKLIST_AUTOEXECUTE:
+		checklist.autoExecute(m.val1.bValue);
+		return true;
+	case MFD_PANEL_GOTO_CHECKLIST_ITEM:
+		m.val2.bValue = checklist.gotoChecklistItem(static_cast<ChecklistItem*>(m.val1.pValue));
+		return true;
+	case MFD_PANEL_UNDO_CHECKLIST_ITEM:
+		m.val1.bValue = checklist.undoChecklistItem();
+		return true;
 	}
 
 	return false;
@@ -3918,4 +5656,244 @@ void DSKYPushSwitch::DoDrawSwitch(SURFHANDLE DrawSurface) {
 	} else {
 		oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset + 120, width, height, SURF_PREDEF_CK);
 	}
+}
+
+RotVariableVoltageTransformer::RotVariableVoltageTransformer(char* i_name, double MinVolt, double MaxVolt, bool DCAC) : VariableVoltageTransformer(i_name, MinVolt, MaxVolt, DCAC)
+{
+	rotary = NULL;
+}
+
+void RotVariableVoltageTransformer::Init(ContinuousSwitch* rot)
+{
+	rotary = rot;
+}
+
+double RotVariableVoltageTransformer::GetValue()
+{
+	if (rotary) return rotary->GetOutput();
+	else return 0.0;
+}
+
+RotVoltageTransformerOverride::RotVoltageTransformerOverride(char* i_name, double MinVolt, double MaxVolt, bool DCAC) : RotVariableVoltageTransformer(i_name, MinVolt, MaxVolt, DCAC)
+{
+	OverrideSwitch = NULL;
+}
+
+void RotVoltageTransformerOverride::Init(ContinuousSwitch* rot, ToggleSwitch* ovrdsw)
+{
+	RotVariableVoltageTransformer::Init(rot);
+
+	OverrideSwitch = ovrdsw;
+}
+
+void RotVoltageTransformerOverride::UpdateFlow(double dt)
+{
+	if (SRC)
+	{
+		// If override switch is up, pass through input voltage without change. Otherwise use rotational switch control.
+		if (OverrideSwitch->IsUp())
+		{
+			Volts = SRC->Voltage();
+		}
+		else
+		{
+			double DesVolts = min_output_voltage + (max_output_voltage - min_output_voltage) * GetValue();
+			Volts = min(SRC->Voltage(), DesVolts);
+		}
+	}
+	else
+	{
+		Volts = 0.0;
+	}
+
+	if (Volts > 0.0) {
+		Amperes = (power_load / Volts);
+	}
+
+	last_power_load = power_load;
+	power_load = 0.0;
+}
+
+PanelGroup::~PanelGroup()
+{
+	while (!panels.empty()) {
+		BasicPanel* panel = panels.back();
+		if (panel) delete panel;
+		panels.pop_back();
+	}
+}
+
+bool PanelGroup::AddPanel(BasicPanel* pPanel, PanelSwitchScenarioHandler *PSH)
+{
+	panels.push_back(pPanel);
+	pPanel->Register(PSH);
+	return true;
+}
+
+VCPointingArrow::VCPointingArrow()
+{
+	first = true;
+	arrow_group = NULL;
+	arrowVertsCnt = circleVertsCnt = 0;
+	arrowData = NULL;
+	circle_group = NULL;
+	circleData = NULL;
+	circleDataOrig = NULL;
+	rotationangle = rad = cos_a = sin_a = 0.0;
+	camPosGlobal = camPos = camDir = globVesselPos = camPointing = _V(0, 0, 0);
+	arrowCurPos = circleCurPos = _V(0, 0, 0);
+	pointing_dir = _V(0, 0, 0);
+	rot_axis = circle_dir = rot_axis_circle = final_vertex = _V(0, 0, 0);
+	dot = angle = 0.0;
+	rotation = rotation_circle = _M(0, 0, 0, 0, 0, 0, 0, 0, 0);
+	dot_circle = angle_circle = 0.0;
+
+	memset(&arrow_grp, 0, sizeof(GROUPREQUESTSPEC));
+	memset(&circle_grp, 0, sizeof(GROUPREQUESTSPEC));
+
+	vessel = NULL;
+}
+
+VCPointingArrow::~VCPointingArrow()
+{
+	if (arrowData) delete[] arrowData;
+	if (circleData) delete[] circleData;
+	if (circleDataOrig) delete[] circleDataOrig;
+	if (arrow_grp.Vtx) delete[] arrow_grp.Vtx;
+	if (circle_grp.Vtx) delete[] circle_grp.Vtx;
+}
+
+void VCPointingArrow::Init(VESSEL* v)
+{
+	vessel = v;
+}
+
+void VCPointingArrow::Timestep(int PointingArrowidx, DEVMESHHANDLE hArrowMesh, const VECTOR3& ofs, const VECTOR3& activeSwitchPos)
+{
+	oapiCameraGlobalPos(&camPosGlobal);							// Get camera (in global co-ords)
+	vessel->Global2Local(camPosGlobal, camPos);					// Translate from global to local co-ordinates.
+	oapiCameraGlobalDir(&camDir);								// Get camera direction (in global co-ords)
+	vessel->GetGlobalPos(globVesselPos);						// Get global position of vessel so we can translate
+	vessel->Global2Local(globVesselPos + camDir, camPointing);	// Translate from global to local co-ordinates.
+	//	normalise(camPointing);
+
+	if (first) {											// Run this once for retrieving the Arrow data
+		arrow_group = oapiMeshGroup(vessel->GetMeshTemplate(PointingArrowidx), 0);
+		arrowVertsCnt = arrow_group->nVtx;
+		arrowData = new VECTOR3[arrowVertsCnt];
+		for (int i = 0; i < arrowVertsCnt; i++) {			// Make a copy of the Arrow data
+			arrowData[i].x = (double)arrow_group->Vtx[i].x;
+			arrowData[i].y = (double)arrow_group->Vtx[i].y;
+			arrowData[i].z = (double)arrow_group->Vtx[i].z;
+		}
+		circle_group = oapiMeshGroup(vessel->GetMeshTemplate(PointingArrowidx), 1);
+		circleVertsCnt = circle_group->nVtx;
+		circleData = new VECTOR3[circleVertsCnt];
+		circleDataOrig = new VECTOR3[circleVertsCnt];
+		for (int i = 0; i < circleVertsCnt; i++) {			// Make a copy of the Circle data
+			circleDataOrig[i].x = (double)circle_group->Vtx[i].x;
+			circleDataOrig[i].y = (double)circle_group->Vtx[i].y;
+			circleDataOrig[i].z = (double)circle_group->Vtx[i].z;
+		}
+		first = false;
+	}
+
+	if (!oapiGetPause()) {
+		rotationangle += oapiGetSimStep() / oapiGetTimeAcceleration() * -90;  // Rotate 360° every 4 Second
+		if (rotationangle > 360) rotationangle = 0;
+		rad = rotationangle * PI / 180.0;
+		cos_a = std::cos(rad);
+		sin_a = std::sin(rad);
+
+		//Rotate Circle
+		for (int i = 0; i < circleVertsCnt; i++) {
+			circleData[i].x = circleDataOrig[i].x * cos_a - circleDataOrig[i].y * sin_a;
+			circleData[i].y = circleDataOrig[i].x * sin_a + circleDataOrig[i].y * cos_a;
+			circleData[i].z = circleDataOrig[i].z;
+		}
+
+		/*		// Rotate Arrow
+				for (int i = 0; i < arrowVertsCnt; i++) {
+					arrowData[i].x = arrowData[i].x * cos_a - arrowData[i].y * sin_a;
+					arrowData[i].y = arrowData[i].x * sin_a + arrowData[i].y * cos_a;
+				}
+		*/
+	}
+
+	arrow_grp.nVtx = arrowVertsCnt;
+	if (!arrow_grp.Vtx) arrow_grp.Vtx = new NTVERTEX[arrow_grp.nVtx];
+	if (oapiGetMeshGroup(hArrowMesh, 0, &arrow_grp) != 0) {	// problems
+		delete[]arrow_grp.Vtx;
+		arrow_grp.Vtx = 0;
+	}
+	//	NTVERTEX *Vtx = arrow_grp.Vtx;
+
+	circle_grp.nVtx = circleVertsCnt;
+	if (!circle_grp.Vtx) circle_grp.Vtx = new NTVERTEX[circle_grp.nVtx];
+	if (oapiGetMeshGroup(hArrowMesh, 1, &circle_grp) != 0) {	// problems
+		delete[]circle_grp.Vtx;
+		circle_grp.Vtx = 0;
+	}
+	//	NTVERTEX *Vtx2 = circle_grp.Vtx;
+
+	arrowCurPos = camPos - ofs + (camPointing * 0.15);			// Move the Arrow to this Position
+	circleCurPos = activeSwitchPos;								// Move the Circle to this Position
+
+	// Rotation calculation to align the Arrow
+	const VECTOR3 init_dir = { 0, 0, 1 };							// Direction of the arrow (initially along the positive Z-axis)
+	pointing_dir = activeSwitchPos - arrowCurPos;				// Target direction (vector from the target location to the viewing direction)
+	normalise(pointing_dir);
+
+	rot_axis = crossp(init_dir, pointing_dir);					// Rotation axis (cross product of the initial and target directions)
+	normalise(rot_axis);
+
+	dot = dotp(init_dir, pointing_dir);							// Rotation angle (angle between the initial and target direction)
+	angle = std::acos(max(-1.0, min(1.0, dot)));				// Clamp to avoid NaN
+
+	rotation = rotm(rot_axis, angle);
+
+	// *** Do the same from above for the Circle ** //
+	circle_dir = activeSwitchPos - (camPos - ofs);
+	normalise(circle_dir);
+
+	rot_axis_circle = crossp(init_dir, circle_dir);
+	normalise(rot_axis_circle);
+
+	dot_circle = dotp(init_dir, circle_dir);
+	angle_circle = std::acos(max(-1.0, min(1.0, dot_circle)));
+
+	rotation_circle = rotm(rot_axis_circle, angle_circle);
+
+	for (int i = 0; i < arrowVertsCnt; i++) {
+		// Rotate, Translate and Scale the Arrow(Scale depends on Camera FOV)
+		final_vertex = mul(rotation, arrowData[i] * oapiCameraAperture()) + arrowCurPos;
+
+		arrow_grp.Vtx[i].x = (float)final_vertex.x;		// Copy Transformed Arrow Vertices
+		arrow_grp.Vtx[i].y = (float)final_vertex.y;
+		arrow_grp.Vtx[i].z = (float)final_vertex.z;
+	}
+
+	for (int i = 0; i < circleVertsCnt; i++) {
+		// Rotate and Translate the Circle
+		final_vertex = mul(rotation_circle, circleData[i]) + circleCurPos;
+
+		circle_grp.Vtx[i].x = (float)final_vertex.x;	// Copy Transformed Circle Vertices
+		circle_grp.Vtx[i].y = (float)final_vertex.y;
+		circle_grp.Vtx[i].z = (float)final_vertex.z;
+	}
+
+	// ** View in debug line the Camera Position, direction and the First Vertex of the Pointing Arrow **
+	//	sprintf(oapiDebugString(), "%.3f  %.3f  %.3f ** %.3f  %.3f  %.3f ** %.3f  %.3f  %.3f", camPos.x, camPos.y, camPos.z, camPointing.x, camPointing.y, camPointing.z, arrow_grp.Vtx[0].x, arrow_grp.Vtx[0].y, arrow_grp.Vtx[0].z);
+
+	ges.flags = GRPEDIT_VTXCRD;
+	ges.nVtx = arrow_grp.nVtx;
+	ges.Vtx = arrow_grp.Vtx;
+	ges.vIdx = 0;
+	oapiEditMeshGroup(hArrowMesh, 0, &ges);	// Move the Arrow
+
+	ges.nVtx = circle_grp.nVtx;
+	ges.Vtx = circle_grp.Vtx;
+	oapiEditMeshGroup(hArrowMesh, 1, &ges);	// Move the Circle
+
+	vessel->SetMeshVisibilityMode(PointingArrowidx, MESHVIS_VC);
 }

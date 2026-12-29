@@ -22,7 +22,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -38,10 +38,7 @@
 
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
+#include "CSMcomputer.h"
 
 #include "saturn.h"
 #include "papi.h"
@@ -57,6 +54,7 @@ CSMCautionWarningSystem::CSMCautionWarningSystem(Sound &mastersound, Sound &butt
 	SPSPressCheckCount = 0;
 	CryoPressCheckCount = 0;
 	GlycolTempCheckCount = 0;
+	SuitCompDPHighCheckCount = 0;
 	for (int i = 0; i < 4; i++)
 		FuelCellCheckCount[i] = 0;
 
@@ -75,25 +73,42 @@ CSMCautionWarningSystem::CSMCautionWarningSystem(Sound &mastersound, Sound &butt
 // Check status of a fuel cell.
 //
 
-bool CSMCautionWarningSystem::FuelCellBad(FuelCellStatus &fc, int index)
-
+bool CSMCautionWarningSystem::FuelCellBad(FuelCellStatus& fc, int index)
 {
+	Saturn* sat = (Saturn*)OurVessel;
+
 	bool bad = false;
-	
+
 	//
 	// Various conditions, see Apollo Operations Handbook 2.10.4.2
 	//
 
-	if (fc.H2FlowLBH > 0.161) bad = true;
-	if (fc.O2FlowLBH > 1.276) bad = true;
+	//please refactor me...and the rest of the CWS to be more voltage-based
+	switch (index) {
+		//System handbook CW values 4.075V for CW light, 0.161 lb/hr H2 & 1.276 lb/hr O2
+		//Voltage scaled to meet these values
+
+	case 1:
+		if (sat->FCH2FlowSensor1.Voltage() > 4.075 || sat->FCO2FlowSensor1.Voltage() > 4.075) { bad = true; }
+		break;
+	case 2:
+		if (sat->FCH2FlowSensor2.Voltage() > 4.075 || sat->FCO2FlowSensor2.Voltage() > 4.075) { bad = true; }
+		break;
+	case 3:
+		if (sat->FCH2FlowSensor3.Voltage() > 4.075 || sat->FCO2FlowSensor3.Voltage() > 4.075) { bad = true; }
+		break;
+	}
 
 	// pH > 9 not simulated at the moment
 
-	if (fc.TempF < 360.0) bad = true;
-	if (fc.TempF > 475.0) bad = true;
+	double TempV = sat->GetSCE()->GetVoltage(2, index + 5);
+	double CondenserTempV = sat->GetSCE()->GetVoltage(2, index + 2);
 
-	if (fc.CondenserTempF < 150.0) bad = true;
-	if (fc.CondenserTempF > 175.0) bad = true;
+	if (TempV < 2.979) bad = true;
+	if (TempV > 4.202) bad = true;
+
+	if (CondenserTempV < 0.25) bad = true;
+	if (CondenserTempV > 1.56) bad = true;
 
 	if (fc.CoolingTempF < -30.0) bad = true;
 
@@ -247,15 +262,10 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 	// ISS warning
 	//
 
-	if (aws.ISSWarning) {
+	if (aws.ISSWarning)
 		SetLight(CSM_CWS_ISS_LIGHT, true);
-		// No Master Alarm during lamp test
-		if (aws.TestAlarms) 
-			SetMasterAlarm(false);
-	} 
-	else {
+	else
 		SetLight(CSM_CWS_ISS_LIGHT, false);
-	}
 
 	//
 	// CMC warning
@@ -264,17 +274,11 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 	// Drawing 8.1, square L4 and others.
 	//
 
-	if (aws.TestAlarms) {
+	if (aws.DSKYWarn) {
 		SetLight(CSM_CWS_CMC_LIGHT, true);
-		// No Master Alarm during lamp test
-		SetMasterAlarm(false);
-	} else {
-		if (aws.CMCWarning) {
-			SetLight(CSM_CWS_CMC_LIGHT, true); // The real thing
-		} else {
-			SetLight(CSM_CWS_CMC_LIGHT, false);
-		}
 	}
+	else
+		SetLight(CSM_CWS_CMC_LIGHT, false);
 
 	//
 	// PGNS warning, does NOT trigger master alarm 
@@ -287,7 +291,7 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 	// CREW ALERT
 	//
 
-	if ((UplinkTestState & 010) != 0) {
+	if (sat->udl.GetCrewAlert()) {
 		SetLight(CSM_CWS_CREW_ALERT,true);		
 	} else {
 		SetLight(CSM_CWS_CREW_ALERT,false);
@@ -323,19 +327,17 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 			//
 
 			bool LightCryo = false;
-			TankPressures press;
-			sat->GetTankPressures(press);
 
-			if (press.H2Tank1PressurePSI < 220.0 || press.H2Tank2PressurePSI < 220.0) {
+			if (sat->H2Tank1PressSensor.Voltage() < 3.143 || sat->H2Tank2PressSensor.Voltage() < 3.143) {
 				LightCryo = true;
 			}
-			else if (press.H2Tank1PressurePSI > 270.0 || press.H2Tank2PressurePSI > 270.0) {
+			else if (sat->H2Tank1PressSensor.Voltage() > 3.855 || sat->H2Tank2PressSensor.Voltage() > 3.855) {
 				LightCryo = true;
 			}
-			else if (press.O2Tank1PressurePSI < 800.0 || press.O2Tank2PressurePSI < 800.0) {
+			else if (sat->O2Tank1PressSensor.Voltage() < 3.75 || sat->O2Tank2PressSensor.Voltage() < 3.75) {
 				LightCryo = true;
 			}
-			else if (press.O2Tank1PressurePSI > 950.0 || press.O2Tank2PressurePSI > 950.0) {
+			else if (sat->O2Tank1PressSensor.Voltage() > 4.5 || sat->O2Tank2PressSensor.Voltage() > 4.5) {
 				LightCryo = true;
 			}
 
@@ -348,6 +350,22 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 			} else {
 				SetLight(CSM_CWS_CRYO_PRESS_LIGHT, false);
 				CryoPressCheckCount = 0;
+			}
+
+			//
+			// SPS FLANGE TEMP HI
+			// Will activate if SPS injector flange temp > 480F
+			// See AOH C+W
+			//
+
+			if (sat->sce.GetVoltage(2, 9) > 4.0 || sat->sce.GetVoltage(2, 10) > 4.0)
+			{
+				SetLight(CSM_CWS_SPS_FLANGE_TEMP_HI, true);
+			}
+
+			else
+			{
+				SetLight(CSM_CWS_SPS_FLANGE_TEMP_HI, false);
 			}
 
 			//
@@ -439,6 +457,9 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 		// in each inverter and will illuminate a light in the caution and warning system at an 
 		// inverter overtemperature of 190 degrees F"
 		//
+		SetLight(CSM_CWS_INV1_TEMP_HI, sat->sce.GetVoltage(2, 0) > 3.657);
+		SetLight(CSM_CWS_INV2_TEMP_HI, sat->sce.GetVoltage(2, 1) > 3.657);
+		SetLight(CSM_CWS_INV3_TEMP_HI, sat->sce.GetVoltage(2, 2) > 3.657);
 
 		//
 		// Power Bus: "If voltage drops below 26.25 volts dc, the applicable dc undervoltage light 
@@ -580,7 +601,7 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 		double cf = datm.DisplayedO2FlowLBH;
 		bool LightO2Warning = false;
 
-		if (cf > 1.0) {
+		if (cf >= 1.0) {
 			if (LastO2FlowCheckHigh) {
 				if (simt > NextO2FlowCheckTime) {
 					LightO2Warning = true;
@@ -600,8 +621,10 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 		// and warning system and will activate a warning if the carbon dioxide partial pressure 
 		// reaches 7.6 millimeters of mercury."
 		//
+		// 2.5V is technically 7.5 and not 7.6MMHG, but close enough.
+		//
 
-		SetLight(CSM_CWS_CO2_LIGHT, (atm.SuitCO2MMHG >= 7.6));
+		SetLight(CSM_CWS_CO2_LIGHT, sat->CO2PartPressSensor.Voltage() > 2.5);
 
 		//
 		// Suit compressor delta pressure below 0.22 psi
@@ -609,8 +632,15 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 		// of the SuitComprDeltaPMeter to pervent alarms because of the fluctuations during 
 		// high time acceleration. 
 		//
+
+		if (datm.DisplayedSuitComprDeltaPressurePSI < 0.22) {
+			SuitCompDPHighCheckCount++;
+		}
+		else {
+			SuitCompDPHighCheckCount = 0;
+		}
 		
-		SetLight(CSM_CWS_SUIT_COMPRESSOR, (datm.DisplayedSuitComprDeltaPressurePSI < 0.22));
+		SetLight(CSM_CWS_SUIT_COMPRESSOR, SuitCompDPHighCheckCount > 5);
 
 		//
 		// CM RCS warning lights if pressure is below 260psi or above 330psi (AOH RCS 2.5-46),
@@ -631,18 +661,18 @@ void CSMCautionWarningSystem::TimeStep(double simt)
 	}
 }
 
-void CSMCautionWarningSystem::RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel)
+void CSMCautionWarningSystem::RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel, int TexMul)
 
 {
 	if (leftpanel) {
-		RenderLightPanel(surf, lightsurf, LeftLights, TestState == CWS_TEST_LIGHTS_LEFT, 6, 122, 0);
+		RenderLightPanel(surf, lightsurf, LeftLights, TestState == CWS_TEST_LIGHTS_LEFT, 6*TexMul, 122*TexMul, 0, TexMul);
 	}
 	else {
-		RenderLightPanel(surf, lightsurf, RightLights, TestState == CWS_TEST_LIGHTS_RIGHT, 261, 122, CWS_LIGHTS_PER_PANEL);
+		RenderLightPanel(surf, lightsurf, RightLights, TestState == CWS_TEST_LIGHTS_RIGHT, 261*TexMul, 122*TexMul, CWS_LIGHTS_PER_PANEL, TexMul);
 	}
 }
 
-void CSMCautionWarningSystem::RenderGNLights(SURFHANDLE surf, SURFHANDLE lightsurf)
+void CSMCautionWarningSystem::RenderGNLights(SURFHANDLE surf, SURFHANDLE lightsurf, int TexMul)
 
 {
 	if (!LightsPowered() || GNLampState == 0)
@@ -650,15 +680,15 @@ void CSMCautionWarningSystem::RenderGNLights(SURFHANDLE surf, SURFHANDLE lightsu
 
 	// PGNS
 	if (GNLampState == 2 || GNPGNSAlarm) {
-		oapiBlt(surf, lightsurf, 0, 0, 54, 2, 49, 21);
+		oapiBlt(surf, lightsurf, 0, 0, 54*TexMul, 2*TexMul, 49*TexMul, 21*TexMul);
 	}
 	// CMC
 	if (GNLampState == 2 || RightLights[CSM_CWS_CMC_LIGHT - CWS_LIGHTS_PER_PANEL]) {
-		oapiBlt(surf, lightsurf, 0, 25, 54, 27, 49, 21);
+		oapiBlt(surf, lightsurf, 0, 25*TexMul, 54*TexMul, 27*TexMul, 49*TexMul, 21*TexMul);
 	}
 	// ISS
 	if (GNLampState == 2 || RightLights[CSM_CWS_ISS_LIGHT - CWS_LIGHTS_PER_PANEL]) {
-		oapiBlt(surf, lightsurf, 0, 50, 54, 52, 49, 21);
+		oapiBlt(surf, lightsurf, 0, 50*TexMul, 54*TexMul, 52*TexMul, 49*TexMul, 21*TexMul);
 	}
 }
 
@@ -701,13 +731,14 @@ bool CSMCautionWarningSystem::LightPowered(int i)
 	case CSM_CWS_CRYO_PRESS_LIGHT:
 	case CSM_CWS_GLYCOL_TEMP_LOW:
 	case CSM_CWS_FC_BUS_DISCONNECT:
+	case CSM_CWS_SPS_FLANGE_TEMP_HI:
 		return false;
 	}
 
 	return true;
 }
 
-void CSMCautionWarningSystem::RenderLightPanel(SURFHANDLE surf, SURFHANDLE lightsurf, bool *LightState, bool LightTest, int sdx, int sdy, int base)
+void CSMCautionWarningSystem::RenderLightPanel(SURFHANDLE surf, SURFHANDLE lightsurf, bool *LightState, bool LightTest, int sdx, int sdy, int base, int TexMul)
 
 {
 	int i = 0;
@@ -720,7 +751,7 @@ void CSMCautionWarningSystem::RenderLightPanel(SURFHANDLE surf, SURFHANDLE light
 		for (column = 0; column < 4; column++) {
 			if (LightTest || (LightState[i] && (Mode != CWS_MODE_ACK || MasterAlarmPressed))) {
 				if (!IsFailed(i + base) && LightPowered(i + base)) {
-					oapiBlt(surf, lightsurf, column * 53, row * 18, column * 53 + sdx, row * 18 + sdy, 50, 16);
+					oapiBlt(surf, lightsurf, column * 53*TexMul, row * 18*TexMul, column * 53*TexMul + sdx, row * 18*TexMul + sdy, 50*TexMul, 16*TexMul);
 				}
 			}
 			i++;
@@ -760,3 +791,16 @@ void CSMCautionWarningSystem::LoadState(FILEHANDLE scn)
 	}
 }
 
+//
+// Code by Jordan
+//
+int CSMCautionWarningSystem::GetGNLampState() {
+	return GNLampState;
+}
+bool CSMCautionWarningSystem::GetGNPGNSAlarm() {
+	return GNPGNSAlarm;
+}
+
+int CSMCautionWarningSystem::GetSource() {
+	return Source;
+}

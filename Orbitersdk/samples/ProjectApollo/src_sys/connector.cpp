@@ -22,9 +22,9 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbiterSDK.h"
+#include "Orbitersdk.h"
 
 #include "nasspdefs.h"
 
@@ -247,8 +247,7 @@ void MultiConnector::Disconnect()
 	Connector::Disconnect();
 }
 
-//SCHNECI modified Vessel2 to Vessel3 for LUA API handling
-ProjectApolloConnectorVessel::ProjectApolloConnectorVessel(OBJHANDLE hObj, int fmodel) : VESSEL3(hObj, fmodel)
+ProjectApolloConnectorVessel::ProjectApolloConnectorVessel(OBJHANDLE hObj, int fmodel) : VESSEL4(hObj, fmodel)
 
 {
 	int i;
@@ -259,6 +258,19 @@ ProjectApolloConnectorVessel::ProjectApolloConnectorVessel(OBJHANDLE hObj, int f
 	}
 
 	ValidationValue = PACV_N_VALIDATION;
+}
+
+ProjectApolloConnectorVessel::~ProjectApolloConnectorVessel()
+{
+	//Disconnect all connectors
+	int i;
+	for (i = 0; i < PACV_N_CONNECTORS; i++)
+	{
+		if (ConnectorList[i].c)
+		{
+			ConnectorList[i].c->Disconnect();
+		}
+	}
 }
 
 bool ProjectApolloConnectorVessel::ValidateVessel()
@@ -273,10 +285,11 @@ Connector *ProjectApolloConnectorVessel::GetConnector(int port, ConnectorType t)
 	int i;
 	for (i = 0; i < PACV_N_CONNECTORS; i++)
 	{
-		if (ConnectorList[i].c && (ConnectorList[i].port == port) && (ConnectorList[i].c->GetType() == t))
+		if (ConnectorList[i].c && (ConnectorList[i].port == port) && (ConnectorList[i].c->GetType() == t)) {
 			return ConnectorList[i].c;
+		}
+			
 	}
-
 	return NULL;
 }
 
@@ -338,10 +351,17 @@ void ProjectApolloConnectorVessel::DockConnectors(int port)
 			/// always docked to port zero.
 			///
 			Connector *ours = ConnectorList[i].c;
-			Connector *theirs = GetVesselConnector(dockedWith, 0, ours->GetType());
 
-			if (theirs)
-				ours->ConnectTo(theirs);
+			for (int j = 0;j < 2;j++)
+			{
+				Connector *theirs = GetVesselConnector(dockedWith, j, ours->GetType());
+
+				if (theirs)
+				{
+					ours->ConnectTo(theirs);
+					break;
+				}
+			}
 		}
 	}
 }
@@ -373,8 +393,9 @@ Connector *GetVesselConnector(VESSEL *v, int port, ConnectorType t)
 	//
 	// Validate it to check that this is probably the right kind of vessel.
 	//
-	if (!pacv->ValidateVessel())
+	if (!pacv->ValidateVessel()) {
 		return NULL;
+	}
 
 	//
 	// Finally, try to get the connector.

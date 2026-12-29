@@ -22,10 +22,12 @@
 
   **************************************************************************/
 
-#include "Connector.h"
-#include "MFDConnector.h"
+#include "connector.h"
+#include "MFDconnector.h"
 
-class ProjectApolloChecklistMFD: public MFD {
+class MCC;
+
+class ProjectApolloChecklistMFD: public MFD2 {
 public:
 	ProjectApolloChecklistMFD (DWORD w, DWORD h, VESSEL *vessel);
 	~ProjectApolloChecklistMFD ();
@@ -33,11 +35,12 @@ public:
 	int ButtonMenu (const MFDBUTTONMENU **menu) const;
 	bool ConsumeButton (int bt, int event);
 	bool ConsumeKeyBuffered (DWORD key);
-	void Update (HDC hDC);
+	bool Update (oapi::Sketchpad* skp);
 	void WriteStatus (FILEHANDLE scn) const;
 	void ReadStatus (FILEHANDLE scn);
 	void StoreStatus (void) const;
 	void RecallStatus (void);
+	void substituteVariables(char *buffer,int buflen);
 
 	static int MsgProc (UINT msg, UINT mfd, WPARAM wparam, LPARAM lparam);
 
@@ -57,6 +60,7 @@ protected:
 	Saturn *saturn;
 	Crawler *crawler;
 	LEM *lem;
+	MCC *mcc;
 
 	int cnt;
 	VECTOR3 temptime; //x is hr, y is min, z is sec
@@ -66,7 +70,7 @@ protected:
 	int CurrentStep;
 	int HiLghtdLine;
 	bool HiLghtdLineDown;
-	HBITMAP hBmpLogo;
+	SURFHANDLE hLogo;
 
 	std::string DisplayChecklistMissionTime (ChecklistItem *item);
 	bool bDisplayMET; // Coussini 

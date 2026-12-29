@@ -27,6 +27,8 @@
 #if !defined(_PA_LVIMU_H)
 #define _PA_LVIMU_H
 
+class IUToLVCommandConnector;
+
 // Indexes into CDURegisters
 #define LVRegCDUX  000
 #define LVRegCDUY  001
@@ -35,6 +37,8 @@
 #define LVRegPIPAY 004
 #define LVRegPIPAZ 005
 
+class IU;
+
 ///
 /// \brief Saturn IMU simulation.
 /// \ingroup LVSystems
@@ -42,20 +46,21 @@
 class LVIMU {
 
 public:
-	LVIMU();
+	LVIMU(IU *iu);
 	~LVIMU();
 
 	void Init();
-	void Timestep(double simt);
+	void Timestep(double mjd);
 	void TurnOn();
 	void TurnOff();
 	void DriveGimbals(double x, double y, double z);
-	void SetVessel(VESSEL *v) { OurVessel = v; };
 	VECTOR3 GetTotalAttitude();
 
 	bool IsCaged();
 	bool IsPowered();
 	void SetCaged(bool val);
+	void SetFailed();
+	bool IsFailed();
 	void ZeroPIPACounters();
 
 	void LoadState(FILEHANDLE scn);
@@ -99,12 +104,13 @@ public: MATRIX3 getRotationMatrixX(double angle);
 	MATRIX3 getNavigationBaseToOrbiterLocalTransformation();
 	MATRIX3 getOrbiterLocalToNavigationBaseTransformation();
 
-	VESSEL *OurVessel;
+	IU *OurVessel;
 
 	bool Operate;
 	bool TurnedOn;
 	bool Initialized;
 	bool Caged;
+	bool Failed;
 
 	union {
 		struct {
@@ -122,22 +128,10 @@ public: MATRIX3 getRotationMatrixX(double angle);
 	} RemainingPIPA;
 
 	struct {
-		struct {
-			double X;
-			double Y;
-			double Z;
-		} Attitude;
-		struct {
-			double X;
-			double Y;
-			double Z;
-		} LastAttitude;
-
+		MATRIX3 Attitude_v2g;
+		MATRIX3 Attitude_g2v;
 		MATRIX3 AttitudeReference;
 	} Orbiter;
-
-	VECTOR3 LastWeightAcceleration;
-	VECTOR3 LastGlobalVel;
 
 	double LastTime;	// in seconds
 };
@@ -154,13 +148,13 @@ public: MATRIX3 getRotationMatrixX(double angle);
 class LVRG {
 public: 
 	LVRG();                                                                  // Cons
-	void Init(VESSEL *v);													 // Initialization
+	void Init(IUToLVCommandConnector *v);									 // Initialization
 	void Timestep(double simdt);                                             // Update function
 	VECTOR3 GetRates() { return rates; };
 
 protected:
 	VECTOR3 rates;                                                           // Detected rotation acceleration
-	VESSEL *sat;                                                             // Pointer to ship we're attached to
+	IUToLVCommandConnector *sat;                                             // Pointer to ship we're attached to
 };
 
 #endif

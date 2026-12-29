@@ -31,6 +31,8 @@ class RCSPropellantValve;
 class SMRCSPropellantSource;
 class CMRCSPropellantSource;
 class DSE;
+class SECS;
+class EDA;
 
 class SaturnToggleSwitch : public ToggleSwitch {
 public:
@@ -60,28 +62,12 @@ protected:
 	RCSValve *valve;
 };
 
-class SaturnGuardedPushSwitch : public GuardedPushSwitch
-{
-public:
-	SaturnGuardedPushSwitch() { sat = 0; };
-	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, Saturn *v, int xoffset = 0, int yoffset = 0, int lxoffset = 0, int lyoffset = 0);
-
-protected:
-	Saturn *sat;
-};
-
-class LESMotorFireSwitch : public SaturnGuardedPushSwitch
-{
-public:
-	virtual bool SwitchTo(int newState, bool dontspring = false);
-};
-
 class XLunarSwitch : public SaturnToggleSwitch {
 public:
 	virtual bool SwitchTo(int newState, bool dontspring = false);
 };
 
-class SaturnH2PressureMeter : public MeterSwitch {
+class SaturnH2PressureMeter : public CurvedMeter {
 public:
 	void Init(int i, SURFHANDLE surf, SwitchRow &row, Saturn *s);
 	double QueryValue();
@@ -93,22 +79,21 @@ protected:
 	Saturn *Sat;
 };
 
-class SaturnO2PressureMeter : public MeterSwitch {
+class SaturnO2PressureMeter : public CurvedMeter {
 public:
 	void Init(int i, SURFHANDLE surf, SwitchRow &row, Saturn *s, ToggleSwitch *o2PressIndSwitch);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD);
 
 protected:
 	int Index;
 	SURFHANDLE NeedleSurface;
 	Saturn *Sat;
-	ToggleSwitch *O2PressIndSwitch;	
-
-	void DoDrawSwitch(SURFHANDLE surf, SURFHANDLE needle, double value, int xOffset, int xNeedle);
+	ToggleSwitch *O2PressIndSwitch;
 };
 
-class SaturnCryoQuantityMeter : public MeterSwitch {
+class SaturnCryoQuantityMeter : public CurvedMeter {
 public:
 	void Init(char *sub, int i, SURFHANDLE surf, SwitchRow &row, Saturn *s);
 	double QueryValue();
@@ -150,7 +135,7 @@ protected:
 	SMRCSPropellantSource *SMSources[7];
 };
 
-class RCSQuantityMeter : public MeterSwitch {
+class RCSQuantityMeter : public CurvedMeter {
 public:
 	RCSQuantityMeter();
 	void Init(SURFHANDLE surf, SwitchRow &row, PropellantRotationalSwitch *s, ToggleSwitch *indswitch);
@@ -163,7 +148,7 @@ protected:
 	SURFHANDLE NeedleSurface;
 };
 
-class RCSFuelPressMeter : public MeterSwitch {
+class RCSFuelPressMeter : public CurvedMeter {
 public:
 	RCSFuelPressMeter();
 	void Init(SURFHANDLE surf, SwitchRow &row, PropellantRotationalSwitch *s);
@@ -175,7 +160,7 @@ protected:
 	SURFHANDLE NeedleSurface;
 };
 
-class RCSHeliumPressMeter : public MeterSwitch {
+class RCSHeliumPressMeter : public CurvedMeter {
 public:
 	RCSHeliumPressMeter();
 	void Init(SURFHANDLE surf, SwitchRow &row, PropellantRotationalSwitch *s);
@@ -187,7 +172,7 @@ protected:
 	SURFHANDLE NeedleSurface;
 };
 
-class RCSTempMeter : public MeterSwitch {
+class RCSTempMeter : public CurvedMeter {
 public:
 	RCSTempMeter();
 	void Init(SURFHANDLE surf, SwitchRow &row, PropellantRotationalSwitch *s);
@@ -199,7 +184,7 @@ protected:
 	SURFHANDLE NeedleSurface;
 };
 
-class SaturnFuelCellMeter : public MeterSwitch {
+class SaturnFuelCellMeter : public CurvedMeter {
 public:
 	void Init(SURFHANDLE surf, SwitchRow &row, Saturn *s, RotationalSwitch *fuelCellIndicatorsSwitch);
 
@@ -233,7 +218,7 @@ public:
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 };
 
-class SaturnCabinMeter : public MeterSwitch {
+class SaturnCabinMeter : public CurvedMeter {
 public:
 	void Init(SURFHANDLE surf, SwitchRow &row, Saturn *s);
 
@@ -258,23 +243,26 @@ class SaturnSuitPressMeter : public SaturnCabinMeter {
 public:
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD);
 };
 
 class SaturnCabinPressMeter : public SaturnCabinMeter {
 public:
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD);
 };
 
 class SaturnPartPressCO2Meter : public SaturnCabinMeter {
 public:
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD);
 };
 
 class SaturnRoundMeter : public RoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s);
 
 protected:
 	Saturn *Sat;
@@ -310,7 +298,7 @@ public:
 
 class SaturnEcsRadTempInletMeter: public SaturnRoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -332,7 +320,7 @@ public:
 
 class SaturnGlyEvapTempOutletMeter: public SaturnRoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -342,7 +330,7 @@ protected:
 
 class SaturnGlyEvapSteamPressMeter: public SaturnRoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -352,7 +340,7 @@ protected:
 
 class SaturnGlycolDischPressMeter: public SaturnRoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -362,7 +350,7 @@ protected:
 
 class SaturnAccumQuantityMeter: public SaturnRoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, RotationalSwitch *ecsindicatorsswitch);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -372,20 +360,19 @@ protected:
 
 class SaturnH2oQuantityMeter: public SaturnRoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, ToggleSwitch *h2oqtyindswitch, CircuitBrakerSwitch *cba, CircuitBrakerSwitch *cbb);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, ToggleSwitch *h2oqtyindswitch, PowerSource *src);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
 protected:
 	ToggleSwitch *H2oQtyIndSwitch;
-	CircuitBrakerSwitch *CbA;
-	CircuitBrakerSwitch *CbB;
 };
 
 class SaturnAccelGMeter : public SaturnRoundMeter {
 public:
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	double AdjustForPower(double val) { return val; };
 };
 
 class DirectO2RotationalSwitch: public RotationalSwitch {
@@ -454,6 +441,19 @@ public:
 	void DrawNeedle (SURFHANDLE surf, int x, int y, double rad, double angle);
 };
 
+class SaturnDCVoltMeter : public ElectricMeter
+{
+public:
+	SaturnDCVoltMeter(double minVal, double maxVal, double vMin = 219.6, double vMax = (-39.6));
+
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, PowerStateRotationalSwitch *dcindicatorswitch);
+
+	double QueryValue();
+
+protected:
+	PowerStateRotationalSwitch *DCIndicatorSwitch;
+};
+
 ///
 /// \brief DC current meter for Saturn panel.
 ///
@@ -473,9 +473,9 @@ public:
 	/// \param vMin Angle of meter at minimum current.
 	/// \param vMax Angle of meter at maximum current.
 	///
-	SaturnDCAmpMeter(double minVal, double maxVal, double vMin = 202.5, double vMax = (-22.5));
+	SaturnDCAmpMeter(double minVal, double maxVal, double vMin = 210.0, double vMax = (-30.0));
 
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, PowerStateRotationalSwitch *dcindicatorswitch);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, PowerStateRotationalSwitch *dcindicatorswitch);
 
 	///
 	/// \brief Query the voltage.
@@ -493,11 +493,12 @@ protected:
 	PowerStateRotationalSwitch *DCIndicatorSwitch;
 };
 
-class SaturnSystemTestAttenuator : public VoltageAttenuator {
+class SaturnSystemTestMeter : public DCVoltMeter
+{
 public:
-	SaturnSystemTestAttenuator(char *i_name, double minIn, double maxIn, double minOut, double maxOut);
-	void Init(Saturn* S, RotationalSwitch *leftsystemtestrotaryswitch, RotationalSwitch *rightsystemtestrotaryswitch, e_object *Instrum);
-	double GetValue();
+	SaturnSystemTestMeter(double minVal, double maxVal, double vMin = 202.5, double vMax = (-22.5));
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn* s, RotationalSwitch *leftsystemtestrotaryswitch, RotationalSwitch *rightsystemtestrotaryswitch);
+	double QueryValue();
 protected:
 	Saturn *Sat;
 	RotationalSwitch *LeftSystemTestRotarySwitch;
@@ -531,7 +532,9 @@ protected:
 class SaturnSPSPercentMeter : public MeterSwitch {
 public:
 	void Init(SURFHANDLE blackFontSurf, SURFHANDLE whiteFontSurf, SwitchRow &row, Saturn *s);
+	void InitVC(SURFHANDLE blackFontSurf, SURFHANDLE whiteFontSurf);
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE drawSurface);
 
 protected:
 	// Power is handled in SPSPropellantSource
@@ -541,6 +544,8 @@ protected:
 
 	SURFHANDLE BlackFontSurface;
 	SURFHANDLE WhiteFontSurface;
+	SURFHANDLE BlackFontSurfacevc;
+	SURFHANDLE WhiteFontSurfacevc;
 	Saturn *Sat;
 };
 
@@ -564,9 +569,9 @@ protected:
 	virtual double AdjustForPower(double val) { return val; };
 };
 
-class SaturnSPSPropellantPressMeter : public MeterSwitch {
+class SaturnSPSPropellantPressMeter : public CurvedMeter {
 public:
-	void Init(SURFHANDLE surf, SwitchRow &row, 	Saturn *s, bool fuel);
+	void Init(SURFHANDLE surf, SwitchRow &row, 	Saturn *s, bool fuel, e_object *p);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -576,9 +581,9 @@ protected:
 	bool Fuel;
 };
 
-class SaturnSPSTempMeter : public MeterSwitch {
+class SaturnSPSTempMeter : public CurvedMeter {
 public:
-	void Init(SURFHANDLE surf, SwitchRow &row, Saturn *s);
+	void Init(SURFHANDLE surf, SwitchRow &row, Saturn *s, e_object *p);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -587,7 +592,7 @@ protected:
 	Saturn *Sat;
 };
 
-class SaturnSPSHeliumNitrogenPressMeter : public MeterSwitch {
+class SaturnSPSHeliumNitrogenPressMeter : public CurvedMeter {
 public:
 	void Init(SURFHANDLE surf, SwitchRow &row, Saturn *s, ThreePosSwitch *spspressindswitch);
 	double QueryValue();
@@ -601,7 +606,7 @@ protected:
 
 class SaturnLVSPSPcMeter : public SaturnRoundMeter {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, Saturn *s, ToggleSwitch *lvspspcindicatorswitch, SURFHANDLE frameSurface);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, ToggleSwitch *lvspspcindicatorswitch, SURFHANDLE frameSurface);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
 
@@ -610,20 +615,21 @@ protected:
 	SURFHANDLE FrameSurface;
 };
 
-class SaturnGPFPIMeter : public MeterSwitch {
+class SaturnGPFPIMeter : public CurvedMeter {
 public:
-	SaturnGPFPIMeter() { DCSource = 0; ACSource = 0; }
-	void Init(SURFHANDLE surf, SwitchRow &row, Saturn *s, ToggleSwitch *gpfpiindswitch, int xoffset);
+	SaturnGPFPIMeter() { DCSource = 0; ACSource = 0; system = 0; }
+	void Init(SURFHANDLE surf, SwitchRow &row, Saturn *s, int sys, int xoffset);
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	void OnPostStep(double SimT, double DeltaT, double MJD);
 	void WireTo(e_object *dc, e_object *ac) { DCSource = dc; ACSource = ac; };
 	virtual double AdjustForPower(double val);
 
 protected:
 	SURFHANDLE NeedleSurface;
 	Saturn *Sat;
-	ToggleSwitch *GPFPIIndicatorSwitch;
 	e_object *DCSource, *ACSource;
 	int xOffset;
+	int system;
 };
 
 class SaturnGPFPIPitchMeter : public SaturnGPFPIMeter {
@@ -638,10 +644,10 @@ public:
 
 class FDAIPowerRotationalSwitch: public RotationalSwitch {
 public:
-	FDAIPowerRotationalSwitch() { FDAI1 = FDAI2 = NULL; ACSource1 = ACSource2 = DCSource1 = DCSource2 = NULL; GPFPIPitch1 = GPFPIPitch2 = GPFPIYaw1 = GPFPIYaw2 = NULL; };
+	FDAIPowerRotationalSwitch() { FDAI1 = FDAI2 = NULL; ACSource1 = ACSource2 = DCSource1 = DCSource2 = NULL; GPFPIPitch1 = GPFPIPitch2 = GPFPIYaw1 = GPFPIYaw2 = NULL; eda = NULL; };
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, FDAI *F1, FDAI *F2, 
 		      e_object *dc1, e_object *dc2, e_object *ac1, e_object *ac2, 
-			  SaturnGPFPIMeter *gpfpiPitch1, SaturnGPFPIMeter *gpfpiPitch2, SaturnGPFPIMeter *gpfpiYaw1, SaturnGPFPIMeter *gpfpiYaw2);
+			  SaturnGPFPIMeter *gpfpiPitch1, SaturnGPFPIMeter *gpfpiPitch2, SaturnGPFPIMeter *gpfpiYaw1, SaturnGPFPIMeter *gpfpiYaw2, EDA *ed);
 
 	virtual bool SwitchTo(int newValue);
 	void LoadState(char *line);
@@ -651,6 +657,7 @@ protected:
 
 	FDAI *FDAI1, *FDAI2;
 	SaturnGPFPIMeter *GPFPIPitch1, *GPFPIPitch2, *GPFPIYaw1, *GPFPIYaw2;
+	EDA *eda;
 	e_object *DCSource1, *DCSource2, *ACSource1, *ACSource2;
 };
 
@@ -687,7 +694,7 @@ public:
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, Saturn *s);
 	virtual bool SwitchTo(int newValue);
 	bool IsClockwise() { return GetState() == 2; }
-	bool IsCounterClockwise() { return GetState() == 3; }
+	bool IsCounterClockwise() { return GetState() == 0; }
 
 protected:
 	Saturn *sat;
@@ -698,6 +705,7 @@ public:
 	void Init(SURFHANDLE digits, SwitchRow &row, Saturn *s);
 	double QueryValue();
 	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+	void DoDrawSwitchVC(SURFHANDLE surf, double v, SURFHANDLE drawSurface);
 
 	int GetState();
 	void SetState(int value);
@@ -791,48 +799,64 @@ protected:
 	int Axis;
 };
 
-class SaturnAbortSwitch : public MeterSwitch {
-public:
-	void Init(SwitchRow &row, Saturn *s);
-	double QueryValue() { return 0; }
-	void DoDrawSwitch(double v, SURFHANDLE drawSurface) {};
-
-	int GetState();
-	void SetState(int value);
-
-protected:
-	Saturn *Sat;
-};
-
 class SaturnEMSDvSetSwitch {
 
 public:
 	SaturnEMSDvSetSwitch(Sound &clicksound);
+	virtual ~SaturnEMSDvSetSwitch();
 	void Init(Saturn *s) { sat = s; };
 	int GetPosition() { return position; };
 	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
+
+	void DefineVCAnimations(UINT vc_idx);
+	void SetReference(const VECTOR3& ref);
+	void DefineMeshGroup(UINT _grp);
+	void DrawSwitchVC(int id, int event, SURFHANDLE surf);
 
 protected:
 	int position;
+
+	const VECTOR3& GetReference() const;
+
+	VECTOR3 reference;
+	VECTOR3 dir;
+
+	UINT anim_emsdvsetswitch;
+	UINT grp;
+
+	MGROUP_ROTATE *dvswitchrot;
+
 	Saturn *sat;
 	Sound &ClickSound;
 };
 
-class SaturnCabinPressureReliefLever: public ThumbwheelSwitch {
+class SaturnCabinPressureReliefLever : public ThumbwheelSwitch
+{
+public:
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
+};
+
+class SaturnGuardedCabinPressureReliefLever: public SaturnCabinPressureReliefLever {
 
 public:
-	SaturnCabinPressureReliefLever() { guardState = 0; };
-	virtual ~SaturnCabinPressureReliefLever() { guardClick.done(); };
+	SaturnGuardedCabinPressureReliefLever() { guardState = 0; guardAnim = -1; };
+	virtual ~SaturnGuardedCabinPressureReliefLever() {};
 
 	void InitGuard(SURFHANDLE surf, SoundLib *soundlib);
 	void DrawSwitch(SURFHANDLE drawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE surf);
 	bool CheckMouseClick(int event, int mx, int my);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(char *line);
 	virtual bool SwitchTo(int newState);
+	void Guard();
+	void SetState(int value);
+	void DefineVCAnimations(UINT vc_idx);
 
 protected:
 	int guardState;
+	UINT guardAnim;
 
 	Sound guardClick;
 	SURFHANDLE guardSurface;
@@ -866,7 +890,7 @@ public:
 	virtual bool CheckMouseClick(int event, int mx, int my);
 };
 
-class DSEIndicatorSwitch : public IndicatorSwitch
+class DSETalkback : public IndicatorSwitch
 {
 public:
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, DSE *d, bool failopen = false);
@@ -888,24 +912,114 @@ class CSMLMPowerSwitch : public SaturnThreePosSwitch
 public:
 	CSMLMPowerSwitch() { sat = 0; };
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, Saturn *s);
-	bool CSMLMPowerSwitch::CheckMouseClick(int event, int mx, int my);
-	bool CSMLMPowerSwitch::SwitchTo(int newState);
+	virtual bool SwitchTo(int newState, bool dontspring = false);
+	void LoadState(char *line);
 protected:
 	Saturn *sat;
 };
 
-class OrdealRotationalSwitch: public RotationalSwitch {
-
+class DockingTargetSwitch : public SaturnThreePosSwitch
+{
 public:
-	OrdealRotationalSwitch() { value = 100; lastX = 0; mouseDown = false; };
-	virtual void DrawSwitch(SURFHANDLE drawSurface);
-	virtual bool CheckMouseClick(int event, int mx, int my);
-	virtual void SaveState(FILEHANDLE scn);
-	virtual void LoadState(char *line);
-	int GetValue() { return value; }
+	virtual bool SwitchTo(int newState, bool dontspring = false);
+};
+
+class SaturnLiftoffNoAutoAbortSwitch :public GuardedPushSwitch
+{
+public:
+	SaturnLiftoffNoAutoAbortSwitch();
+	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, SECS *s,
+		int xoffset = 0, int yoffset = 0, int lxoffset = 0, int lyoffset = 0);
+	void DoDrawSwitch(SURFHANDLE drawSurface);
+	void RepaintSwitchVC(SURFHANDLE drawSurface, SURFHANDLE switchsurfacevc, int xTexMul = 1);
+protected:
+	SECS * secs;
+};
+
+class PanelSwitchScenarioHandler;
+
+class SaturnPanel181 : public BasicPanel
+{
+public:
+
+	void Register(PanelSwitchScenarioHandler *PSH);
+
+	SwitchRow SMSector1SwitchesRow;
+	ToggleSwitch SMSector1Cryo3ACPowerSwitch;
+	ToggleSwitch SMSector1SMACPowerSwitch;
+	CircuitBrakerSwitch SMSector1AC2ASystemBraker;
+	CircuitBrakerSwitch SMSector1AC2BSystemBraker;
+	CircuitBrakerSwitch SMSector1AC2CSystemBraker;
+	GuardedToggleSwitch SMSector1DoorJettisonSwitch;
+	ThreePosSwitch SMSector1LogicPower1Switch;
+	ThreePosSwitch SMSector1LogicPower2Switch;
+	CircuitBrakerSwitch SMSector1LogicPowerMNABraker;
+	CircuitBrakerSwitch SMSector1LogicPowerMNBBraker;
+};
+
+class SaturnPanel277 : public BasicPanel
+{
+public:
+
+	void Register(PanelSwitchScenarioHandler *PSH);
+
+	SwitchRow Panel277SwitchesRow;
+	ToggleSwitch SPSPressIndFuelSwitch;
+	ToggleSwitch SPSPressIndOxidSwitch;
+	CircuitBrakerSwitch CSMLMFinalSepABatABraker;
+	CircuitBrakerSwitch CSMLMFinalSepBBatBBraker;
+};
+
+class SaturnPanel278J : public BasicPanel
+{
+public:
+
+	void Register(PanelSwitchScenarioHandler *PSH);
+
+	SwitchRow Panel278JSwitchesRow;
+	ThreePosSwitch ExperimentCovers1Switch;
+	ThreePosSwitch ExperimentCovers2Switch;
+	GuardedThreePosSwitch SMPowerSourceSwitch;
+	ThreePosSwitch O2Tank3IsolSwitch;
+	IndicatorSwitch ExperimentCovers1Indicator;
+	IndicatorSwitch ExperimentCovers2Indicator;
+	IndicatorSwitch O2Tank3IsolIndicator;
+	CircuitBrakerSwitch ExperimentCoversDeployBraker;
+};
+
+class LeftCOASPowerSwitch : public SaturnToggleSwitch
+{
+public:
+	virtual bool SwitchTo(int newState, bool dontspring = false);
+};
+
+class SaturnAltimeter
+{
+public:
+	SaturnAltimeter() { Sat = NULL; animNeedle = -1; };
+	void Init(SURFHANDLE surf1, SURFHANDLE surf2, Saturn *s);
+	void RedrawPanel_Alt(SURFHANDLE surf);
+	void RedrawPanel_Alt2(SURFHANDLE surf);
+	void DrawSwitchVC(int id, int event, SURFHANDLE surf);
+	void DrawNeedle(oapi::Sketchpad *skp, int x, int y, double rad, double angle, oapi::Pen *pen0, oapi::Pen *pen1);
+	void DefineVCAnimations(UINT vc_idx);
 
 protected:
-	int value;
-	int lastX;
-	bool mouseDown;
+	Saturn *Sat;
+	SURFHANDLE surface1;
+	SURFHANDLE surface2;
+
+	UINT animNeedle;
+};
+
+class SaturnSPSInjectorValveIndicator : public SaturnRoundMeter
+{
+public:
+	SaturnSPSInjectorValveIndicator();
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, Saturn *s, int index);
+
+	double QueryValue();
+	void DoDrawSwitch(double v, SURFHANDLE drawSurface);
+protected:
+	int Index;
 };

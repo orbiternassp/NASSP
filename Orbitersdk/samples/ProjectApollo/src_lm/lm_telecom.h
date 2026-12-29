@@ -22,6 +22,10 @@
 
   **************************************************************************/
 
+#include "RF_calc.h"
+#include "paCBGmessageID.h"
+#include "timingequipment.h"
+
 /* PCM DOWN-TELEMETRY
 
 	HBR FRAME:
@@ -171,14 +175,90 @@
 #define LTLM_DS		3
 #define LTLM_E		4
 
+class Saturn;
+
+class LM_VHFAntenna
+{
+public:
+	LM_VHFAntenna(VECTOR3 dir, double maximumGain);
+	~LM_VHFAntenna();
+
+	double getPolarGain(VECTOR3 target);
+private:
+	VECTOR3 pointingVector;
+	double maxGain;
+};
+
 // VHF system (and shared stuff)
 class LM_VHF {
 public:
 	LM_VHF();
-	void Init(LEM *vessel);	       // Initialization
-	void TimeStep(double simt);        // TimeStep
+	void Init(LEM *vessel, h_HeatLoad *vhfh);	       // Initialization
+	void Timestep(double simt);        // TimeStep
+	void DefineAnimations(UINT idx);
+	void SetAnimation(double position);
 	void SystemTimestep(double simdt); // System Timestep
+	void LoadState(char *line);
+	void SaveState(FILEHANDLE scn);
+
+	const double freqXCVR_A = 296.8E6; //MHz;
+	const double freqXCVR_B = 259.7E6; //MHz;
+
 	LEM *lem;					   // Ship we're installed in
+	VESSEL *csm;					//Pointer to CSM
+	h_HeatLoad *VHFHeat;			//VHF Heat Load
+
+	LM_VHFAntenna fwdInflightVHF;
+	LM_VHFAntenna aftInflightVHF;
+	LM_VHFAntenna evaVHF;
+	LM_VHFAntenna *activeAntenna;
+	RotationalSwitch *AntennaSelectorSW;
+
+	bool receiveA;
+	bool receiveB;
+	bool transmitA;
+	bool transmitB;
+	bool isRanging;
+
+	double xmitPower;
+	const double minimumRCVDPower = -122.0; //dB
+
+	//Recvd RF properties*********
+	double RCVDfreqRCVR_A; //frequency received by rcvr A
+	double RCVDpowRCVR_A; //power radiated at rcvr A MEASURED AT THE TRANSMITTER
+	double RCVDgainRCVR_A; //gain of the transmitter senting to rcvr A
+	double RCVDPhaseRCVR_A; //phase of the signal sending to rcvr A
+	//
+	double RCVDfreqRCVR_B; //Frequency received by rcvr B
+	double RCVDpowRCVR_B; //Power radiated at B MEASURED AT THE TRANSMITTER
+	double RCVDgainRCVR_B; //Gain of the transmitter senting to rcvr B
+	double RCVDPhaseRCVR_B; //Phase of the signal sending to rcvr B
+	bool RCVDRangeTone; // Receiving a ranging tone from the CSM?
+
+	double RCVDinputPowRCVR_A; //Power received by transcever A in dBm
+	double RCVDinputPowRCVR_B;//Power received by transcever B in dBm
+
+	//Animations
+	UINT anim_VHF;
+
+};
+
+class LM_PCM : public TimingEquipment
+{
+public:
+	LM_PCM();
+	~LM_PCM();
+	void Init(LEM *vessel, h_HeatLoad *pcmh);	       // Initialization
+	void Timestep(double simt);     // TimeStep
+	void SystemTimestep(double simdt);
+
+	virtual bool TimingSignal();	//Geenerates 512khz timing signal
+
+	double last_update;				// simt of last update
+protected:
+	LEM *lem;					   // Ship we're installed in
+	h_HeatLoad *PCMHeat;			//PCM Heat Load
+
 	// Winsock2
 	WSADATA wsaData;				// Winsock subsystem data
 	SOCKET m_socket;				// TCP socket
@@ -187,15 +267,16 @@ public:
 	int conn_state;                 // Connection State
 	int uplink_state;               // Uplink State
 	void perform_io(double simt);   // Get data from here to there
+	void handle_uplink();			// Handle incoming data
 	void generate_stream_lbr();     // Generate LBR datastream
 	void generate_stream_hbr();     // Same for HBR datastream
 	unsigned char scale_data(double data, double low, double high); // Scale data for PCM transmission
+	unsigned char scale_scea(double data); // Scale preconditioned data from the SCEA for PCM transmission
 	unsigned char measure(int channel, int type, int ccode);
 	// Error control
 	int wsk_error;                  // Winsock error
 	char wsk_emsg[256];             // Winsock error message
 	// PCM datastream management
-	double last_update;				// simt of last update
 	double last_rx;                 // simt of last uplink update
 	int word_addr;                  // Word address of outgoing packet
 	int frame_addr;                 // Frame address
@@ -203,37 +284,162 @@ public:
 	int tx_size;                    // Number of words to send
 	int tx_offset;                  // Offset to use
 	int rx_offset;					// RX offset to use
-	int pcm_rate_override;          // Downtelemetry rate override
+	int mcc_offset;					// RX offset into MCC data block
+	int mcc_size;					// Size of MCC data block
 	unsigned char tx_data[1024];    // Characters to be transmitted
 	unsigned char rx_data[1024];    // Characters recieved
+	unsigned char mcc_data[2048];	// MCC-provided incoming data
+
 	bool registerSocket(SOCKET sock);
+
+	friend class MCC;				// Allow MCC to write directly to buffer
+};
+
+// Generic S-Band Antenna
+class LM_SBandAntenna
+{
+public:
+	LM_SBandAntenna() { SignalStrength = 0.0; }
+	double GetSignalStrength() { return SignalStrength; }
+	double dBm2SignalStrength(double dBm);
+protected:
+	double SignalStrength;						// Signal Strength (0-100)
 };
 
 // S-Band system
 class LM_SBAND {
 public:
 	LM_SBAND();
-	void Init(LEM *vessel);	       // Initialization
-	void TimeStep(double simt);        // TimeStep
+	void Init(LEM *vessel, h_HeatLoad *sbxh, h_HeatLoad *sbph);	       // Initialization
+	void Timestep(double simt);        // Timestep
 	void SystemTimestep(double simdt); // System Timestep
+	void LoadState(char *line);
+	void SaveState(FILEHANDLE scn);
+
 	LEM *lem;					   // Ship we're installed in
+	h_HeatLoad *SBXHeat;			//XCVR Heat
+	h_HeatLoad *SBPHeat;			//PMP Heat
 	int pa_mode_1,pa_mode_2;       // Power amplifier state
 	double pa_timer_1,pa_timer_2;  // Tube heater timer
 	int tc_mode_1,tc_mode_2;	   // Transciever state
 	double tc_timer_1,tc_timer_2;  // Tube heater timer
+	double rcvr_agc_voltage;		// Receiver AGC Voltage
+	LM_SBandAntenna *ant;
 };
 
 // S-Band Steerable Antenna
-class LEM_SteerableAnt{
+class LEM_SteerableAnt: public LM_SBandAntenna {
 public:
 	LEM_SteerableAnt();
-	void Init(LEM *s, h_Radiator *an, Boiler *anheat);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simdt);
+	void Init(LEM *s, h_Radiator *an, Boiler *anheat, h_HeatLoad *anthtld);
+	void AngleInit(int LMNumber);
+	void LoadState(char *line);
+	void SaveState(FILEHANDLE scn);
+	void Timestep(double simdt);
+	void SystemTimestep(double simdt);			// System Timestep
+	void DefineAnimations(UINT idx);
+	bool IsPowered();
 	double GetAntennaTempF();
+	double GetPitch() { return pitch*DEG; }
+	double GetYaw() { return yaw*DEG; }
+	VECTOR3 pitchYaw2GlobalVector(double pitch, double yaw);
+	double LEM_SteerableAntGain;
+	double LEM_SteerableAntFrequency;
+	double LEM_SteerableAntWavelength;
+	RFCALC_RFProperties GroundTransmitterRFProperties;
 
 	LEM *lem;					// Pointer at LEM
 	h_Radiator *antenna;			// Antenna (loses heat into space)
 	Boiler *antheater;			// Antenna Heater (puts heat back into antenna)
+	h_HeatLoad *antheatload;		//operational heat load on antenna
+protected:
+	double pitch;
+	double yaw;
+	double HornSignalStrength[4];
+
+
+	// Animations
+	UINT anim_SBandPitch, anim_SBandYaw;
+	double	sband_proc[2];
+	double	sband_proc_last[2];
+
+	bool moving;
+	double driverateratio;
+	double hpbw_factor;
+
+	const MATRIX3 NBSA = _M(cos(45.0*RAD), -sin(45.0*RAD), 0.0, sin(45.0*RAD), cos(45.0*RAD), 0.0, 0.0, 0.0, 1.0);
+};
+
+//S-Band Omnidirectional Antenna system
+
+class LM_OMNI :public LM_SBandAntenna {
+public:
+	LM_OMNI(VECTOR3 dir);
+	void Init(LEM *vessel);	// Initialization
+	void Timestep();			// Timestep
+
+	double OMNIWavelength;
+	double OMNIFrequency;
+	RFCALC_RFProperties GroundTransmitterRFProperties;
+	double OMNI_Gain;
+protected:
+	LEM *lem;					// Ship we're installed in
+	VECTOR3 direction;
+	double hpbw_factor;			//Beamwidth factor
+};
+
+//Interface for Erectable Antenna
+class LM_ErectableAnt : public LM_SBandAntenna
+{
+public:
+	LM_ErectableAnt();
+	void Init(LEM *vessel);
+	void Timestep();
+
+	RFCALC_RFProperties GroundTransmitterRFProperties;
+protected:
+	LEM *lem;
+	double AntGain;
+	double AntWavelength;
+};
+
+///
+/// LM DSE holds 5,400 inches of tape (4 tracks, 2.5 hours each at 0.6 inches/second, making 21,600 inches of recordable tape)
+///
+class LM_DSEA : public e_object
+{
+public:
+	LM_DSEA();
+	virtual ~LM_DSEA();
+
+	void Init(LEM *l, h_HeatLoad *dseht);	       // Initialization
+	bool TapeMotion();
+	bool IsACPowered();
+	bool TimingSignal();
+	void Timestep(double simdt);
+	void SystemTimestep(double simdt);
+
+	void LoadState(char *line);
+	void SaveState(FILEHANDLE scn);
+
+protected:
+	LEM *lem;						    /// Ship we're installed in
+	h_HeatLoad *DSEHeat;				/// Heatload
+
+	double tapeSpeed;			/// Tape speed in inches per second.
+	double tapePosition;		/// Tape position.
+	double desiredTapeSpeed;	/// Desired tape speed in inches per second.
+	double motorDirection;		/// Tape motor direction, 1 for forward, -1 for reverse, 0 for stopped.
+	int trackNumber;				/// Tape track number (1-4) 
+
+	void tapeTrack();
+	bool CDRAudioRec();
+	bool LMPAudioRec();
+	bool LMPVoiceXmit();
+	bool CDRVoiceXmit();
+	bool CDRPTT();
+	bool LMPPTT();
+
+	bool FWD;
+	bool REV;
 };

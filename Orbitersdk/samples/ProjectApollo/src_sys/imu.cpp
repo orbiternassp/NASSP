@@ -22,7 +22,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -32,12 +32,11 @@
 #include "nasspdefs.h"
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "csmcomputer.h"
+#include "CSMcomputer.h"
 #include "dsky.h"
 
 #include "ioChannels.h"
 #include "IMU.h"
-#include "lvimu.h"
 #include "yaAGC/agc_engine.h"
 
 #include "toggleswitch.h"
@@ -48,7 +47,7 @@
 
 
 
-IMU::IMU(ApolloGuidance & comp, PanelSDK &p) : agc(comp), DCPower(0, p), DCHeaterPower(0, p)
+IMU::IMU(ApolloGuidance &comp, PanelSDK &p, InertialData &inertialData) : agc(comp), DCPower(0, p), DCHeaterPower(0, p), inertialData(inertialData)
 
 {
 	Init();
@@ -60,12 +59,12 @@ IMU::~IMU()
 }
 
 void IMU::Init() 
-
 {
 	Operate = false;
 	TurnedOn = false;
 	Initialized = false;
 	Caged = false;
+	Powered = false;
 	
 	RemainingPIPA.X = 0;
 	RemainingPIPA.Y = 0;
@@ -75,29 +74,41 @@ void IMU::Init()
 	Gimbal.Y = 0;
 	Gimbal.Z = 0;
 
-	Orbiter.Attitude.X = 0;
-	Orbiter.Attitude.Y = 0;
-	Orbiter.Attitude.Z = 0;
+	imuDriftRates.NBD_X = 0.0;
+	imuDriftRates.NBD_Y = 0.0;
+	imuDriftRates.NBD_Z = 0.0;
+	imuDriftRates.ADSRA_X = 0.0;
+	imuDriftRates.ADSRA_Y = 0.0;
+	imuDriftRates.ADSRA_Z = 0.0;
+	imuDriftRates.ADIA_X = 0.0;
+	imuDriftRates.ADIA_Y = 0.0;
+	imuDriftRates.ADIA_Z = 0.0;
 
-	Orbiter.AttitudeReference.m11 = 0;
-	Orbiter.AttitudeReference.m12 = 0;
-	Orbiter.AttitudeReference.m13 = 0;
-	Orbiter.AttitudeReference.m21 = 0;
-	Orbiter.AttitudeReference.m22 = 0;
-	Orbiter.AttitudeReference.m23 = 0;
-	Orbiter.AttitudeReference.m31 = 0;
-	Orbiter.AttitudeReference.m32 = 0;
-	Orbiter.AttitudeReference.m33 = 0;
 
-	LastWeightAcceleration = _V(0, 0, 0);
-	LastGlobalVel = _V(0, 0, 0);
+	pipaBiasScale.PIPA_BiasX = 0.0;;
+	pipaBiasScale.PIPA_BiasY = 0.0;;
+	pipaBiasScale.PIPA_BiasZ = 0.0;;
+	pipaBiasScale.PIPA_ScalePPM_X = 0.0;;
+	pipaBiasScale.PIPA_ScalePPM_Y = 0.0;;
+	pipaBiasScale.PIPA_ScalePPM_Z = 0.0;;
+
+
+	Orbiter.Attitude_v2g = _M(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+	Orbiter.Attitude_g2v = _M(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+	Orbiter.AttitudeReference = _M(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
 
 	OurVessel = 0;
 	IMUHeater = 0;
+	IMUHeat = 0;
+	IMUCase = 0;
+	PTAHeat = 0;
+	PSAHeat = 0;
+	CDUHeat = 0;
 	PowerSwitch = 0;
 
-	DoZeroIMUCDUs();
-	LastTime = -1;
+	DoZeroIMUGimbals();
+	LastSimDT = -1;
+	IMUTempF = 0.0;
 	
 	LogInit();
 }
@@ -111,6 +122,45 @@ void IMU::SetVessel(VESSEL *v, bool LEMFlag)
 	else
 		pipaRate = 0.0585; // CSM: 1 pulse = 5.85 cm/s
 };
+
+void IMU::SetVesselFlag(bool LEMFlag)
+{
+	LEM = LEMFlag;
+}
+
+void IMU::SetDriftRates(const MATRIX3 DriftRateMatrix)
+{
+	imuDriftRates.NBD_X = DriftRateMatrix.m11 * MERU;
+	imuDriftRates.NBD_Y = DriftRateMatrix.m12 * MERU;
+	imuDriftRates.NBD_Z = DriftRateMatrix.m13 * MERU;
+
+	imuDriftRates.ADSRA_X = DriftRateMatrix.m21 * MERU;
+	imuDriftRates.ADSRA_Y = DriftRateMatrix.m22 * MERU;
+	imuDriftRates.ADSRA_Z = DriftRateMatrix.m23 * MERU;
+
+	imuDriftRates.ADIA_X = DriftRateMatrix.m31 * MERU;
+	imuDriftRates.ADIA_Y = DriftRateMatrix.m32 * MERU;
+	imuDriftRates.ADIA_Z = DriftRateMatrix.m33 * MERU;
+}
+
+void IMU::SetPIPABias(const VECTOR3 PIPABias) // input is in cm/sec
+{
+	pipaBiasScale.PIPA_BiasX = PIPABias.x / 100.0;
+	pipaBiasScale.PIPA_BiasY = PIPABias.y / 100.0;
+	pipaBiasScale.PIPA_BiasZ = PIPABias.z / 100.0;
+}
+
+void IMU::SetPIPAScale(const VECTOR3 PIPAScale) // input is in ppm
+{
+	pipaBiasScale.PIPA_ScalePPM_X = (-PIPAScale.x / 1E6) + 1;
+	pipaBiasScale.PIPA_ScalePPM_Y = (-PIPAScale.y / 1E6) + 1;
+	pipaBiasScale.PIPA_ScalePPM_Z = (-PIPAScale.z / 1E6) + 1;
+}
+
+VECTOR3 IMU::GetNBDriftRates()
+{
+	return _V(imuDriftRates.NBD_X, imuDriftRates.NBD_Y, imuDriftRates.NBD_Z);
+}
 
 bool IMU::IsCaged()
 
@@ -130,7 +180,7 @@ void IMU::SetCaged(bool val)
 		agc.SetInputChannelBit(030, IMUCage, val);
 
 		if (val) {
-			DoZeroIMUCDUs();
+			DoZeroIMUGimbals();
 		}
 	}
 }
@@ -144,7 +194,6 @@ void IMU::TurnOn()
 {
 	if (!Operate) {
 		SetCaged(false);
-		agc.SetInputChannelBit(030, IMUOperate, true);
 		agc.SetInputChannelBit(030, ISSTurnOnRequest, true);
 		// Clear IMUFail
 		agc.SetInputChannelBit(030, IMUFail, false);
@@ -156,7 +205,6 @@ void IMU::TurnOff()
 
 {
 	if (Operate) {
-		agc.SetInputChannelBit(030, IMUOperate, false);
 		agc.SetInputChannelBit(030, ISSTurnOnRequest, false);
 
 		// The IMU is monitored by a separate "IMU Fail Detect Logic",
@@ -204,9 +252,9 @@ void IMU::ChannelOutput(int address, ChannelValue value)
     
     	if (val12[ZeroIMUCDUs]) {
 			DoZeroIMUCDUs();
-			agc.SetErasable(0, RegCDUX, 0);
-			agc.SetErasable(0, RegCDUY, 0);
-			agc.SetErasable(0, RegCDUZ, 0);
+			agc.ProcessIMUCDUReadCount(RegCDUX, 0);
+			agc.ProcessIMUCDUReadCount(RegCDUY, 0);
+			agc.ProcessIMUCDUReadCount(RegCDUZ, 0);
 		}
 	}
     	 
@@ -276,14 +324,21 @@ bool IMU::IsPowered()
 
 {
 	if (DCPower.Voltage() < SP_MIN_DCVOLTAGE) { return false; }
-	if (IMUHeater && !IMUHeater->pumping) { return false; }
+	//TBD: Implement IMU failure logic for very off nominal temperatures
+	//if (IMUHeater && !IMUHeater->pumping) { return false; }
 	if (PowerSwitch) {
 		if (PowerSwitch->IsDown()) { return false; }
 	}
 	return true;
 }
 
-void IMU::WireToBuses(e_object *a, e_object *b, GuardedToggleSwitch *s) 
+VECTOR3 IMU::getPlatformEulerAnglesZYX()
+{
+	VECTOR3 RotationDeviation = getRotationAnglesZYX(Orbiter.AttitudeReference);
+	return(_V(RotationDeviation.x, RotationDeviation.z, RotationDeviation.y));
+}
+
+void IMU::WireToBuses(e_object *a, e_object *b, GuardedToggleSwitch *s)
 
 { 
 	DCPower.WireToBuses(a, b); 
@@ -296,153 +351,211 @@ void IMU::WireHeaterToBuses(Boiler *heater, e_object *a, e_object *b)
 { 
 	IMUHeater = heater;
 	DCHeaterPower.WireToBuses(a, b);
-	IMUHeater->WireTo(&DCHeaterPower);
+	if (IMUHeater)
+		IMUHeater->WireTo(&DCHeaterPower);
 }
 
-void IMU::Timestep(double simt) 
+void IMU::InitThermals(h_HeatLoad *imuht, h_Radiator *cas, h_HeatLoad* ptaht, h_HeatLoad* psaht, h_HeatLoad* cduht)
+{
+	IMUHeat = imuht;
+	IMUCase = cas;
+	PTAHeat = ptaht;
+	PSAHeat = psaht;
+	CDUHeat = cduht;
+}
+
+void IMU::Timestep(double simdt) 
 
 {
 	TRACESETUP("IMU::Timestep");
 
-	double deltaTime, pulses;
+	double pulses;
 	ChannelValue val12;
 
+	//ISS Temperature Alarm Module
+
+	bool tempBit = agc.GetInputChannelBit(030, TempInLimits);
+
+	if (DCHeaterPower.Voltage() < SP_MIN_DCVOLTAGE)
+	{
+		if (tempBit) agc.SetInputChannelBit(030, TempInLimits, false);
+	}
+	else
+	{
+		if (IMUCase)
+		{
+			IMUTempF = KelvinToFahrenheit(IMUCase->GetTemp());
+		}
+		else
+		{
+			IMUTempF = 130.0;
+		}
+
+		if (IMUTempF > 126.0 && IMUTempF < 134.0)
+		{
+			if (!tempBit) agc.SetInputChannelBit(030, TempInLimits, true);
+		}
+		else
+		{
+			if (tempBit) agc.SetInputChannelBit(030, TempInLimits, false);
+		}
+	}
+
+	//IMU On
+	Powered = IsPowered();
+
+	if (Powered)
+	{
+		agc.SetInputChannelBit(030, IMUOperate, true);
+	}
+	else
+	{
+		agc.SetInputChannelBit(030, IMUOperate, false);
+	}
+	
 	if (!Operate) {
-		if (IsPowered())
+		if (Powered)
 			TurnOn();
 		else
 			return; 
 	}
-	else if (!IsPowered()) {
+	else if (!Powered) {
 		TurnOff();
 		return;
 	}
 
-	//
-	// If we get here, we're powered up.
-	//
+	// fill OrbiterData
+	OurVessel->GetRotationMatrix(Orbiter.Attitude_v2g);
+	Orbiter.Attitude_g2v.m11 = Orbiter.Attitude_v2g.m11;
+	Orbiter.Attitude_g2v.m12 = Orbiter.Attitude_v2g.m21;
+	Orbiter.Attitude_g2v.m13 = Orbiter.Attitude_v2g.m31;
+	Orbiter.Attitude_g2v.m21 = Orbiter.Attitude_v2g.m12;
+	Orbiter.Attitude_g2v.m22 = Orbiter.Attitude_v2g.m22;
+	Orbiter.Attitude_g2v.m23 = Orbiter.Attitude_v2g.m32;
+	Orbiter.Attitude_g2v.m31 = Orbiter.Attitude_v2g.m13;
+	Orbiter.Attitude_g2v.m32 = Orbiter.Attitude_v2g.m23;
+	Orbiter.Attitude_g2v.m33 = Orbiter.Attitude_v2g.m33;
+
+	// IMU turn on mode
+	if (Operate && !TurnedOn)
+		DoZeroIMUGimbals();
 
 	if (!TurnedOn) {
 		return;
 	}
+
+	// orbiter earth rotation
+	//imuState->Orbiter.Y = imuState->Orbiter.Y + (deltaTime * TwoPI / 86164.09);
 	
-	// fill OrbiterData
-	VESSELSTATUS vs;
-	OurVessel->GetStatus(vs);
-
-	Orbiter.Attitude.X = vs.arot.x;
-	Orbiter.Attitude.Y = vs.arot.y;
-	Orbiter.Attitude.Z = vs.arot.z;
-
-	// Vessel to Orbiter global transformation
-	MATRIX3	tinv = getRotationMatrixZ(-vs.arot.z);
-	tinv = mul(getRotationMatrixY(-vs.arot.y), tinv);
-	tinv = mul(getRotationMatrixX(-vs.arot.x), tinv);
-
-	if (!Initialized) {
+	// Process channel bits
+	val12 = agc.GetOutputChannel(012);
+	if (val12[ZeroIMUCDUs]) {
+		DoZeroIMUCDUs();
+	}
+	else if (val12[CoarseAlignEnable]) {
+		TRACE("CHANNEL 12 COARSE");
 		SetOrbiterAttitudeReference();
-
-		// Get current weight vector in vessel coordinates
-		VECTOR3 w;
-		OurVessel->GetWeightVector(w);
-		// Transform to Orbiter global and calculate weight acceleration
-		w = mul(tinv, w) / OurVessel->GetMass();
-		LastWeightAcceleration = w;
-
-		OurVessel->GetGlobalVel(LastGlobalVel);
-
-		LastTime = simt;
-		Initialized = true;
-	} 
+	}
+	else if (Caged) {
+		SetOrbiterAttitudeReference();
+	}
 	else {
-		deltaTime = (simt - LastTime);
 
-		// Calculate accelerations
-		VECTOR3 w, vel;
-		OurVessel->GetWeightVector(w);
-		// Transform to Orbiter global and calculate accelerations
-		w = mul(tinv, w) / OurVessel->GetMass();
-		OurVessel->GetGlobalVel(vel);
-		VECTOR3 dvel = (vel - LastGlobalVel) / deltaTime;
+		TRACE("CHANNEL 12 NORMAL");
 
-		// Measurements with the 2006-P1 version showed that the average of the weight 
-		// vector of this and the last step match the force vector while in free fall
-		// The force vector matches the global velocity change of the last timestep exactly,
-		// but isn't used because GetForceVector isn't working while docked
-		VECTOR3 dw1 = w - dvel;
-		VECTOR3 dw2 = LastWeightAcceleration - dvel;	
-		VECTOR3 accel = -(dw1 + dw2) / 2.0;
-		LastWeightAcceleration = w;
-		LastGlobalVel = vel;
+		// PIPAs
+		VECTOR3 accel;
+		inertialData.getAcceleration(accel);
+		accel = mul(Orbiter.Attitude_v2g, -accel);
+		accel = tmul(Orbiter.AttitudeReference, accel);
+		
+		//IMU Drift calculation
+		double DriftX = (imuDriftRates.NBD_X - (imuDriftRates.ADSRA_X * accel.y / 9.80665) + (imuDriftRates.ADIA_X * accel.x / 9.80665)) * simdt;
+		double DriftY = (imuDriftRates.NBD_Y - (imuDriftRates.ADSRA_Y * accel.z / 9.80665) + (imuDriftRates.ADIA_Y * accel.y / 9.80665)) * simdt;
+		double DriftZ = (imuDriftRates.NBD_Z - (imuDriftRates.ADSRA_Z * accel.y / 9.80665) - (imuDriftRates.ADIA_Z * accel.z / 9.80665)) * simdt;
 
-		// orbiter earth rotation
-		//imuState->Orbiter.Y = imuState->Orbiter.Y + (deltaTime * TwoPI / 86164.09);
+		// convert drift rates to rotation matrices
+		MATRIX3 DriftXRot = getRotationMatrixX(DriftX);
+		MATRIX3 DriftYRot = getRotationMatrixY(DriftY);
+		MATRIX3 DriftZRot = getRotationMatrixZ(-DriftZ);
 
-		// Process channel bits				
-		val12 = agc.GetOutputChannel(012);
-		if (val12[ZeroIMUCDUs]) {
-			DoZeroIMUCDUs();
-		}
-		else if (val12[CoarseAlignEnable]) {
-			TRACE("CHANNEL 12 COARSE");
-			SetOrbiterAttitudeReference();
-		}
-		else if (Caged) {
-			SetOrbiterAttitudeReference();
-		}
-		else {
+		MATRIX3 DriftXYZRot =  mul(DriftZRot, mul(DriftYRot, DriftXRot));
+		
+		// Gimbals
+		MATRIX3 t = Orbiter.AttitudeReference;
+		t = mul(Orbiter.Attitude_g2v, t);
+		t = mul(getOrbiterLocalToNavigationBaseTransformation(), t);
+		t = mul(t,DriftXYZRot);
+		VECTOR3 newAngles = getRotationAnglesXZY(t);
+		
+		//Calculate resolver outputs before the gimbals get moved to their new position
+		VECTOR3 GimbalPositionforPhase = _V(Gimbal.X, Gimbal.Y, Gimbal.Z);
 
-			TRACE("CHANNEL 12 NORMAL");
+		// drive gimbals to new angles
+		// CAUTION: gimbal angles are left-handed
 
-			// Gimbals
-			MATRIX3 t = Orbiter.AttitudeReference;
-	  		t = mul(getRotationMatrixX(Orbiter.Attitude.X), t);
-	  		t = mul(getRotationMatrixY(Orbiter.Attitude.Y), t);
-	  		t = mul(getRotationMatrixZ(Orbiter.Attitude.Z), t);
-	  		
-	  		t = mul(getOrbiterLocalToNavigationBaseTransformation(), t);
-	  		
-			// calculate the new gimbal angles
-			VECTOR3 newAngles = getRotationAnglesXZY(t);
+		DriveGimbalX(-newAngles.x - Gimbal.X);
+		DriveGimbalY(-newAngles.y - Gimbal.Y);
+		DriveGimbalZ(-newAngles.z - Gimbal.Z);
+		SetOrbiterAttitudeReference();
+		calculatePhase(-GimbalPositionforPhase);
 
-			// drive gimbals to new angles		  		  				  		  	 	 	  		  	
-			// CAUTION: gimbal angles are left-handed
-			DriveGimbalX(-newAngles.x - Gimbal.X);
-		  	DriveGimbalY(-newAngles.y - Gimbal.Y);
-		  	DriveGimbalZ(-newAngles.z - Gimbal.Z);
+		accel.x = pipaBiasScale.PIPA_BiasX + accel.x * pipaBiasScale.PIPA_ScalePPM_X;
+		accel.y = pipaBiasScale.PIPA_BiasY + accel.y * pipaBiasScale.PIPA_ScalePPM_Y;
+		accel.z = pipaBiasScale.PIPA_BiasZ + accel.z * pipaBiasScale.PIPA_ScalePPM_Z;
 
-			// PIPAs
-			accel = tmul(Orbiter.AttitudeReference, accel);
-			//sprintf(oapiDebugString(), "accel x %.10f y %.10f z %.10f l %.10f", accel.x, accel.y, accel.z, length(accel));								
+		// pulse PIPAs
+		pulses = RemainingPIPA.X + (accel.x * LastSimDT / pipaRate);
+		PulsePIPA(RegPIPAX, (int) pulses);
+		RemainingPIPA.X = pulses - (int) pulses;
 
-			// pulse PIPAs
-			pulses = RemainingPIPA.X + (accel.x * deltaTime / pipaRate);
-			PulsePIPA(RegPIPAX, (int) pulses);
-			RemainingPIPA.X = pulses - (int) pulses;
+		pulses = RemainingPIPA.Y + (accel.y * LastSimDT / pipaRate);
+		PulsePIPA(RegPIPAY, (int) pulses);
+		RemainingPIPA.Y = pulses - (int) pulses;
 
-			pulses = RemainingPIPA.Y + (accel.y * deltaTime / pipaRate);
-			PulsePIPA(RegPIPAY, (int) pulses);
-			RemainingPIPA.Y = pulses - (int) pulses;
-
-			pulses = RemainingPIPA.Z + (accel.z * deltaTime / pipaRate);
-			PulsePIPA(RegPIPAZ, (int) pulses);
-			RemainingPIPA.Z = pulses - (int) pulses;			
-		}
-		LastTime = simt;
-	}	
+		pulses = RemainingPIPA.Z + (accel.z * LastSimDT / pipaRate);
+		PulsePIPA(RegPIPAZ, (int) pulses);
+		RemainingPIPA.Z = pulses - (int) pulses;
+	}
+	LastSimDT = simdt;
 }
 
 void IMU::SystemTimestep(double simdt) 
-
 {
 	if (Operate) {
 		if (Caged)
-			DCPower.DrawPower(61.7);
+		{
+			DCPower.DrawPower(61.7); //Need to check these values, no source
+			if (IMUHeat)
+				IMUHeat->GenerateHeat(8.9); //Need to check these values, no source
+			if (PTAHeat)
+				PTAHeat->GenerateHeat(8.9); //Need to check these values, no source
+			if (PSAHeat)
+				PSAHeat->GenerateHeat(8.9); //Need to check these values, no source
+			if (CDUHeat)
+				CDUHeat->GenerateHeat(8.9); //Need to check these values, no source
+		}
 		else
-			DCPower.DrawPower(325.0);
+		{
+			DCPower.DrawPower(200.0); //Power on IMU OPR breaker in LM-8
+			//total heat load on breaker 78.6W
+			if (IMUHeat)
+				IMUHeat->GenerateHeat(10.0); //guess using CSM databook
+			if (PTAHeat)
+				PTAHeat->GenerateHeat(24.0); //guess using CSM databook
+			if (PSAHeat)
+				PSAHeat->GenerateHeat(26.0); //guess using CSM databook
+			if (CDUHeat)
+				CDUHeat->GenerateHeat(28.6); //guess using CSM databook
+		}
 	}
 }
 
+void IMU::clbkPostCreation()
+{
+	//Get attitude
+	OurVessel->GetRotationMatrix(Orbiter.Attitude_v2g);
+}
 
 void IMU::PulsePIPA(int RegPIPA, int pulses) 
 
@@ -501,7 +614,7 @@ void IMU::DriveGimbal(int index, int RegCDU, double angle)
 	
 	// Gyro pulses to CDU pulses
 	pulses = (int)(((double)radToGyroPulses(Gimbals[index])) / 64.0);	
-	agc.SetErasable(0, RegCDU, (pulses & 077777));
+	agc.ProcessIMUCDUReadCount(RegCDU, (pulses & 077777));
 
 	char buffers[80];
 	sprintf(buffers,"DRIVE GIMBAL index %o REGCDU %o angle %f pulses %o",index,RegCDU,angle,pulses);
@@ -559,9 +672,7 @@ void IMU::SetOrbiterAttitudeReference()
 	t = mul(getNavigationBaseToOrbiterLocalTransformation(), t);
 	
 	// tranform to orbiter global coordinates
-	t = mul(getRotationMatrixZ(-Orbiter.Attitude.Z), t);
-	t = mul(getRotationMatrixY(-Orbiter.Attitude.Y), t);
-	t = mul(getRotationMatrixX(-Orbiter.Attitude.X), t);
+	t = mul(Orbiter.Attitude_v2g, t);
 
 	// "Orbiter's REFSMMAT"
 	Orbiter.AttitudeReference = t;
@@ -573,7 +684,37 @@ void IMU::DoZeroIMUCDUs()
 	Gimbal.X = 0;
 	Gimbal.Y = 0;
 	Gimbal.Z = 0;
+}
+
+void IMU::DoZeroIMUGimbals()
+
+{
+	Gimbal.X = 0;
+	Gimbal.Y = 0;
+	Gimbal.Z = 0;
 	SetOrbiterAttitudeReference();
+}
+
+void IMU::calculatePhase(const VECTOR3 NewAngles)
+{
+	SineGimbal.x = 2.5 + sin(Gimbal.X) * 26 * 2.5 / 20.25;	//FIXME: This should be fed by 28V 800cps Resolver Phase Excitation. Output is +/- 21VRMS
+	SineGimbal.y = 2.5 + sin(Gimbal.Y) * 26 * 2.5 / 20.25;
+	SineGimbal.z = 2.5 + sin(Gimbal.Z) * 26 * 2.5 / 20.25;
+	CosineGimbal.x = 2.5 + cos(Gimbal.X) * 26 * 2.5 / 20.25;
+	CosineGimbal.y = 2.5 + cos(Gimbal.Y) * 26 * 2.5 / 20.25;
+	CosineGimbal.z = 2.5 + cos(Gimbal.Z) * 26 * 2.5 / 20.25;
+
+	ResolverPhaseError.x = (-NewAngles.x - Gimbal.X);
+	ResolverPhaseError.y = (-NewAngles.y - Gimbal.Y);
+	ResolverPhaseError.z = (-NewAngles.z - Gimbal.Z);
+
+	if (ResolverPhaseError.x < -PI) { ResolverPhaseError.x = - (TWO_PI + ResolverPhaseError.x); }
+	if (ResolverPhaseError.y < -PI) { ResolverPhaseError.y = - (TWO_PI + ResolverPhaseError.y); }
+	if (ResolverPhaseError.z < -PI) { ResolverPhaseError.z = - (TWO_PI + ResolverPhaseError.z); }
+
+	ResolverPhaseError.x *= 1000.0;
+	ResolverPhaseError.y *= 1000.0;
+	ResolverPhaseError.z *= 1000.0;
 }
 
 VECTOR3 IMU::GetTotalAttitude() 
@@ -585,6 +726,14 @@ VECTOR3 IMU::GetTotalAttitude()
 	v.z = Gimbal.Z;
 	return v;
 }
+
+double IMU::GetPIPATempF()
+{
+	if (IMUCase) return KelvinToFahrenheit(IMUCase->GetTemp());
+	
+	return 130.0;
+}
+
 
 typedef union
 
@@ -631,42 +780,6 @@ void IMU::LoadState(FILEHANDLE scn)
 			sscanf(line + 3, "%lf", &flt);
 			Gimbal.Z = flt;
 		}
-		else if (!strnicmp (line, "OAX", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.Attitude.X = flt;
-		}
-		else if (!strnicmp (line, "OAY", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.Attitude.Y = flt;
-		}
-		else if (!strnicmp (line, "OAZ", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.Attitude.Z = flt;
-		}
-		else if (!strnicmp (line, "WLX", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastWeightAcceleration.x = flt;
-		}
-		else if (!strnicmp (line, "WLY", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastWeightAcceleration.y = flt;
-		}
-		else if (!strnicmp (line, "WLZ", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastWeightAcceleration.z = flt;
-		}
-		else if (!strnicmp (line, "VLX", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastGlobalVel.x = flt;
-		}
-		else if (!strnicmp (line, "VLY", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastGlobalVel.y = flt;
-		}
-		else if (!strnicmp (line, "VLZ", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastGlobalVel.z = flt;
-		}
 		else if (!strnicmp (line, "M11", 3)) {
 			sscanf(line + 3, "%lf", &flt);
 			Orbiter.AttitudeReference.m11 = flt;
@@ -703,9 +816,9 @@ void IMU::LoadState(FILEHANDLE scn)
 			sscanf(line + 3, "%lf", &flt);
 			Orbiter.AttitudeReference.m33 = flt;
 		}
-		else if (!strnicmp (line, "LTM", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastTime = flt;
+		else if (!strnicmp (line, "LSDT", 4)) {
+			sscanf(line + 4, "%lf", &flt);
+			LastSimDT = flt;
 		}
 		else if (!strnicmp (line, "STATE", 5)) {
 			IMUState state;
@@ -715,6 +828,51 @@ void IMU::LoadState(FILEHANDLE scn)
 			Initialized = (state.u.Initialized != 0);
 			TurnedOn = (state.u.TurnedOn != 0);
 			Caged = (state.u.Caged != 0);
+		}
+		else if (!strnicmp(line, "NBD_X", 5)) {
+			sscanf(line + 5, "%lf", &imuDriftRates.NBD_X);
+		}
+		else if (!strnicmp(line, "NBD_Y", 5)) {
+			sscanf(line + 5, "%lf", &imuDriftRates.NBD_Y);
+		}
+		else if (!strnicmp(line, "NBD_Z", 5)) {
+			sscanf(line + 5, "%lf", &imuDriftRates.NBD_Z);
+		}
+		else if (!strnicmp(line, "ADIA_X", 6)) {
+			sscanf(line + 6, "%lf", &imuDriftRates.ADIA_X);
+		}
+		else if (!strnicmp(line, "ADIA_Y", 6)) {
+			sscanf(line + 6, "%lf", &imuDriftRates.ADIA_Y);
+		}
+		else if (!strnicmp(line, "ADIA_Z", 6)) {
+			sscanf(line + 6, "%lf", &imuDriftRates.ADIA_Z);
+		}
+		else if (!strnicmp(line, "ADSRA_X", 7)) {
+			sscanf(line + 7, "%lf", &imuDriftRates.ADSRA_X);
+		}
+		else if (!strnicmp(line, "ADSRA_Y", 7)) {
+			sscanf(line + 7, "%lf", &imuDriftRates.ADSRA_Y);
+		}
+		else if (!strnicmp(line, "ADSRA_Z", 7)) {
+			sscanf(line + 7, "%lf", &imuDriftRates.ADSRA_Z);
+		}
+		else if (!strnicmp(line, "PBIAS_X", 7)) {
+			sscanf(line + 7, "%lf", &pipaBiasScale.PIPA_BiasX);
+		}
+		else if (!strnicmp(line, "PBIAS_Y", 7)) {
+			sscanf(line + 7, "%lf", &pipaBiasScale.PIPA_BiasY);
+		}
+		else if (!strnicmp(line, "PBIAS_Z", 7)) {
+			sscanf(line + 7, "%lf", &pipaBiasScale.PIPA_BiasZ);
+		}
+		else if (!strnicmp(line, "PSCALE_X", 8)) {
+			sscanf(line + 8, "%lf", &pipaBiasScale.PIPA_ScalePPM_X);
+		}
+		else if (!strnicmp(line, "PSCALE_Y", 8)) {
+			sscanf(line + 8, "%lf", &pipaBiasScale.PIPA_ScalePPM_Y);
+		}
+		else if (!strnicmp(line, "PSCALE_Z", 8)) {
+			sscanf(line + 8, "%lf", &pipaBiasScale.PIPA_ScalePPM_Z);
 		}
 	}
 }
@@ -730,15 +888,6 @@ void IMU::SaveState(FILEHANDLE scn)
 	papiWriteScenario_double(scn, "GMX", Gimbal.X);
 	papiWriteScenario_double(scn, "GMY", Gimbal.Y);
 	papiWriteScenario_double(scn, "GMZ", Gimbal.Z);
-	papiWriteScenario_double(scn, "OAX", Orbiter.Attitude.X);
-	papiWriteScenario_double(scn, "OAY", Orbiter.Attitude.Y);
-	papiWriteScenario_double(scn, "OAZ", Orbiter.Attitude.Z);
-	papiWriteScenario_double(scn, "WLX", LastWeightAcceleration.x);
-	papiWriteScenario_double(scn, "WLY", LastWeightAcceleration.y);
-	papiWriteScenario_double(scn, "WLZ", LastWeightAcceleration.z);
-	papiWriteScenario_double(scn, "VLX", LastGlobalVel.x);
-	papiWriteScenario_double(scn, "VLY", LastGlobalVel.y);
-	papiWriteScenario_double(scn, "VLZ", LastGlobalVel.z);
 	papiWriteScenario_double(scn, "M11", Orbiter.AttitudeReference.m11);
 	papiWriteScenario_double(scn, "M12", Orbiter.AttitudeReference.m12);
 	papiWriteScenario_double(scn, "M13", Orbiter.AttitudeReference.m13);
@@ -748,7 +897,7 @@ void IMU::SaveState(FILEHANDLE scn)
 	papiWriteScenario_double(scn, "M31", Orbiter.AttitudeReference.m31);
 	papiWriteScenario_double(scn, "M32", Orbiter.AttitudeReference.m32);
 	papiWriteScenario_double(scn, "M33", Orbiter.AttitudeReference.m33);
-	papiWriteScenario_double(scn, "LTM", LastTime);
+	papiWriteScenario_double(scn, "LSDT", LastSimDT);
 
 	//
 	// Copy internal state to the structure.
@@ -763,6 +912,24 @@ void IMU::SaveState(FILEHANDLE scn)
 	state.u.Caged = Caged;
 
 	oapiWriteScenario_int (scn, "STATE", state.word);
+
+	//Drift rates and biases
+	papiWriteScenario_double(scn, "NBD_X", imuDriftRates.NBD_X);
+	papiWriteScenario_double(scn, "NBD_Y", imuDriftRates.NBD_Y);
+	papiWriteScenario_double(scn, "NBD_Z", imuDriftRates.NBD_Z);
+	papiWriteScenario_double(scn, "ADIA_X", imuDriftRates.ADIA_X);
+	papiWriteScenario_double(scn, "ADIA_Y", imuDriftRates.ADIA_Y);
+	papiWriteScenario_double(scn, "ADIA_Z", imuDriftRates.ADIA_Z);
+	papiWriteScenario_double(scn, "ADSRA_X", imuDriftRates.ADSRA_X);
+	papiWriteScenario_double(scn, "ADSRA_Y", imuDriftRates.ADSRA_Y);
+	papiWriteScenario_double(scn, "ADSRA_Z", imuDriftRates.ADSRA_Z);
+	papiWriteScenario_double(scn, "PBIAS_X", pipaBiasScale.PIPA_BiasX);
+	papiWriteScenario_double(scn, "PBIAS_Y", pipaBiasScale.PIPA_BiasY);
+	papiWriteScenario_double(scn, "PBIAS_Z", pipaBiasScale.PIPA_BiasZ);
+	papiWriteScenario_double(scn, "PSCALE_X", pipaBiasScale.PIPA_ScalePPM_X);
+	papiWriteScenario_double(scn, "PSCALE_Y", pipaBiasScale.PIPA_ScalePPM_Y);
+	papiWriteScenario_double(scn, "PSCALE_Z", pipaBiasScale.PIPA_ScalePPM_Z);
+
 
 	oapiWriteLine(scn, IMU_END_STRING);
 }

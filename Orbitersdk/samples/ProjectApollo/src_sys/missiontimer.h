@@ -23,16 +23,33 @@
   **************************************************************************/
 
 
-#if !defined(_PA_MISSIONTIMER_H)
-#define _PA_MISSIONTIMER_H
+#pragma once
+
+#include "timingequipment.h"
+
+#define MISSIONTIMER_2_START_STRING "MISSIONTIMER2_START"
+#define MISSIONTIMER_306_START_STRING "MISSIONTIMER306_START"
+#define MISSIONTIMER_END_STRING "MISSIONTIMER_END"
+#define EVENTTIMER_2_START_STRING "EVENTTIMER2_START"
+#define EVENTTIMER_306_START_STRING "EVENTTIMER306_START"
+#define EVENTTIMER_END_STRING "EVENTTIMER_END"
+
+class Saturn;
 
 class MissionTimer : public e_object {
 
 public:
-	MissionTimer();
+	MissionTimer(PanelSDK &p);
 	virtual ~MissionTimer();
 
-	void Timestep(double simt, double deltat);
+	void Init(e_object *a, e_object *b, e_object *ltg, TimingEquipment* extTiming);
+	void Timestep(double simt, double deltat, bool persistent);
+	virtual void SystemTimestep(double simdt);
+	void SaveState(FILEHANDLE scn, char *start_str, char *end_str, bool persistent);
+	void LoadState(FILEHANDLE scn, char *end_str);
+	void DCWireTo(e_object *a, e_object *b) { DCPower.WireToBuses(a, b); };
+
+	Saturn *sat;
 
 	void SetTime(double t);
 	double GetTime();
@@ -41,20 +58,25 @@ public:
 	void UpdateHours(int n);
 	void UpdateSeconds(int n);
 	void Reset();
+	void Garbage();
+	bool IsPowered();
+	bool IsDisplayPowered();
 	void SetRunning(bool run) { Running = run; };
 	bool IsRunning() { return Running; };
-	void SetEnabled(bool run) { Enabled = run; };
-	bool IsEnabled() { return Enabled; };
 	void SetCountUp(int val) { CountUp = val; };
 	int GetCountUp() { return CountUp; };
 	int GetHours(){ return hours; }
 	int GetMinutes(){ return minutes; }
 	int GetSeconds(){ return seconds; }
-	bool IsPowered() { return Voltage() > 25.0; };
 
-	virtual void Render(SURFHANDLE surf, SURFHANDLE digits, bool csm = false);
+	virtual void Render(SURFHANDLE surf, SURFHANDLE digits, bool csm = false, int xTexMul = 1);
+	virtual void Render90(SURFHANDLE surf, SURFHANDLE digits, bool csm = false, int xTexMul =1);
 
 protected:
+
+	//Function that controls what happens when the timer counts down through zero
+	virtual void CountingThroughZero(double &t);
+
 	//
 	// These are expected to be saved by the owning class.
 	//
@@ -65,12 +87,17 @@ protected:
 	double extra;
 
 	bool Running;
-	bool Enabled;
+	bool TimerTrash;
 	int CountUp;
+	bool ResetFlag;
+	bool ResetStatus;
 
 	//
 	// Don't need to be saved.
 	//
+
+	PowerMerge DCPower;
+	TimingEquipment* externalTimingEquipment;
 };
 
 //
@@ -79,10 +106,15 @@ protected:
 
 class EventTimer: public MissionTimer {
 public:
-	EventTimer();
-	void Render(SURFHANDLE surf, SURFHANDLE digits);
+	EventTimer(PanelSDK &p);
+	virtual ~EventTimer();
+	void Init(e_object* a, e_object* b, e_object* ltg);
+	void Render(SURFHANDLE surf, SURFHANDLE digits, int xTexMul = 1);
+	void Render90(SURFHANDLE surf, SURFHANDLE digits, int xTexMul = 1);
+	void SystemTimestep(double simdt);
 
 protected:
+	virtual void CountingThroughZero(double &t);
 };
 
 //
@@ -91,14 +123,20 @@ protected:
 
 class LEMEventTimer: public EventTimer {
 public:
-	void Render(SURFHANDLE surf, SURFHANDLE digits);
+	LEMEventTimer(PanelSDK &p);
+	virtual ~LEMEventTimer();
+	void Render(SURFHANDLE surf, SURFHANDLE digits, int xTexMul = 1);
+	void SystemTimestep(double simdt);
 
+	void SetReverseAtZero(bool dir) { ReverseDirection = dir; }
 protected:
+	void CountingThroughZero(double &t);
+
+	//If timer counts down and reaches zero, start counting up
+	bool ReverseDirection;
 };
 
 
 #define TIMER_COUNT_DOWN	0
 #define TIMER_COUNT_NONE	1
 #define TIMER_COUNT_UP		2
-
-#endif

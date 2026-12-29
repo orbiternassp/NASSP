@@ -25,8 +25,21 @@
 #if !defined(_PA_IU_H)
 #define _PA_IU_H
 
+#include "connector.h"
+#include "LVIMU.h"
+#include "LVDC.h"
+#include "FCC.h"
+#include "eds.h"
+#include "LVDA.h"
+#include "dcs.h"
+#include "DelayTimer.h"
+#include "IUControlDistributor.h"
+#include "IUAuxiliaryPowerDistributor.h"
+#include "IUControlSignalProcessor.h"
+
 class SoundLib;
 class IU;
+class IUUmbilical;
 
 ///
 /// \ingroup Connectors
@@ -34,30 +47,37 @@ class IU;
 ///
 enum IUCSMMessageType
 {
-	IUCSM_SET_OUTPUT_CHANNEL,				///< Set an AGC output channel value.
-	IUCSM_IS_VIRTUAL_AGC,					///< Check whether the CSM is running Virtual AGC.
+	IUCSM_SET_INPUT_CHANNEL_BIT,			///< Set an AGC input channel bit value.
 	IUCSM_SET_SII_SEP_LIGHT,				///< Light or clear SII Sep light.
-	IUCSM_SLOW_IF_DESIRED,					///< Slow if desired.
+	IUCSM_SET_LV_RATE_LIGHT,
+	IUCSM_SET_LV_GUID_LIGHT,
 	IUCSM_SET_ENGINE_INDICATOR,				///< Set or clear an engine indicator.
-	IUCSM_GET_SIISIVBSEP_SWITCH_STATE,		///< State of SII/SIVb Sep switch.
-	IUCSM_GET_TLI_ENABLE_SWITCH_STATE,		///< State of TLI Enable switch.
-	IUCSM_LOAD_TLI_SOUNDS,					///< Load sounds required for TLI burn.
-	IUCSM_PLAY_COUNT_SOUND,					///< Play/stop countdown sound.
-	IUCSM_PLAY_SECO_SOUND,					///< Play/stop SECO sound.
-	IUCSM_PLAY_SEPS_SOUND,					///< Play/stop Seperation sound.
-	IUCSM_PLAY_TLI_SOUND,					///< Play/stop TLI sound.
-	IUCSM_PLAY_TLISTART_SOUND,				///< Play/stop TLI start sound.
-	IUCSM_CLEAR_TLI_SOUNDS,					///< Unload the sounds required for the TLI burn.
+	IUCSM_SET_ENGINE_INDICATORS,
+	IUCSM_GET_ENGINE_INDICATOR,
+	IUCSM_GET_TLI_INHIBIT,					///< Get TLI inhibit signal.
+	IUCSM_GET_IU_UPTLM_ACCEPT,				///< Get IU UPTLM switch setting.
+	IUCSM_GET_SIISIVB_DIRECT_STAGING,		///< Get S-II/S-IVB direct staging signal.
+	IUCSM_GET_CMC_SIVB_TAKEOVER,			///< Get CMC S-IVB takeover signal.
+	IUCSM_GET_CMC_SIVB_IGNITION,			///< Get CMC S-IVB ignition sequence start signal.
+	IUCSM_GET_CMC_SIVB_CUTOFF,				///< Get CMC S-IVB cutoff signal.
+	IUCSM_GET_LV_RATE_AUTO_SWITCH_STATE,
+	IUCSM_GET_TWO_ENGINE_OUT_AUTO_SWITCH_STATE,
+	IUCSM_GET_BECO_COMMAND,					///< Get Boost Engine Cutoff command from SECS.
+	IUCSM_IS_EDS_BUS_POWERED,
+	IUCSM_GET_AGC_ATTITUDE_ERROR,
 	IUCSM_TLI_BEGUN,						///< Indicate for the event manager that the TLI burn has occured
 	IUCSM_TLI_ENDED,						///< Indicate for the event manager that the TLI burn has ended
+	IUCSM_IS_EDS_UNSAFE_A,
+	IUCSM_IS_EDS_UNSAFE_B,
 
 	CSMIU_SET_VESSEL_STATS,					///< Set the vessel stats in the IU.
 	CSMIU_START_TLI_BURN,					///< Start the TLI burn.
-	CSMIU_IS_TLI_CAPABLE,					///< Is the IU TLI capable?
-	CSMIU_CHANNEL_OUTPUT,					///< Process AGC channel output.
-	CSMIU_GET_VESSEL_STATS,					///< Get vessel ISP and thrust.
-	CSMIU_GET_VESSEL_MASS,					///< Get vessel mass.
-	CSMIU_GET_VESSEL_FUEL,					///< Get vessel fuel.
+	CSMIU_GET_LIFTOFF_CIRCUIT,
+	CSMIU_GET_EDS_ABORT,					///< Set EDS abort signal.
+	CSMIU_GET_LV_TANK_PRESSURE,
+	CSMIU_GET_ABORT_LIGHT_SIGNAL,
+	CSMIU_GET_QBALL_POWER,
+	CSMIU_GET_QBALL_SIMULATE_CMD
 };
 
 ///
@@ -66,40 +86,46 @@ enum IUCSMMessageType
 ///
 enum IULVMessageType
 {
-	IULV_ENABLE_J2,							///< Enable the J2 engine.
-	IULV_SET_J2_THRUST_LEVEL,				///< Set the J2 thrust level.
-	IULV_SET_APS_THRUST_LEVEL,				///< Set APS thrust level.
-	IULV_DEACTIVATE_NAVMODE,				///< Deactivate a navmode.
-	IULV_ACTIVATE_NAVMODE,					///< Activate a navmode.
-	IULV_ACTIVATE_S4RCS,					///< Activate the SIVb RCS.
-	IULV_DEACTIVATE_S4RCS,					///< Deactivate the SIVb RCS.
-	IULV_SET_ATTITUDE_LIN_LEVEL,			///< Set thruster levels.
-	IULV_SET_ATTITUDE_ROT_LEVEL,			///< Set rotational thruster levels.
-	IULV_J2_DONE,							///< J2 is now done, turn it into a vent.
+	IULV_SET_APS_ATTITUDE_ENGINE,
+	IULV_SI_EDS_CUTOFF,
+	IULV_SII_EDS_CUTOFF,
+	IULV_SIVB_EDS_CUTOFF,
+	IULV_SET_SI_THRUSTER_DIR,				///< Set thruster direction.
+	IULV_SET_SII_THRUSTER_DIR,
+	IULV_SET_SIVB_THRUSTER_DIR,
+	IULV_SI_SWITCH_SELECTOR,
+	IULV_SII_SWITCH_SELECTOR,
+	IULV_SIVB_SWITCH_SELECTOR,
+	IULV_SEPARATE_STAGE,
+	IULV_SET_STAGE,
+	IULV_NOSECAP_JETTISON,
+	IULV_DEPLOY_SLA_PANEL,
 
 	IULV_GET_STAGE,							///< Get mission stage.
-	IULV_GET_STATUS,						///< Get vessel status.
-	IULV_GET_J2_THRUST_LEVEL,				///< Get the J2 engine thrust level.
-	IULV_GET_ALTITUDE,						///< Get the current altitude.
-	IULV_GET_PROPELLANT_MASS,				///< Get the propellant mass.
-	IULV_GET_MAX_FUEL_MASS,					///< Get max fuel mass.
+	IULV_GET_GLOBAL_ORIENTATION,
 	IULV_GET_MASS,							///< Get the spacecraft mass.
 	IULV_GET_GRAVITY_REF,					///< Get gravity reference.
 	IULV_GET_RELATIVE_POS,					///< Get relative position.
 	IULV_GET_RELATIVE_VEL,					///< Get relative velocity.
-	IULV_GET_AP_DIST,						///< Get Ap Dist.
-	IULV_GET_ELEMENTS,						///< Get orbital elements.
-	IULV_GET_PMI,							///< Get PMI.
-	IULV_GET_SIZE,							///< Get size.
-	IULV_GET_MAXTHRUST,						///< Get max. thrust
-	IULV_LOCAL2GLOBAL,						///< Local to global
 	IULV_GET_WEIGHTVECTOR,					///< Get weight vector 
-	IULV_GET_FORCEVECTOR,					///< Get force vector
+	IULV_GET_INERTIAL_ACCEL,				///< Get inertial acceleration
 	IULV_GET_ROTATIONMATRIX,				///< Get rotation matrix
 	IULV_GET_GLOBAL_VEL,					///< Get global vel
-	IULV_GET_PITCH,							///< Get local pitch
-	IULV_GET_BANK,							///< Get local bank
-	IULV_GET_SLIP_ANGLE,					///< Get local slip angle
+	IULV_GET_ANGULARVEL,					///< Get angular velocity
+	IULV_GET_MISSIONTIME,
+	IULV_GET_SI_THRUST_OK,
+	IULV_GET_SII_THRUST_OK,
+	IULV_GET_SIVB_THRUST_OK,
+	IULV_GET_SI_PROPELLANT_DEPLETION_ENGINE_CUTOFF,
+	IULV_GET_SII_PROPELLANT_DEPLETION_ENGINE_CUTOFF,
+	IULV_GET_SI_INBOARD_ENGINE_OUT,
+	IULV_GET_SI_OUTBOARD_ENGINE_OUT,
+	IULV_GET_SIB_LOW_LEVEL_SENSORS_DRY,
+	IULV_CSM_SEPARATION_SENSED,
+	IULV_GET_SII_FUEL_TANK_PRESSURE,
+	IULV_GET_SIVB_FUEL_TANK_PRESSURE,
+	IULV_GET_SIVB_LOX_TANK_PRESSURE,
+	IULV_GET_VEHICLENO
 };
 
 ///
@@ -112,39 +138,41 @@ public:
 	IUToCSMCommandConnector();
 	~IUToCSMCommandConnector();
 
-	void SetAGCOutputChannel(int channel, int val);
+	void SetAGCInputChannelBit(int channel, int bit, bool val);
 	void SetSIISep();
 	void ClearSIISep();
-	void SlowIfDesired();
-	bool IsVirtualAGC();
 	void SetEngineIndicator(int eng);
 	void ClearEngineIndicator(int eng);
+	void ClearEngineIndicators();
+	void SetLVRateLight();
+	void ClearLVRateLight();
+	void SetLVGuidLight();
+	void ClearLVGuidLight();
 
 	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
 
-	int SIISIVbSwitchState();
-	int TLIEnableSwitchState();
+	bool GetCMCSIVBTakeover();
+	bool GetCMCSIVBIgnitionSequenceStart();
+	bool GetCMCSIVBCutoff();
+	bool GetSIISIVbDirectStagingSignal();
+	bool GetTLIInhibitSignal();
+	bool GetIUUPTLMAccept();
+	bool IsEDSUnsafeA();
+	bool IsEDSUnsafeB();
+
+	bool GetEngineIndicator(int eng);
+	int LVRateAutoSwitchState();
+	int TwoEngineOutAutoSwitchState();
+	bool GetBECOCommand(bool IsSysA);
+	int GetAGCAttitudeError(int axis);
+	bool IsEDSBusPowered(int eds);
 
 	void SetIU(IU *iu) { ourIU = iu; };
 
-	//
-	// Sound functions.
-	//
-
-	void LoadTLISounds();
-	void ClearTLISounds();
 	void TLIBegun();
-	void TLIEnded();
-
-	void PlayCountSound(bool StartStop);
-	void PlaySecoSound(bool StartStop);
-	void PlaySepsSound(bool StartStop);
-	void PlayTLISound(bool StartStop);
-	void PlayTLIStartSound(bool StartStop);
+	void TLIEnded();	
 
 protected:
-
-	void PlayStopSound(IUCSMMessageType sound, bool StartStop);
 
 	IU *ourIU;
 };
@@ -159,131 +187,51 @@ public:
 	IUToLVCommandConnector();
 	~IUToLVCommandConnector();
 
-	void EnableDisableJ2(bool Enable);
-	void SetJ2ThrustLevel(double thrust);
-	void SetAPSThrustLevel(double thrust);
-	void SetVentingThruster();
+	void SetAPSAttitudeEngine(int n, bool on);
+	void SIEDSCutoff(bool cut);
+	void SIIEDSCutoff(bool cut);
+	void SIVBEDSCutoff(bool cut);
+	void SetSIThrusterDir(int n, double yaw, double pitch);
+	void SetSIIThrusterDir(int n, double yaw, double pitch);
+	void SetSIVBThrusterDir(double yaw, double pitch);
 
-	void DeactivateNavmode(int mode);
-	void ActivateNavmode(int mode);
+	void SISwitchSelector(int channel);
+	void SIISwitchSelector(int channel);
+	void SIVBSwitchSelector(int channel);
 
-	void DeactivateS4RCS();
-	void ActivateS4RCS();
-
-	void SetAttitudeLinLevel(int a1, int a2);
-	void SetAttitudeRotLevel (VECTOR3 th);
+	void SeparateStage(int stage);
+	void SetStage(int stage);
+	void JettisonNosecap();
+	void DeploySLAPanel();
 
 	int GetStage();
-	double GetAltitude();
-	double GetJ2ThrustLevel();
-	double GetPropellantMass();
 	double GetMass();
-	double GetMaxFuelMass();
-	void GetStatus(VESSELSTATUS &status);
-	void GetPMI(VECTOR3 &pmi);
-	double GetSize();
-	double GetMaxThrust(ENGINETYPE eng);
+	void GetGlobalOrientation(VECTOR3 &arot);
 	bool GetWeightVector(VECTOR3 &w);
-	bool GetForceVector(VECTOR3 &f);
+	void GetInertialAccel(VECTOR3 &a);
 	void GetRotationMatrix(MATRIX3 &rot);
-
-	void Local2Global(VECTOR3 &local, VECTOR3 &global);
-	void GetApDist(double &d);
+	void GetAngularVel(VECTOR3 &avel);
+	double GetMissionTime();
+	int GetVehicleNo();
+	void GetSIThrustOK(bool *ok, int n);
+	bool GetSIPropellantDepletionEngineCutoff();
+	bool GetSIInboardEngineOut();
+	bool GetSIOutboardEngineOut();
+	bool GetSIBLowLevelSensorsDry();
+	void GetSIIThrustOK(bool *ok);
+	bool GetSIIPropellantDepletionEngineCutoff();
+	bool GetSIVBThrustOK();
+	double GetSIIFuelTankPressurePSI();
+	double GetSIVBLOXTankPressurePSI();
+	double GetSIVBFuelTankPressurePSI();
 
 	void GetRelativePos(OBJHANDLE ref, VECTOR3 &v);
 	void GetRelativeVel(OBJHANDLE ref, VECTOR3 &v);
 	void GetGlobalVel(VECTOR3 &v);
 
-	double GetPitch(void);
-	double GetBank(void);
-	double GetSlipAngle(void);
-
-	OBJHANDLE GetElements(ELEMENTS &el, double &mjd_ref);
 	OBJHANDLE GetGravityRef();
-};
 
-///
-/// S-IVB IU GNC
-///
-/// \ingroup LVSystems
-/// \brief S-IVB IU GNC.
-///
-class IUGNC {
-
-public:
-			 IUGNC();
-			~IUGNC();
-
-	void	Reset();
-
-	void	PostStep(double sim_mjd, double dt);
-	void	PreStep(double sim_mjd, double dt);
-
-	void	Configure(IUToLVCommandConnector *lvc, int Ref);
-	void	SetThrusterForce(double Force, double ISP, double TailOff);
-
-	VECTOR3 Get_uTD();
-	VECTOR3 Get_dV();
-	double	Get_tGO();
-	double	Get_IgnMJD() { return IgnMJD; }
-	VECTOR3 Get_vG() { return _vG; }
-	VECTOR3 Get_uTDInit() { return _uTDInit; }
-	bool	IsEngineOn() { return engine; };
-	
-	bool	ActivateP30(VECTOR3 _rign, VECTOR3 _vign, VECTOR3 _dv, double IgnMJD);
-	bool	ActivateP31(VECTOR3 _rign, VECTOR3 _vign, VECTOR3 _lap, double IgnMJD, double TgtMJD);
-
-	void LoadState(FILEHANDLE scn);
-	void SaveState(FILEHANDLE scn);
-
-private:
-
-	void    EngineOn();
-	void    EngineOff();
-
-	double	GetMass();
-	VECTOR3 Lambert(VECTOR3 init, VECTOR3 rad, double time, double mu, double dm, VECTOR3 *tv=NULL);
-
-	VECTOR3 create_vector(VECTOR3 normal, VECTOR3 zero, double angle);
-	VECTOR3 GlobalToLV(VECTOR3 _in, VECTOR3 _pos, VECTOR3 _vel);
-	VECTOR3 GlobalToP30_LVLH(VECTOR3 _in, VECTOR3 _r, VECTOR3 _v, double mass, double thrust);
-
-	// Set by IU
-	IUToLVCommandConnector *lvCommandConnector;
-	double Thrust;
-	double TailOff;
-	double ISP;
-
-	// Planet configuration
-	int Ref;
-	OBJHANDLE RefHandle;
-	double RefMu;
-	double Mass;
-
-	// ** VECTORS **
-	VECTOR3 _PIPA;
-	VECTOR3 _uTD;
-	VECTOR3 _vG;
-	VECTOR3 _r1;
-	VECTOR3 _v1;
-	VECTOR3 _ri;
-	VECTOR3 _vi;
-	VECTOR3 _r2;
-	VECTOR3 _lastWeight;
-	VECTOR3 _uTDInit;
-
-	//** FLAGS **
-	bool ExtDV;
-	bool ready;
-	bool engine;
-
-	// ** SCALARS **
-	double tGO;
-	double tBurn;
-	double IgnMJD;
-	double TInMJD;
-	double tD;
-	double CutMJD;
+	bool CSMSeparationSensed();
 };
 
 ///
@@ -298,99 +246,96 @@ class IU {
 public:
 	IU();
 	virtual ~IU();
-	
-	void SetVesselStats(double ISP, double Thrust);
-	void GetVesselStats(double &ISP, double &Thrust);
-	void SetMissionInfo(bool tlicapable, bool crewed, int realism, double sivbburnstart, double sivbapogee);
 
-	///
-	/// \brief Move to or hold attitude v in LVLH coordinates (by setting attitude thrusters, call each timestep)
-	///
-	void SetLVLHAttitude(VECTOR3 v);
-
-	///
-	/// \brief Hold attitude stored at first call, reset by SetLVLHAttitude (by setting attitude thrusters, call each timestep)
-	///
-	void HoldAttitude();
-
-	///
-	/// \brief Start TLI burn sequence or update burn data
-	///
-	virtual bool StartTLIBurn(VECTOR3 RIgn, VECTOR3 VIgn, VECTOR3 dV, double MJDIgn);
-
-	///
-	/// \brief Legacy support for Simple AGC P15, very unprecise and not recommended
-	///
-	void ChannelOutput(int address, int value);
-
-
-	bool IsTLICapable() { return TLICapable; };
-	bool IsTLIInProgress() { return (TLIBurnState != 0); }
-
-	///
-	/// \brief Get vessel mass.
-	/// \return The mass of the vessel we're controlling.
-	///
-	double GetMass();
-
-	///
-	/// \brief Get vessel fuel mass.
-	/// \return The mass of fuel in the vessel we're controlling.
-	///
-	double GetFuelMass();
+	void SetMissionInfo(bool crewed, bool sccontpowered);
 
 	virtual void ConnectToCSM(Connector *csmConnector);
-	virtual void ConnectToMultiConnector(MultiConnector *csmConnector);
 	virtual void ConnectToLV(Connector *CommandConnector);
+
+	void DisconnectIU();
 
 	///
 	/// \brief Timestep function.
 	/// \param simt The current Mission Elapsed Time in seconds from launch.
 	/// \param simdt The time in seconds since the last timestep call.
 	///
-	void Timestep(double simt, double simdt, double mjd);
+	virtual void Timestep(double simt, double simdt, double mjd);
+	void LVDCTimestep(double simt, double simdt);
+	virtual void SwitchSelector(int item) = 0;
 	void PostStep(double simt, double simdt, double mjd);
 
 	void LoadState(FILEHANDLE scn);
 	void SaveState(FILEHANDLE scn);
 
-protected:
-	bool SIVBStart();
-	void SIVBStop();
-	void SIVBBoiloff();
-	void TLIInhibit();
-	VECTOR3 OrientAxis(VECTOR3 &vec, int axis, int ref, double gainFactor, VECTOR3 &vec2);
+	void SaveLVDC(FILEHANDLE scn);
+	virtual void LoadLVDC(FILEHANDLE scn) = 0;
 
-	int TLIBurnState;
-	bool TLIBurnStart;
-	bool TLIBurnDone;
+	bool GetSIPropellantDepletionEngineCutoff();
+	virtual bool SIBLowLevelSensorsDry();
+	virtual bool GetSIIPropellantDepletionEngineCutoff();
+	bool GetSIInboardEngineOut();
+	bool GetSIOutboardEngineOut();
+	virtual bool GetSIIInboardEngineOut() { return false; }
+	virtual bool GetSIIOutboardEngineOut() { return false; }
+	virtual bool GetSIIEnginesOut();
+	bool IsUmbilicalConnected();
+	bool GetSCControlPoweredFlight() { return SCControlPoweredFlight; }
+	VECTOR3 GetTheodoliteAlignment(double azimuth);
+
+	virtual bool DCSUplink(int type, void *upl);
+
+	IUToCSMCommandConnector* GetCommandConnector() { return &commandConnector; }
+	IUToLVCommandConnector* GetLVCommandConnector() { return &lvCommandConnector; }
+
+	//Subsystem Access
+	virtual EDS* GetEDS() = 0;
+	virtual FCC* GetFCC() = 0;
+	virtual IUControlDistributor *GetControlDistributor() = 0;
+	virtual DelayTimer *GetEngineCutoffEnableTimer() = 0;
+	virtual LVDC* GetLVDC() = 0;
+	LVRG* GetLVRG() { return &lvrg; }
+	LVDA* GetLVDA() { return &lvda; }
+	LVIMU* GetLVIMU() { return &lvimu; }
+	DCS* GetDCS() { return &dcs; }
+	IUAuxiliaryPowerDistributor2 *GetAuxPowrDistr() { return &AuxiliaryPowerDistributor2; }
+	IUControlSignalProcessor *GetContSigProc() { return &ControlSignalProcessor; }
+
+	//ESE Functions
+	bool ESEGetCommandVehicleLiftoffIndicationInhibit();
+	bool ESEGetExcessiveRollRateAutoAbortInhibit(int n);
+	bool ESEGetExcessivePitchYawRateAutoAbortInhibit(int n);
+	bool ESEGetTwoEngineOutAutoAbortInhibit(int n);
+	bool ESEGetGSEOverrateSimulate(int n);
+	bool ESEGetEDSPowerInhibit();
+	bool ESEPadAbortRequest();
+	bool ESEGetEngineThrustIndicationEnableInhibitA();
+	bool ESEGetEngineThrustIndicationEnableInhibitB();
+	bool ESEEDSLiftoffInhibitA();
+	bool ESEEDSLiftoffInhibitB();
+	bool ESEGetSIBurnModeSubstitute();
+	bool ESEGetGuidanceReferenceRelease();
+	bool ESEESEGetQBallSimulateCmd();
+	bool ESEGetEDSAutoAbortSimulate(int n);
+	bool ESEGetEDSLVCutoffSimulate(int n);
+
+	virtual bool ESEGetSICOutboardEnginesCantInhibit() { return false; }
+	virtual bool ESEGetSICOutboardEnginesCantSimulate() { return false; }
+
+	IUUmbilical *IuUmb;
+protected:
+	void DisconnectUmbilical();
+
 	int State;
-	double NextMissionEventTime;
-	double LastMissionEventTime;
-	bool FirstTimeStepDone;
 
 	//
 	// Saturn stuff
 	//
 
-	int Realism;
 	bool Crewed;
-	bool TLICapable;
-	double VesselISP;
-	double VesselThrust;
+	bool SCControlPoweredFlight;
 
-	//
-	// SIVB burn info for unmanned flights.
-	//
-
-	bool SIVBBurn;
-	double SIVBBurnStart;
-	double SIVBApogee;
-
-	///
-	/// \brief Mission Elapsed Time, passed into the IU from the spacecraft.
-	///
-	double MissionTime;
+	//Time keeping for LVDC
+	double LastCycled;
 
 	///
 	/// \brief Connector to CSM.
@@ -402,18 +347,87 @@ protected:
 	///
 	IUToLVCommandConnector lvCommandConnector;
 
-	///
-	/// \brief Guidance
-	///
-	IUGNC GNC;
-	bool ExternalGNC;
+	//Subsystems:
 
-	///
-	/// \brief Attitude control
-	///
-	bool AttitudeHold;
-	VECTOR3 AttitudeToHold;
-	VECTOR3 AttitudeToHold2;
+	//603A29
+	LVDA lvda;
+	//603A19
+	LVIMU lvimu;
+	//602A23
+	LVRG lvrg;
+	DCS dcs;
+	//601A33
+	IUAuxiliaryPowerDistributor1 AuxiliaryPowerDistributor1;
+	//602A34
+	IUAuxiliaryPowerDistributor2 AuxiliaryPowerDistributor2;
+	//601A24
+	IUControlSignalProcessor ControlSignalProcessor;
+};
+
+class IU1B :public IU
+{
+public:
+	IU1B();
+	~IU1B();
+	void Timestep(double simt, double simdt, double mjd);
+	bool SIBLowLevelSensorsDry();
+	void SwitchSelector(int item);
+	void LoadLVDC(FILEHANDLE scn);
+
+	//Subsystem access
+	FCC* GetFCC() { return &fcc; }
+	EDS* GetEDS() { return &eds; }
+	IUControlDistributor *GetControlDistributor() { return &ControlDistributor; }
+	DelayTimer *GetEngineCutoffEnableTimer() { return &EngineCutoffEnableTimer; }
+	LVDC* GetLVDC() { return &lvdc; }
+
+protected:
+	//603A28
+	LVDC1B lvdc;
+	//602A27
+	FCC1B fcc;
+	//602A5
+	EDS1B eds;
+	IUControlDistributor1B ControlDistributor;
+	//603A36
+	DelayTimer EngineCutoffEnableTimer;
+};
+
+class IUSV :public IU
+{
+public:
+	IUSV();
+	~IUSV();
+	void Timestep(double simt, double simdt, double mjd);
+	bool GetSIIPropellantDepletionEngineCutoff();
+	bool GetSIIEnginesOut();
+	bool GetSIIInboardEngineOut();
+	bool GetSIIOutboardEngineOut();
+	void SwitchSelector(int item);
+	void LoadLVDC(FILEHANDLE scn);
+
+	//Subsystem access
+	FCC* GetFCC() { return &fcc; }
+	EDS* GetEDS() { return &eds; }
+	IUControlDistributor *GetControlDistributor() { return &ControlDistributor; }
+	DelayTimer *GetEngineCutoffEnableTimer() { return &EngineCutoffEnableTimer; }
+	LVDC* GetLVDC() { return &lvdc; }
+
+	//ESE Functions
+	bool ESEGetSICOutboardEnginesCantInhibit();
+	bool ESEGetSICOutboardEnginesCantSimulate();
+
+protected:
+	//603A28
+	LVDCSV lvdc;
+	//602A27
+	FCCSV fcc;
+	//602A5
+	EDSSV eds;
+	//603A2
+	IUControlDistributorSV ControlDistributor;
+	//603A36
+	DelayTimer EngineCutoffEnableTimer;
 };
 
 //
@@ -422,8 +436,5 @@ protected:
 
 #define IU_START_STRING		"IU_BEGIN"
 #define IU_END_STRING		"IU_END"
-
-#define IUGNC_START_STRING	"IUGNC_BEGIN"
-#define IUGNC_END_STRING	"IUGNC_END"
 
 #endif

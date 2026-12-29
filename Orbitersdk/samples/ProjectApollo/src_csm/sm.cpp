@@ -22,9 +22,9 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbiterSDK.h"
+#include "Orbitersdk.h"
 
 #include "nasspdefs.h"
 #include "nasspsound.h"
@@ -52,6 +52,7 @@ MESHHANDLE hSMPanel5;
 MESHHANDLE hSMPanel6;
 MESHHANDLE hSMhga;
 MESHHANDLE hSMCRYO;
+MESHHANDLE hSMSIMBAY;
 
 
 #define LOAD_MESH(var, name) var = oapiLoadMeshGlobal(name);
@@ -75,7 +76,7 @@ void SMLoadMeshes()
 	LOAD_MESH(hSMPanel6, "ProjectApollo/SM-Panel6");
 	LOAD_MESH(hSMhga, "ProjectApollo/SM-HGA");
 	LOAD_MESH(hSMCRYO, "ProjectApollo/SM-CRYO");
-
+	LOAD_MESH(hSMSIMBAY, "ProjectApollo/SM-SIMBAY");
 }
 
 SM::SM (OBJHANDLE hObj, int fmodel) : VESSEL2(hObj, fmodel)
@@ -83,14 +84,20 @@ SM::SM (OBJHANDLE hObj, int fmodel) : VESSEL2(hObj, fmodel)
 {
 	InitSM();
 	DefineAnimations();
-
-	soundlib.InitSoundLib(hObj, SOUND_DIRECTORY);
-	soundlib.LoadSound(BreakS, CRASH_SOUND);
 }
 
 SM::~SM()
-
 {
+	if (SMJCA)
+	{
+		delete SMJCA;
+		SMJCA = NULL;
+	}
+	if (SMJCB)
+	{
+		delete SMJCB;
+		SMJCB = NULL;
+	}
 	//
 	// Unfortunately this makes Orbiter crash on shutdown.
 	//
@@ -113,7 +120,6 @@ void SM::InitSM()
 
 	EmptyMass = 6100.0;
 	MainFuel = 5000.0;
-	Realism = REALISM_DEFAULT;
 
 	RetrosFired = false;
 	LowRes = false;
@@ -131,6 +137,7 @@ void SM::InitSM()
 	showHGA = true;
 	showCRYO = true;
 	showRCS = true;
+	showSIMBay = false;
 
 	showPanel1 = true;
 	showPanel2 = true;
@@ -154,6 +161,21 @@ void SM::InitSM()
 	hPanel5 = 0;
 	hPanel6 = 0;
 
+	Alpha = 0;
+	Beta = 0;
+	Gamma = 0;
+
+	anim_HGAalpha = -1;
+	anim_HGAbeta = -1;
+	anim_HGAgamma = -1;
+
+	hga_proc[0] = 0.0;
+	hga_proc[1] = 0.0;
+	hga_proc[2] = 0.0;
+
+	SMBusAPowered = false;
+	SMBusBPowered = false;
+
 	FirstTimestep = true;
 
 	int i;
@@ -171,6 +193,9 @@ void SM::InitSM()
 		th_att_lin[i] = 0;
 		th_att_rot[i] = 0;
 	}
+
+	SMJCA = NULL;
+	SMJCB = NULL;
 }
 
 const double SMVO = 0.0;//-0.14;
@@ -184,12 +209,12 @@ void SM::SetSM()
 	
 	SetSize (5);
 
-	SetPMI (_V(12,12,7));
+	SetPMI(_V(3.3258, 3.529, 1.914));
 	SetCrossSections (_V(40,40,14));
 	SetCW (0.1, 0.3, 1.4, 1.4);
 	SetRotDrag (_V(0.7,0.7,0.3));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0);
 
     ClearExhaustRefs();
@@ -226,16 +251,30 @@ void SM::SetSM()
 	if (showCRYO)
 		AddMesh (hSMCRYO, &mesh_dir);
 
+	if (showSIMBay)
+		AddMesh(hSMSIMBAY, &mesh_dir);
+
 	if (showSPS) 
 	{
 		mesh_dir = _V(0, SMVO, -1.654);
 		AddMesh(hSMSPS, &mesh_dir);
 	}
 
-	if (showHGA) 
+	if (showHGA)
 	{
+		UINT HGAidx;
 		mesh_dir=_V(-1.308,-1.18,-1.258);
-		AddMesh (hSMhga, &mesh_dir);
+		HGAidx = AddMesh (hSMhga, &mesh_dir);
+		DefineAnimationsHGA(HGAidx);
+		hga_proc[0] = Alpha / PI2;
+		if (hga_proc[0] < 0) hga_proc[0] += 1.0;
+		hga_proc[1] = Beta / PI2;
+		if (hga_proc[1] < 0) hga_proc[1] += 1.0;
+		hga_proc[2] = (Gamma - PI05) / PI2;
+		if (hga_proc[2] < 0) hga_proc[2] += 1.0;
+		SetAnimation(anim_HGAalpha, hga_proc[0]);
+		SetAnimation(anim_HGAbeta, hga_proc[1]);
+		SetAnimation(anim_HGAgamma, hga_proc[2]);
 	}
 
 	SetEmptyMass (mass);
@@ -289,13 +328,6 @@ void SM::DoFirstTimestep()
 	strcpy (VName, ApolloName); strcat (VName, "-PANEL6");
 	hPanel6 = oapiGetVesselByName(VName);
 	AddReentryTextureToObject(hPanel6);
-
-	soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-	soundlib.SoundOptionOnOff(PLAYWHENATTITUDEMODECHANGE, FALSE);
-	soundlib.SoundOptionOnOff(PLAYWHENATTITUDEMODECHANGE, FALSE);
-	soundlib.SoundOptionOnOff(PLAYRADIOATC, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCOUNTDOWNWHENTAKEOFF, FALSE);
-	soundlib.SoundOptionOnOff(DISPLAYTIMER, FALSE);
 }
 
 void SM::AddReentryTextureToObject(OBJHANDLE handle)
@@ -373,6 +405,9 @@ void SM::clbkPreStep(double simt, double simdt, double mjd)
 	}
     SetAnimation (anim_umbilical, umbilical_proc);
 
+	//EVA Lt pole Anim state
+	SetAnimation(anim_EVALt, 1.0);
+
 	//
 	// See section 2.9.4.13.2 of the Apollo Operations Handbook Seq Sys section for
 	// details on RCS operation after SM sep.
@@ -382,55 +417,45 @@ void SM::clbkPreStep(double simt, double simdt, double mjd)
 	// or the fuel cells stop providing power.
 	//
 
+	SMJCA->Timestep(simdt, SMBusAPowered);
+	SMJCB->Timestep(simdt, SMBusBPowered);
+
+	if (SMJCA->GetFireMinusXTranslation() || SMJCB->GetFireMinusXTranslation())
+	{
+		SetThrusterLevel(th_rcs_a[3], 1.0);
+		SetThrusterLevel(th_rcs_b[3], 1.0);
+		SetThrusterLevel(th_rcs_c[4], 1.0);
+		SetThrusterLevel(th_rcs_d[4], 1.0);
+	}
+	else
+	{
+		SetThrusterLevel(th_rcs_a[3], 0.0);
+		SetThrusterLevel(th_rcs_b[3], 0.0);
+		SetThrusterLevel(th_rcs_c[4], 0.0);
+		SetThrusterLevel(th_rcs_d[4], 0.0);
+	}
+
+	if (SMJCA->GetFirePositiveRoll() || SMJCB->GetFirePositiveRoll())
+	{
+		SetThrusterLevel(th_rcs_a[1], 1.0);
+		SetThrusterLevel(th_rcs_b[1], 1.0);
+		SetThrusterLevel(th_rcs_c[1], 1.0);
+		SetThrusterLevel(th_rcs_d[1], 1.0);
+	}
+	else
+	{
+		SetThrusterLevel(th_rcs_a[1], 0.0);
+		SetThrusterLevel(th_rcs_b[1], 0.0);
+		SetThrusterLevel(th_rcs_c[1], 0.0);
+		SetThrusterLevel(th_rcs_d[1], 0.0);
+	}
+
 	switch (State) 
 	{
 	case SM_UMBILICALDETACH_PAUSE:
 		//Someone who knows how, please add a small Particle stream going from detach Point.
 		NextMissionEventTime = MissionTime + 1.0;
-		State = SM_STATE_RCS_START;
-		break;
-
-	case SM_STATE_RCS_START:
-		if (MissionTime >= NextMissionEventTime) 
-		{
-			SetThrusterLevel(th_rcs_a[3], 1.0);
-			SetThrusterLevel(th_rcs_b[3], 1.0);
-			SetThrusterLevel(th_rcs_c[4], 1.0);
-			SetThrusterLevel(th_rcs_d[4], 1.0);
-			NextMissionEventTime = MissionTime + 2.0;
-			State = SM_STATE_RCS_ROLL_START;
-		}
-		break;
-
-	//
-	// Start rolling after two seconds.
-	//
-
-	case SM_STATE_RCS_ROLL_START:
-		if (MissionTime >= NextMissionEventTime) 
-		{
-			SetThrusterLevel(th_rcs_a[1], 1.0);
-			SetThrusterLevel(th_rcs_b[1], 1.0);
-			SetThrusterLevel(th_rcs_c[1], 1.0);
-			SetThrusterLevel(th_rcs_d[1], 1.0);
-			NextMissionEventTime = MissionTime + 5.5;
-			State = SM_STATE_RCS_ROLL_STOP;
-		}
-		break;
-
-	//
-	// Stop the roll.
-	//
-
-	case SM_STATE_RCS_ROLL_STOP:
-		if (MissionTime >= NextMissionEventTime)
-		{
-			SetThrusterLevel(th_rcs_a[1], 0.0);
-			SetThrusterLevel(th_rcs_b[1], 0.0);
-			SetThrusterLevel(th_rcs_c[1], 0.0);
-			SetThrusterLevel(th_rcs_d[1], 0.0);
-			State = SM_STATE_WAITING;
-		}
+		State = SM_STATE_WAITING;
 		break;
 
 	//
@@ -778,6 +803,13 @@ void SM::clbkPreStep(double simt, double simdt, double mjd)
 	}
 }
 
+void SM::clbkPostCreation()
+
+{
+	soundlib.InitSoundLib(this, SOUND_DIRECTORY);
+	soundlib.LoadSound(BreakS, CRASH_SOUND, BOTHVIEW_FADED_CLOSE);
+}
+
 void SM::clbkSaveState (FILEHANDLE scn)
 
 {
@@ -786,7 +818,6 @@ void SM::clbkSaveState (FILEHANDLE scn)
 	oapiWriteScenario_int (scn, "MAINSTATE", GetMainState());
 	oapiWriteScenario_int (scn, "VECHNO", VehicleNo);
 	oapiWriteScenario_int (scn, "STATE", State);
-	oapiWriteScenario_int (scn, "REALISM", Realism);
 	oapiWriteScenario_float (scn, "EMASS", EmptyMass);
 	oapiWriteScenario_float (scn, "FMASS", MainFuel);
 	oapiWriteScenario_float (scn, "HEAT", Temperature);
@@ -794,6 +825,11 @@ void SM::clbkSaveState (FILEHANDLE scn)
 	oapiWriteScenario_float (scn, "NMISSNTIME", NextMissionEventTime);
 	oapiWriteScenario_float (scn, "LMISSNTIME", LastMissionEventTime);
 	oapiWriteScenario_float (scn, "UPRC", umbilical_proc);
+	oapiWriteScenario_float(scn, "ALPHA", Alpha);
+	oapiWriteScenario_float(scn, "BETA", Beta);
+	oapiWriteScenario_float(scn, "GAMMA", Gamma);
+	SMJCA->SaveState(scn, SMJCA_START_STRING);
+	SMJCB->SaveState(scn, SMJCB_START_STRING);
 }
 
 typedef union {
@@ -810,6 +846,9 @@ typedef union {
 		unsigned int showPanel6:1;
 		unsigned int LowRes:1;
 		unsigned int A13Exploded:1;
+		unsigned int SMBusAPowered : 1;
+		unsigned int SMBusBPowered : 1;
+		unsigned int showSIMBay : 1;
 	} u;
 	unsigned long word;
 } MainState;
@@ -832,8 +871,39 @@ int SM::GetMainState()
 	state.u.showPanel6 = showPanel6;
 	state.u.LowRes = LowRes;
 	state.u.A13Exploded = A13Exploded;
+	state.u.SMBusAPowered = SMBusAPowered;
+	state.u.SMBusBPowered = SMBusBPowered;
+	state.u.showSIMBay = showSIMBay;
 
 	return state.word;
+}
+
+void SM::AddSMJC()
+{
+	if (VehicleNo < 507)
+	{
+		//Old SMJC
+		if (SMJCA == NULL)
+		{
+			SMJCA = new SMJC();
+		}
+		if (SMJCB == NULL)
+		{
+			SMJCB = new SMJC();
+		}
+	}
+	else
+	{
+		//New SMJC
+		if (SMJCA == NULL)
+		{
+			SMJCA = new SMJC_MOD1();
+		}
+		if (SMJCB == NULL)
+		{
+			SMJCB = new SMJC_MOD1();
+		}
+	}
 }
 
 void SM::AddEngines()
@@ -845,22 +915,14 @@ void SM::AddEngines()
 	// Add the RCS. SPS won't fire with SM seperated.
 	//
 
-	///
-	/// \todo For now, we just don't create propellant tanks for the Apollo 13 SM. We should do something
-	/// more sensible eventually.
-	///
-
-	if (!A13Exploded)
-	{
-		if (!ph_rcsa)
-			ph_rcsa = CreatePropellantResource(RCS_FUEL_PER_QUAD);
-		if (!ph_rcsb)
-			ph_rcsb = CreatePropellantResource(RCS_FUEL_PER_QUAD);
-		if (!ph_rcsc)
-			ph_rcsc = CreatePropellantResource(RCS_FUEL_PER_QUAD);
-		if (!ph_rcsd)
-			ph_rcsd = CreatePropellantResource(RCS_FUEL_PER_QUAD);
-	}
+	if (!ph_rcsa)
+		ph_rcsa = CreatePropellantResource(RCS_FUEL_PER_QUAD);
+	if (!ph_rcsb)
+		ph_rcsb = CreatePropellantResource(RCS_FUEL_PER_QUAD);
+	if (!ph_rcsc)
+		ph_rcsc = CreatePropellantResource(RCS_FUEL_PER_QUAD);
+	if (!ph_rcsd)
+		ph_rcsd = CreatePropellantResource(RCS_FUEL_PER_QUAD);
 
 	double TRANZ = 1.9;
 
@@ -870,14 +932,14 @@ void SM::AddEngines()
 	const double ATTZ = 2.85;
 	const double TRANCOOR = 0;
 	const double TRANCOOR2 = 0.1;
-	const double ATTWIDTH=.2;
-	const double ATTHEIGHT=.5;
-	const double TRANWIDTH=.2;
-	const double TRANHEIGHT=1;
-	const double RCSOFFSET=0.25;
-	const double RCSOFFSET2=-0.25;
-	const double RCSOFFSETM=-0.05;
-	const double RCSOFFSETM2=0.05;
+	const double ATTWIDTH = .2;
+	const double ATTHEIGHT = .5;
+	const double TRANWIDTH = .2;
+	const double TRANHEIGHT = 1;
+	const double RCSOFFSET = 0.25;
+	const double RCSOFFSET2 = -0.25;
+	const double RCSOFFSETM = -0.05;
+	const double RCSOFFSETM2 = 0.02; // Was 0.05
 
 	//
 	// Clear any old thrusters.
@@ -898,38 +960,38 @@ void SM::AddEngines()
 
 	const double CENTEROFFS = 0.25;
 
-	th_att_lin[0]=th_att_rot[0]=CreateThruster (_V(-CENTEROFFS,ATTCOOR2,TRANZ+RCSOFFSET2), _V(0,-0.1,1), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[1]=th_att_rot[3]=CreateThruster (_V(CENTEROFFS,-ATTCOOR2,TRANZ+RCSOFFSET2), _V(0,0.1,1), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[2]=th_att_rot[4]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS,TRANZ+RCSOFFSET2), _V(0.1,0,1), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[3]=th_att_rot[7]=CreateThruster (_V(ATTCOOR2,CENTEROFFS,TRANZ+RCSOFFSET2), _V(-0.1,0,1), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[4]=th_att_rot[2]=CreateThruster (_V(-CENTEROFFS,ATTCOOR2,TRANZ+RCSOFFSET), _V(0,-0.1,-1), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[5]=th_att_rot[1]=CreateThruster (_V(CENTEROFFS,-ATTCOOR2,TRANZ+RCSOFFSET), _V(0,0.1,-1), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[6]=th_att_rot[6]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS,TRANZ+RCSOFFSET), _V(0.1,0,-1), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[7]=th_att_rot[5]=CreateThruster (_V(ATTCOOR2,CENTEROFFS,TRANZ+RCSOFFSET), _V(-0.1,0,-1), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[0] = th_att_rot[0] = CreateThruster(_V(-CENTEROFFS, ATTCOOR2, TRANZ + RCSOFFSET2), _V(0, -0.1, 1), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[1] = th_att_rot[3] = CreateThruster(_V(CENTEROFFS, -ATTCOOR2, TRANZ + RCSOFFSET2), _V(0, 0.1, 1), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[2] = th_att_rot[4] = CreateThruster(_V(-ATTCOOR2, -CENTEROFFS, TRANZ + RCSOFFSET2), _V(0.1, 0, 1), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[3] = th_att_rot[7] = CreateThruster(_V(ATTCOOR2, CENTEROFFS, TRANZ + RCSOFFSET2), _V(-0.1, 0, 1), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[4] = th_att_rot[2] = CreateThruster(_V(-CENTEROFFS, ATTCOOR2, TRANZ + RCSOFFSET), _V(0, -0.1, -1), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[5] = th_att_rot[1] = CreateThruster(_V(CENTEROFFS, -ATTCOOR2, TRANZ + RCSOFFSET), _V(0, 0.1, -1), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[6] = th_att_rot[6] = CreateThruster(_V(-ATTCOOR2, -CENTEROFFS, TRANZ + RCSOFFSET), _V(0.1, 0, -1), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[7] = th_att_rot[5] = CreateThruster(_V(ATTCOOR2, CENTEROFFS, TRANZ + RCSOFFSET), _V(-0.1, 0, -1), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
 
-	th_att_lin[8]=th_att_rot[16]=th_att_rot[17]=CreateThruster (_V(-CENTEROFFS - 0.2,ATTCOOR2,TRANZ+RCSOFFSETM), _V(1,-0.1,0), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[9]=th_att_rot[8]=th_att_rot[9]=CreateThruster (_V(CENTEROFFS -0.2,-ATTCOOR2,TRANZ+RCSOFFSETM2), _V(1,0.1,0), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[8] = th_att_rot[16] = th_att_rot[17] = CreateThruster(_V(-CENTEROFFS - 0.2, ATTCOOR2, TRANZ + RCSOFFSETM), _V(1, -0.1, 0), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[9] = th_att_rot[8] = th_att_rot[9] = CreateThruster(_V(CENTEROFFS - 0.2, -ATTCOOR2, TRANZ + RCSOFFSETM2), _V(1, 0.1, 0), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
 
-	th_att_lin[12]=th_att_rot[10]=th_att_rot[11]=CreateThruster (_V(-CENTEROFFS + 0.2,ATTCOOR2,TRANZ+RCSOFFSETM2), _V(-1,-0.1,0), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[13]=th_att_rot[18]=th_att_rot[19]=CreateThruster (_V(CENTEROFFS + 0.2,-ATTCOOR2,TRANZ+RCSOFFSETM), _V(-1,0.1,0), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[12] = th_att_rot[10] = th_att_rot[11] = CreateThruster(_V(-CENTEROFFS + 0.2, ATTCOOR2, TRANZ + RCSOFFSETM2), _V(-1, -0.1, 0), RCS_Thrust, ph_rcsa, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[13] = th_att_rot[18] = th_att_rot[19] = CreateThruster(_V(CENTEROFFS + 0.2, -ATTCOOR2, TRANZ + RCSOFFSETM), _V(-1, 0.1, 0), RCS_Thrust, ph_rcsc, RCS_ISP, SM_RCS_ISP_SL);
 
-	th_att_lin[16]=th_att_rot[14]=th_att_rot[15]=CreateThruster (_V(ATTCOOR2,CENTEROFFS -0.2,TRANZ+RCSOFFSETM2), _V(-0.1,1,0), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[17]=th_att_rot[22]=th_att_rot[23]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS -0.2,TRANZ+RCSOFFSETM), _V(-0.1,1,0), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[16] = th_att_rot[14] = th_att_rot[15] = CreateThruster(_V(ATTCOOR2, CENTEROFFS - 0.2, TRANZ + RCSOFFSETM2), _V(-0.1, 1, 0), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[17] = th_att_rot[22] = th_att_rot[23] = CreateThruster(_V(-ATTCOOR2, -CENTEROFFS - 0.2, TRANZ + RCSOFFSETM), _V(-0.1, 1, 0), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
 
-	th_att_lin[20]=th_att_rot[20]=th_att_rot[21]=CreateThruster (_V(ATTCOOR2,CENTEROFFS + 0.2,TRANZ+RCSOFFSETM), _V(-0.1,-1,0), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[21]=th_att_rot[12]=th_att_rot[13]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS + 0.2,TRANZ+RCSOFFSETM2), _V(0.1,-1,0), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[20] = th_att_rot[20] = th_att_rot[21] = CreateThruster(_V(ATTCOOR2, CENTEROFFS + 0.2, TRANZ + RCSOFFSETM), _V(-0.1, -1, 0), RCS_Thrust, ph_rcsb, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[21] = th_att_rot[12] = th_att_rot[13] = CreateThruster(_V(-ATTCOOR2, -CENTEROFFS + 0.2, TRANZ + RCSOFFSETM2), _V(0.1, -1, 0), RCS_Thrust, ph_rcsd, RCS_ISP, SM_RCS_ISP_SL);
 
 	//
 	// We don't create thruster groups here as the user shouldn't be able to control the SM after
 	// it seperates.
 	//
 
-	SURFHANDLE SMExhaustTex = oapiRegisterExhaustTexture ("ProjectApollo/Exhaust_atrcs");
+	SURFHANDLE SMExhaustTex = oapiRegisterExhaustTexture("ProjectApollo/Exhaust_atrcs");
 
 	for (i = 0; i < 24; i++)
 	{
 		if (th_att_lin[i])
-			AddExhaust (th_att_lin[i], 1.2, 0.1, SMExhaustTex);
+			AddExhaust(th_att_lin[i], 3.0, 0.15, SMExhaustTex);
 	}
 
 	//
@@ -961,12 +1023,12 @@ void SM::AddEngines()
 
 void SM::DefineAnimations()
 {
-
-	static UINT umbilical_group[1] = {1}; // participating groups
+	//Umbilical Animation
+	static UINT umbilical_group = {2}; // participating groups
 	static MGROUP_ROTATE umbilical
 	(
 		0,				// mesh index
-		umbilical_group, 1,		// group list and # groups
+		&umbilical_group, 1,		// group list and # groups
 		_V(0,-1.9540,3.168), // rotation reference point
 		_V(1,0,0),		// rotation axis
 		(float)(50.0 * PI / 180.0) // angular rotation range
@@ -974,6 +1036,46 @@ void SM::DefineAnimations()
 	anim_umbilical = CreateAnimation (0.0);
 	AddAnimationComponent (anim_umbilical, 0, 1, &umbilical);
 
+	//EVA Lt pole Animation
+	ANIMATIONCOMPONENT_HANDLE ach_EVALtDeployedX;
+	ANIMATIONCOMPONENT_HANDLE ach_EVALtDeployedY;
+	static UINT EVALtDeployedGrp10[1] = { 10 };
+	const VECTOR3 EVALtDeployedPivot = { 1.66741, 0.99237, 3.14599 };    //EVA Lt Pole Pivot Point
+	static MGROUP_ROTATE mgr_EVALtDeployedGrp10X(0, EVALtDeployedGrp10, 1, EVALtDeployedPivot, _V(1, 0, 0), (float)(RAD * 30));
+	static MGROUP_ROTATE mgr_EVALtDeployedGrp10Y(0, EVALtDeployedGrp10, 1, EVALtDeployedPivot, _V(0, 1, 0), (float)(RAD * -120));
+	anim_EVALt = CreateAnimation(0.0);
+	ach_EVALtDeployedX = AddAnimationComponent(anim_EVALt, 0.0, 1.0, &mgr_EVALtDeployedGrp10X);
+	ach_EVALtDeployedY = AddAnimationComponent(anim_EVALt, 0.0, 1.0, &mgr_EVALtDeployedGrp10Y);
+}
+
+void SM::DefineAnimationsHGA(UINT idx) {
+
+	// HGA animation definition
+	ANIMATIONCOMPONENT_HANDLE	ach_HGAalpha, ach_HGAbeta, ach_HGAgamma;
+	const VECTOR3	HGA_PIVOT1 = { -0.460263, -0.596586, -0.062961 }; // Pivot Point
+	const VECTOR3	HGA_PIVOT2 = { -0.530745, -0.687882, -0.062966 }; // Pivot Point
+	const VECTOR3	HGA_PIVOT3 = { -0.589306, -0.764893, -0.06296 }; // Pivot Point
+	const VECTOR3	HGA_AXIS_YAW = { sin(RAD * 37.75),cos(RAD * 37.75), 0.00 }; //Pivot Axis
+	const VECTOR3	HGA_AXIS_PITCH = { -sin(RAD * 52.25),cos(RAD * 52.25), 0.00 }; //Pivot Axis
+
+	static UINT meshgroup_Pivot1 = { 2 };
+	static UINT meshgroup_Pivot2 = { 3 };
+	static UINT meshgroup_Main[2] = { 1, 4 };
+
+	static MGROUP_ROTATE mgt_HGA_Alpha(idx, &meshgroup_Pivot1, 1, HGA_PIVOT1, HGA_AXIS_YAW, (float)(RAD * 360));
+	static MGROUP_ROTATE mgt_HGA_Beta(idx, &meshgroup_Pivot2, 1, HGA_PIVOT2, _V(0, 0, 1), (float)(RAD * 360));
+	static MGROUP_ROTATE mgt_HGA_Gamma(idx, meshgroup_Main, 2, HGA_PIVOT3, HGA_AXIS_PITCH, (float)(RAD * 360));
+	anim_HGAalpha = CreateAnimation(0.0);
+	anim_HGAbeta = CreateAnimation(0.0);
+	anim_HGAgamma = CreateAnimation(0.0);
+	ach_HGAalpha = AddAnimationComponent(anim_HGAalpha, 0.0f, 1.0f, &mgt_HGA_Alpha);
+	ach_HGAbeta = AddAnimationComponent(anim_HGAbeta, 0.0f, 1.0f, &mgt_HGA_Beta, ach_HGAalpha);
+	ach_HGAgamma = AddAnimationComponent(anim_HGAgamma, 0.0f, 1.0f, &mgt_HGA_Gamma, ach_HGAbeta);
+}
+
+void SM::AddMissionSpecificSystems()
+{
+	AddSMJC();
 }
 
 void SM::SetMainState(int s)
@@ -986,6 +1088,7 @@ void SM::SetMainState(int s)
 	showSPS = (state.u.showSPS != 0);
 	showHGA = (state.u.showHGA != 0);
 	showCRYO = (state.u.showCRYO != 0);
+	showSIMBay = (state.u.showSIMBay != 0);
 	showRCS = (state.u.showRCS != 0);
 	showPanel1 = (state.u.showPanel1 != 0);
 	showPanel2 = (state.u.showPanel2 != 0);
@@ -995,6 +1098,8 @@ void SM::SetMainState(int s)
 	showPanel6 = (state.u.showPanel6 != 0);
 	LowRes = (state.u.LowRes != 0);
 	A13Exploded = (state.u.A13Exploded != 0);
+	SMBusAPowered = (state.u.SMBusAPowered != 0);
+	SMBusBPowered = (state.u.SMBusBPowered != 0);
 }
 
 void SM::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
@@ -1014,6 +1119,7 @@ void SM::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
 		else if (!strnicmp (line, "VECHNO", 6))
 		{
 			sscanf (line+6, "%d", &VehicleNo);
+			AddMissionSpecificSystems();
 		}
 		else if (!strnicmp (line, "EMASS", 5))
 		{
@@ -1051,14 +1157,31 @@ void SM::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
 			sscanf (line + 5, "%d", &i);
 			State = (SMState) i;
 		}
-		else if (!strnicmp (line, "REALISM", 7))
-		{
-			sscanf (line + 7, "%d", &Realism);
-		}
 		else if (!strnicmp (line, "UPRC", 4))
 		{
 			sscanf (line + 4, "%g", &flt);
 			umbilical_proc = flt;
+		}
+		else if (!strnicmp(line, "ALPHA", 5))
+		{
+			sscanf(line + 5, "%g", &flt);
+			Alpha = flt;
+		}
+		else if (!strnicmp(line, "BETA", 4))
+		{
+			sscanf(line + 4, "%g", &flt);
+			Beta = flt;
+		}
+		else if (!strnicmp(line, "GAMMA", 5))
+		{
+			sscanf(line + 5, "%g", &flt);
+			Gamma = flt;
+		}
+		else if (!strnicmp(line, SMJCA_START_STRING, sizeof(SMJCA_START_STRING))) {
+			SMJCA->LoadState(scn);
+		}
+		else if (!strnicmp(line, SMJCB_START_STRING, sizeof(SMJCB_START_STRING))) {
+			SMJCB->LoadState(scn);
 		}
 		else
 		{
@@ -1088,9 +1211,13 @@ void SM::SetState(SMSettings &state)
 	{
 		MissionTime = state.MissionTime;
 		VehicleNo = state.VehicleNo;
-		Realism = state.Realism;
 		showHGA = state.showHGA;
 		A13Exploded = state.A13Exploded;
+		if (state.SIMBayPanelJett)
+		{
+			showSIMBay = true;
+			showPanel1 = false;
+		}
 
 		//
 		// If the SM exploded, panel 4 was blown off earlier.
@@ -1100,6 +1227,24 @@ void SM::SetState(SMSettings &state)
 		{
 			showPanel4 = false;
 		}
+
+		//
+		// If HGA is present, get position.
+		//
+
+		if (showHGA)
+		{
+			Alpha = state.HGAalpha;
+			Beta = state.HGAbeta;
+			Gamma = state.HGAgamma;
+		}
+
+		SMBusAPowered = state.SMBusAPowered;
+		SMBusBPowered = state.SMBusBPowered;
+
+		AddSMJC();
+		SMJCA->SetState(state.SMJCAState);
+		SMJCB->SetState(state.SMJCBState);
 	}
 
 	if (state.SettingsType.SM_SETTINGS_MASS)
@@ -1126,11 +1271,8 @@ void SM::SetState(SMSettings &state)
 	// Now the RCS propellant resource has been created, set the
 	// fuel levels.
 	///
-	/// \todo For now we don't create RCS propellant for Apollo 13.
-	/// We should do something more sensible later.
-	///
 
-	if (state.SettingsType.SM_SETTINGS_FUEL && !A13Exploded)
+	if (state.SettingsType.SM_SETTINGS_FUEL)
 	{
 		SetPropellantMass(ph_rcsa, state.RCSAFuelKg);
 		SetPropellantMass(ph_rcsb, state.RCSBFuelKg);

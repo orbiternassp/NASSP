@@ -22,7 +22,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -38,7 +38,7 @@
 #include "apolloguidance.h"
 #include "dsky.h"
 #include "LEMcomputer.h"
-#include "IMU.h"
+#include "lm_channels.h"
 
 #include "LEM.h"
 
@@ -190,7 +190,7 @@ double LMSuitTempMeter::QueryValue()
 
 {
 	if(!lem){ return 0; }
-	return lem->ecs.Suit_Temp;
+	return lem->scera1.GetVoltage(21, 1)*20.0 + 20.0;
 }
 
 void LMSuitTempMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -218,7 +218,7 @@ double LMCabinTempMeter::QueryValue()
 
 {
 	if(!lem){ return 0; }
-	return lem->ecs.Cabin_Temp;
+	return lem->scera1.GetVoltage(21, 2)*20.0 + 20.0;
 }
 
 void LMCabinTempMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -243,16 +243,22 @@ void LMSuitPressMeter::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 }
 
 double LMSuitPressMeter::QueryValue()
-
 {
 	if(!lem){ return 0; }
-	return lem->ecs.Suit_Press;
+	return lem->scera1.GetVoltage(5, 1)*2.0;
 }
 
 void LMSuitPressMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  94, 115-((int)(v*10.2)), 0, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMSuitPressMeter::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() * 0.99) - minValue) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // ECS indicator, cabin pressure
@@ -274,7 +280,7 @@ double LMCabinPressMeter::QueryValue()
 
 {
 	if(!lem){ return 0; }
-	return lem->ecs.Cabin_Press;
+	return lem->ecs.GetCabinPressurePSI();
 }
 
 void LMCabinPressMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -283,63 +289,42 @@ void LMCabinPressMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 	oapiBlt(drawSurface, NeedleSurface,  149, 115-((int)(v*10.2)), 7, 0, 7, 7, SURF_PREDEF_CK);
 }
 
-// ECS indicator, cabin CO2 level
-LMCabinCO2Meter::LMCabinCO2Meter()
+void LMCabinPressMeter::OnPostStep(double SimT, double DeltaT, double MJD) {
 
+	double v = ((GetDisplayValue() - minValue) * 0.99) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
+}
+
+// ECS indicator, cabin CO2 level
+LMCO2Meter::LMCO2Meter()
 {
 	NeedleSurface = 0;
 }
 
-void LMCabinCO2Meter::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
-
+void LMCO2Meter::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 {
 	MeterSwitch::Init(row);
 	lem = s;
 	NeedleSurface = surf;
 }
 
-double LMCabinCO2Meter::QueryValue()
-
+double LMCO2Meter::QueryValue()
 {
 	if(!lem){ return 0; }
-	// FIXME: NEED TO HANDLE SUIT GAS DIVERTER HERE
-	return lem->ecs.Cabin_CO2;
+	return lem->ecs.GetSensorCO2Voltage();
 }
 
-void LMCabinCO2Meter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
-
+void LMCO2Meter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 {
-	double cf,sf; // Correction Factor, Scale factor
-	int btm;      // Bottom of this segment
-	// Determine needle range and scale factor
-	if(v <= 5){
-		btm = 114;
-		sf = 8.0;
-		cf = 0;
-	}else{
-		if(v <= 10){
-			btm = 74;
-			cf = 5;
-			sf = 4.0;
-		}else{
-			if(v <= 15){
-				btm = 54;
-				cf = 10;
-				sf = 3.0;
-			}else{
-				if(v <= 20){
-					btm = 39;
-					cf = 15;
-					sf = 2;
-				}else{
-					btm = 29;
-					cf = 20;
-					sf = 1.5;
-				}
-			}
-		}
-	}
-	oapiBlt(drawSurface, NeedleSurface,  267, btm-((int)((v-cf)*sf)), 7, 0, 7, 7, SURF_PREDEF_CK);
+	oapiBlt(drawSurface, NeedleSurface, 267, 114 - ((int)(v * 20.0)), 7, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMCO2Meter::OnPostStep(double SimT, double DeltaT, double MJD)
+{
+	double v = (GetDisplayValue() - minValue) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // ECS indicator, Glycol Temp Meter
@@ -361,19 +346,20 @@ double LMGlycolTempMeter::QueryValue()
 
 {
 	if(!lem){ return 0; }
-	if(lem->GlycolRotary.GetState() == 0){
-		// Secondary
-		return(lem->ecs.Secondary_CL_Glycol_Temp[0]);
-	}else{
-		// Primary
-		return(lem->ecs.Primary_CL_Glycol_Temp[0]);
-	}
+	return lem->scera1.GetVoltage(10, 1)*20.0 + 20.0;
 }
 
 void LMGlycolTempMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  3, 111-((int)(v*1.2)), 0, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMGlycolTempMeter::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.94) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // ECS indicator, Glycol Pressure Meter
@@ -392,16 +378,9 @@ void LMGlycolPressMeter::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 }
 
 double LMGlycolPressMeter::QueryValue()
-
 {
 	if(!lem){ return 0; }
-	if(lem->GlycolRotary.GetState() == 0){
-		// Secondary
-		return(lem->ecs.Secondary_CL_Glycol_Press[1]);
-	}else{
-		// Primary
-		return(lem->ecs.Primary_CL_Glycol_Press[1]);
-	}
+	return (lem->ecs.GetSelectedGlycolPressure());
 }
 
 void LMGlycolPressMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -434,11 +413,14 @@ double LMOxygenQtyMeter::QueryValue()
 		default:
 			return 0;
 		case 1: // DES
-			return(((lem->ecs.Des_Oxygen[0] + lem->ecs.Des_Oxygen[1])/(48.01*2))*100);
+			return (lem->ecs.DescentOxyTankQuantityLBS()/(48.0))*100; 
+		//For J-Mission Conversion
+		//case 1: // DES
+		//	return (lem->ecs.DescentOxyTankQuantityLBS() / (96.0)) * 100;
 		case 2: // ASC 1
-			return((lem->ecs.Asc_Oxygen[0]/2.43)*100);
+			return (lem->ecs.AscentOxyTank1QuantityLBS()/(2.43))*100;	
 		case 3: // ASC 2
-			return((lem->ecs.Asc_Oxygen[1]/2.43)*100);
+			return (lem->ecs.AscentOxyTank2QuantityLBS()/(2.43))*100;	
 	}
 }
 
@@ -446,6 +428,13 @@ void LMOxygenQtyMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  94, 113-((int)(v*1.01)), 0, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMOxygenQtyMeter::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.99) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // ECS indicator, Water Quantity Meter
@@ -472,11 +461,11 @@ double LMWaterQtyMeter::QueryValue()
 		default:
 			return 0;
 		case 1: // DES
-			return(((lem->ecs.Des_Water[0] + lem->ecs.Des_Water[1])/(333*2))*100);
+			return lem->scera1.GetVoltage(7, 3)*20.0;
 		case 2: // ASC 1
-			return((lem->ecs.Asc_Water[0]/42.5)*100);
+			return lem->scera1.GetVoltage(8, 1)*20.0;
 		case 3: // ASC 2
-			return((lem->ecs.Asc_Water[1]/42.5)*100);
+			return lem->scera1.GetVoltage(8, 2)*20.0;
 	}
 }
 
@@ -484,6 +473,13 @@ void LMWaterQtyMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  149, 113-((int)(v*1.01)), 7, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMWaterQtyMeter::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.99) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // RCS indicator, RCS A Temp
@@ -504,13 +500,23 @@ void LMRCSATempInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 double LMRCSATempInd::QueryValue()
 
 {
-	return 70.0;
+	if (!lem) { return 0; }
+	if (lem->TempPressMonRotary.GetState() == 1) return ((20 * lem->scera2.GetVoltage(20, 2)) + 20);
+
+	return 0.0;
 }
 
 void LMRCSATempInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  3, 114-((int)((v-20)*1.01)), 0, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMRCSATempInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.99) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // RCS indicator, RCS B Temp
@@ -531,13 +537,23 @@ void LMRCSBTempInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 double LMRCSBTempInd::QueryValue()
 
 {
-	return 70.0;
+	if (!lem) { return 0; }
+	if (lem->TempPressMonRotary.GetState() == 1) return ((20 * lem->scera2.GetVoltage(20, 3)) + 20);
+
+	return 0.0;
 }
 
 void LMRCSBTempInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  58, 114-((int)((v-20)*1.01)), 7, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMRCSBTempInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.99) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // RCS indicator, RCS A Press
@@ -558,13 +574,46 @@ void LMRCSAPressInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 double LMRCSAPressInd::QueryValue()
 
 {
-	return 200.0;
+	if (!lem) { return 0; }
+	switch (lem->TempPressMonRotary) {
+	case 0: //HELIUM
+		return lem->scera1.GetVoltage(6, 1)*350.0 / 5.0;
+	case 1: //PRPLNT
+		return lem->scera1.GetVoltage(6, 3)*350.0 / 5.0;
+	case 2: //FUEL MANF
+		return lem->RCSA.GetRCSFuelManifoldPressPSI();
+	case 3: //OXID MANF
+		return lem->RCSA.GetRCSOxidManifoldPressPSI();
+	default:
+		return 0;
+	}
 }
 
 void LMRCSAPressInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  94, 101-((int)(v*0.22)), 0, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMRCSAPressInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.86) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
+}
+
+bool LMRCSAPressInd::GetHeX10Lt() // Only one X10 light on the display, so this check and power draw will only be in the RCS A meter
+{
+	if (lem->TempPressMonRotary.GetState() == 0) return true; // Helium is x10
+	return false;
+}
+
+void LMRCSAPressInd::SystemTimestep(double simdt)
+{
+	if (GetHeX10Lt())
+	{
+		lem->lca.Num_Override_20_110VAC_Output.DrawPower(0.5 * (lem->lca.Num_Override_20_110VAC_Output.Voltage() / 115.0)); //Assumes 0.5W per lamp, needs to be checked
+	}
 }
 
 // RCS indicator, RCS B Press
@@ -585,13 +634,32 @@ void LMRCSBPressInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 double LMRCSBPressInd::QueryValue()
 
 {
-	return 200.0;
+	if (!lem) { return 0; }
+	switch (lem->TempPressMonRotary) {
+	case 0: //HELIUM
+		return lem->scera1.GetVoltage(6, 2)*350.0 / 5.0;
+	case 1: //PRPLNT
+		return lem->scera1.GetVoltage(6, 4)*350.0 / 5.0;
+	case 2: //FUEL MANF
+		return lem->RCSB.GetRCSFuelManifoldPressPSI();
+	case 3: //OXID MANF
+		return lem->RCSB.GetRCSOxidManifoldPressPSI();
+	default:
+		return 0;
+	}
 }
 
 void LMRCSBPressInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  149, 101-((int)(v*0.22)), 7, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMRCSBPressInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.86) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // RCS indicator, RCS A Qty
@@ -612,13 +680,20 @@ void LMRCSAQtyInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 double LMRCSAQtyInd::QueryValue()
 
 {
-	return 50.0;
+	return lem->RCSA.GetRCSPropellantQuantity()*100.0;
 }
 
 void LMRCSAQtyInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  185, 97-((int)(v*0.8)), 0, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMRCSAQtyInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.79) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // RCS indicator, RCS B Qty
@@ -639,13 +714,20 @@ void LMRCSBQtyInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 double LMRCSBQtyInd::QueryValue()
 
 {
-	return 50.0;
+	return lem->RCSB.GetRCSPropellantQuantity()*100.0;
 }
 
 void LMRCSBQtyInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
 {
 	oapiBlt(drawSurface, NeedleSurface,  240, 97-((int)(v*0.8)), 7, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void LMRCSBQtyInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.79) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // Temperature Monitor Indicator
@@ -666,13 +748,40 @@ void TempMonitorInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 double TempMonitorInd::QueryValue()
 
 {
-	return 50.0;
+	if (!lem) { return 0; }
+	switch (lem->TempMonitorRotary) {
+	case 0: // RR
+		return lem->scera1.GetVoltage(21, 4) * 80.0 - 200.0;
+	case 1: // LR
+		return lem->scera1.GetVoltage(21, 3) * 80.0 - 200.0;
+		//Quad temperatures are scaled to the proper display increments
+	case 2: // Quad 1
+		return lem->scera1.GetVoltage(20, 4) * 40.0;  //Scaled for the right hand scale of the display
+	case 3: // Quad 2
+		return lem->scera1.GetVoltage(20, 3) * 40.0;  //Scaled for the right hand scale of the display
+	case 4: // Quad 3
+		return lem->scera1.GetVoltage(20, 2) * 40.0;  //Scaled for the right hand scale of the display
+	case 5: // Quad 4
+		return lem->scera1.GetVoltage(20, 1) * 40.0;  //Scaled for the right hand scale of the display
+	case 6: // S-Band
+		return lem->scera2.GetVoltage(21, 2) * 80.0 - 200.0;
+	default:
+		return 0.0;
+	}
 }
 
 void TempMonitorInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
-{	
-	oapiBlt(drawSurface, NeedleSurface,  35, 112-((int)((v+100)*0.34)), 7, 0, 7, 7, SURF_PREDEF_CK);
+{
+	oapiBlt(drawSurface, NeedleSurface, 35, 112 - ((int)((v + 100)*0.34)), 7, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void TempMonitorInd::OnPostStep(double SimT, double DeltaT, double MJD)
+
+{
+	double v = ((GetDisplayValue() - minValue) * 0.97) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
 }
 
 // Engine Thrust Indicator
@@ -691,16 +800,8 @@ void EngineThrustInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 }
 
 double EngineThrustInd::QueryValue()
-
 {
-	if (lem->stage < 2)
-	{
-		return lem->GetThrusterLevel(lem->th_hover[0])*100.0;
-	}
-	else
-	{
-		return 0;
-	}
+	return lem->DPS.GetThrustChamberPressurePSI() / 103.4*92.5;
 }
 
 void EngineThrustInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -709,14 +810,59 @@ void EngineThrustInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 	oapiBlt(drawSurface, NeedleSurface,  3, 114-((int)v), 0, 0, 7, 7, SURF_PREDEF_CK);
 }
 
+void EngineThrustInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.99) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
+}
+
 // Commanded Thrust Indicator
 CommandedThrustInd::CommandedThrustInd()
-
 {
 	NeedleSurface = 0;
 }
 
 void CommandedThrustInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
+{
+	MeterSwitch::Init(row);
+	lem = s;
+	NeedleSurface = surf;
+	minMaxTime = 0;	// Don't animate/interpolate between reported values
+}
+
+double CommandedThrustInd::QueryValue()
+{
+	if (lem->THRContSwitch.IsDown() && lem->THRUST_DISP_CB.IsPowered())
+	{
+		return lem->scera1.GetVoltage(15, 2)*92.5 / 5.0;
+	}
+	else
+	{
+		return lem->scera1.GetVoltage(15, 1)*82.5 / 5.0 + 10.0;
+	}
+}
+
+void CommandedThrustInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
+{	
+	oapiBlt(drawSurface, NeedleSurface,  58, 114-((int)v), 7, 0, 7, 7, SURF_PREDEF_CK);
+}
+
+void CommandedThrustInd::OnPostStep(double SimT, double DeltaT, double MJD) {
+
+	double v = ((GetDisplayValue() - minValue) * 0.99) / (maxValue - minValue);
+
+	lem->SetAnimation(anim_switch, v);
+}
+
+// Thrust/Weight Indicator
+ThrustWeightInd::ThrustWeightInd()
+
+{
+	NeedleSurface = 0;
+}
+
+void ThrustWeightInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 
 {
 	MeterSwitch::Init(row);
@@ -724,16 +870,21 @@ void CommandedThrustInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
 	NeedleSurface = surf;
 }
 
-double CommandedThrustInd::QueryValue()
+double ThrustWeightInd::QueryValue()
 
 {
-	return lem->deca.GetCommandedThrust()*100.0;
+	return lem->mechanicalAccelerometer.GetYAccel() / 1.594104;
 }
 
-void CommandedThrustInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
+void ThrustWeightInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 
-{	
-	oapiBlt(drawSurface, NeedleSurface,  58, 114-((int)v), 7, 0, 7, 7, SURF_PREDEF_CK);
+{
+	oapiBlt(drawSurface, NeedleSurface, 20, (int)(161.5 - 25.0*v), 0, 0, 8, 7, SURF_PREDEF_CK);
+}
+
+double ThrustWeightInd::AdjustForPower(double val)
+{
+	return val;
 }
 
 // Main Fuel Temperature Indicator
@@ -741,20 +892,36 @@ MainFuelTempInd::MainFuelTempInd()
 
 {
 	NeedleSurface = 0;
+	monswitch = NULL;
 }
 
-void MainFuelTempInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
+void MainFuelTempInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s, ThreePosSwitch *temppressmonswitch)
 
 {
 	MeterSwitch::Init(row);
 	lem = s;
 	NeedleSurface = surf;
+	monswitch = temppressmonswitch;
 }
 
 double MainFuelTempInd::QueryValue()
 
 {
-	return 70.0;
+	if (!lem) { return 0; }
+	if (monswitch->IsUp())
+	{
+		return ((20 * lem->scera1.GetVoltage(9, 3)) + 20);
+	}
+	else if (monswitch->IsCenter())
+	{
+		return ((20 * lem->scera1.GetVoltage(9, 1)) + 20);
+	}
+	else if (monswitch->IsDown())
+	{
+		return ((20 * lem->scera1.GetVoltage(9, 2)) + 20);
+	}
+
+	return 0.0;
 }
 
 void MainFuelTempInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -768,20 +935,31 @@ MainFuelPressInd::MainFuelPressInd()
 
 {
 	NeedleSurface = 0;
+	monswitch = NULL;
 }
 
-void MainFuelPressInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
+void MainFuelPressInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s, ThreePosSwitch *temppressmonswitch)
 
 {
 	MeterSwitch::Init(row);
 	lem = s;
 	NeedleSurface = surf;
+	monswitch = temppressmonswitch;
 }
 
 double MainFuelPressInd::QueryValue()
 
 {
-	return 150.0;
+	if (monswitch->IsUp())
+	{
+		return lem->GetAPSPropellant()->GetFuelTankUllagePressurePSI();
+	}
+	else if (monswitch->IsCenter() || monswitch->IsDown())
+	{
+		return lem->GetDPSPropellant()->GetFuelTankUllagePressurePSI();
+	}
+
+	return 0.0;
 }
 
 void MainFuelPressInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -795,20 +973,36 @@ MainOxidizerTempInd::MainOxidizerTempInd()
 
 {
 	NeedleSurface = 0;
+	monswitch = NULL;
 }
 
-void MainOxidizerTempInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
+void MainOxidizerTempInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s, ThreePosSwitch *temppressmonswitch)
 
 {
 	MeterSwitch::Init(row);
 	lem = s;
 	NeedleSurface = surf;
+	monswitch = temppressmonswitch;
 }
 
 double MainOxidizerTempInd::QueryValue()
 
 {
-	return 70.0;
+	if (!lem) { return 0; }
+	if (monswitch->IsUp())
+	{
+		return ((20 * lem->scera1.GetVoltage(9, 4)) + 20);
+	}
+	else if (monswitch->IsCenter())
+	{
+		return ((20 * lem->scera1.GetVoltage(10, 3)) + 20);
+	}
+	else if (monswitch->IsDown())
+	{
+		return ((20 * lem->scera1.GetVoltage(10, 4)) + 20);
+	}
+
+	return 0.0;
 }
 
 void MainOxidizerTempInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -822,20 +1016,31 @@ MainOxidizerPressInd::MainOxidizerPressInd()
 
 {
 	NeedleSurface = 0;
+	monswitch = NULL;
 }
 
-void MainOxidizerPressInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s)
+void MainOxidizerPressInd::Init(SURFHANDLE surf, SwitchRow &row, LEM *s, ThreePosSwitch *temppressmonswitch)
 
 {
 	MeterSwitch::Init(row);
 	lem = s;
 	NeedleSurface = surf;
+	monswitch = temppressmonswitch;
 }
 
 double MainOxidizerPressInd::QueryValue()
 
 {
-	return 150.0;
+	if (monswitch->IsUp())
+	{
+		return lem->GetAPSPropellant()->GetOxidizerTankUllagePressurePSI();
+	}
+	else if (monswitch->IsCenter() || monswitch->IsDown())
+	{
+		return lem->GetDPSPropellant()->GetOxidizerTankUllagePressurePSI();
+	}
+
+	return 0.0;
 }
 
 void MainOxidizerPressInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
@@ -843,270 +1048,6 @@ void MainOxidizerPressInd::DoDrawSwitch(double v, SURFHANDLE drawSurface)
 {	
 	oapiBlt(drawSurface, NeedleSurface,  240, 115-((int)(v*0.34)), 7, 0, 7, 7, SURF_PREDEF_CK);
 }
-
-LEMValveTalkback::LEMValveTalkback()
-
-{
-	Valve = 0;
-	our_vessel = 0;
-}
-
-void LEMValveTalkback::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, int vlv, LEM *s)
-
-{
-	IndicatorSwitch::Init(xp, yp, w, h, surf, row);
-
-	Valve = vlv;
-	our_vessel = s;
-}
-
-int LEMValveTalkback::GetState()
-
-{
-	//sprintf(oapiDebugString(),"SRCV %f STATE %d",SRC->Voltage(),our_vessel->GetValveState(Valve));
-	if (our_vessel && (SRC->Voltage() > 20))
-		return our_vessel->GetValveState(Valve) ? 1 : 0;
-
-	return 0;
-}
-
-void LEMValveSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, LEM *s, int valve, IndicatorSwitch *ind)
-
-{
-	LEMThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row, s);
-
-	Valve = valve;
-	Indicator = ind;
-}
-
-/*bool LEMValveSwitch::CheckMouseClick(int event, int mx, int my)
-
-{
-	if (LEMThreePosSwitch::CheckMouseClick(event, mx, my)) {
-		CheckValve(GetState());
-		return true;
-	}
-
-	return false;
-}*/
-
-bool LEMValveSwitch::SwitchTo(int newState, bool dontspring)
-
-{
-	if (LEMThreePosSwitch::SwitchTo(newState, dontspring)) {
-		// some of these switches are spring-loaded, 
-		// so we have to use newState here
-		CheckValve(newState);
-		return true;
-	}
-
-	return false;
-}
-
-void LEMValveSwitch::CheckValve(int s) 
-
-{
-	//sprintf(oapiDebugString(),"Switching %d",SRC->Voltage());	
-	if (lem && (SRC->Voltage() > 20)) {
-		if (s == THREEPOSSWITCH_UP) {
-			lem->SetValveState(Valve, true);
-			lem->CheckRCS();
-			if (Indicator)
-				Indicator->SetState(1);
-		}
-		else if (s == THREEPOSSWITCH_DOWN) {
-			lem->SetValveState(Valve, false);
-			lem->CheckRCS();
-			if (Indicator)
-				Indicator->SetState(0);
-		}
-	}
-}
-
-void LEMBatterySwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, LEM *s,
-							LEM_ECAch *lem_eca, int src_no, int asc)
-{
-	LEMThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row, s);
-
-	eca = lem_eca;
-	lem = s;
-	afl = asc;
-	srcno = src_no;
-}
-
-/*bool LEMBatterySwitch::CheckMouseClick(int event, int mx, int my)
-
-{
-	// If our associated CB has no power, do nothing.
-	if (LEMThreePosSwitch::CheckMouseClick(event, mx, my)) {
-		// Check for control power
-		if (afl == 1){
-			if(lem->CDRAscECAContCB.Voltage() < 24 && lem->LMPAscECAContCB.Voltage() < 24){ return true; }
-		}else{
-			if(lem->CDRDesECAContCB.Voltage() < 24 && lem->LMPDesECAContCB.Voltage() < 24){ return true; }
-		}
-		switch(state){
-			case THREEPOSSWITCH_UP:
-				switch(srcno){
-					case 1: // HV
-						eca->input = 1;
-						if(eca->dc_source_tb != NULL){
-							eca->dc_source_tb->SetState(1);
-						}
-						break;
-					case 2: // LV
-						eca->input = 2;
-						if(eca->dc_source_tb != NULL){
-							eca->dc_source_tb->SetState(2);
-						}
-						break;
-				}
-				break;
-			case THREEPOSSWITCH_DOWN:
-				if(eca->dc_source_tb != NULL){
-					eca->dc_source_tb->SetState(0);
-				}
-				eca->input = 0;
-				break;
-		}
-
-		return true;
-	}
-	return false;
-}*/
-
-bool LEMBatterySwitch::SwitchTo(int newState, bool dontspring)
-
-{
-	//sprintf(oapiDebugString(),"NewState %d",newState);
-	if (LEMThreePosSwitch::SwitchTo(newState, dontspring)) {
-		// Check for control power
-		if (afl == 1) {
-			if (lem->CDRAscECAContCB.Voltage() < 24 && lem->LMPAscECAContCB.Voltage() < 24) { return true; }
-		}
-		else {
-			if (lem->CDRDesECAContCB.Voltage() < 24 && lem->LMPDesECAContCB.Voltage() < 24) { return true; }
-		}
-		switch (state) {
-		case THREEPOSSWITCH_UP:
-			switch (srcno) {
-			case 1: // HV
-				eca->input = 1;
-				if (eca->dc_source_tb != NULL) {
-					eca->dc_source_tb->SetState(1);
-				}
-				break;
-			case 2: // LV
-				eca->input = 2;
-				if (eca->dc_source_tb != NULL) {
-					eca->dc_source_tb->SetState(2);
-				}
-				break;
-			}
-			break;
-		case THREEPOSSWITCH_DOWN:
-			if (eca->dc_source_tb != NULL) {
-				eca->dc_source_tb->SetState(0);
-			}
-			eca->input = 0;
-			break;
-		}
-
-		return true;
-	}
-
-	return false;
-}
-
-// LEM Descent Dead Face Switch
-void LEMDeadFaceSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, LEM *s)
-{
-	LEMThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row, s);
-}
-
-/*bool LEMDeadFaceSwitch::CheckMouseClick(int event, int mx, int my)
-
-{
-	if (LEMThreePosSwitch::CheckMouseClick(event, mx, my)) {
-		switch(state){
-			case THREEPOSSWITCH_UP:
-				// Connect descent stage
-				if (lem->CDRAscECAContCB.Voltage() < 24 && lem->LMPAscECAContCB.Voltage() < 24){ return true; }
-				if(lem->stage < 2){
-					// Reconnect ECA outputs
-					lem->DES_LMPs28VBusA.WireTo(&lem->ECA_1a);
-					lem->DES_LMPs28VBusB.WireTo(&lem->ECA_1b);
-					lem->DES_CDRs28VBusA.WireTo(&lem->ECA_2a); 
-					lem->DES_CDRs28VBusB.WireTo(&lem->ECA_2b); 
-					// Reconnect EPS monitor stuff
-					lem->EPSMonitorSelectRotary.SetSource(1, lem->Battery1);
-					lem->EPSMonitorSelectRotary.SetSource(2, lem->Battery2);
-					lem->EPSMonitorSelectRotary.SetSource(3, lem->Battery3);
-					lem->EPSMonitorSelectRotary.SetSource(4, lem->Battery4);
-					lem->DSCBattFeedTB.SetState(1);
-				}
-				break;
-			case THREEPOSSWITCH_DOWN:
-				// Disconnect descent stage
-				if (lem->CDRAscECAContCB.Voltage() < 24 && lem->LMPAscECAContCB.Voltage() < 24){ return true; }
-				lem->DES_LMPs28VBusA.Disconnect();
-				lem->DES_LMPs28VBusB.Disconnect();
-				lem->DES_CDRs28VBusA.Disconnect();
-				lem->DES_CDRs28VBusB.Disconnect();
-				lem->EPSMonitorSelectRotary.SetSource(1, NULL);
-				lem->EPSMonitorSelectRotary.SetSource(2, NULL);
-				lem->EPSMonitorSelectRotary.SetSource(3, NULL);
-				lem->EPSMonitorSelectRotary.SetSource(4, NULL);
-				lem->DSCBattFeedTB.SetState(0);
-				break;
-		}		
-		return true;
-	}	
-	return false;
-}*/
-
-bool LEMDeadFaceSwitch::SwitchTo(int newState, bool dontspring)
-
-{
-	if (LEMThreePosSwitch::SwitchTo(newState, dontspring)) {
-		switch (newState) {
-		case THREEPOSSWITCH_UP:
-			// Connect descent stage
-			if (lem->CDRAscECAContCB.Voltage() < 24 && lem->LMPAscECAContCB.Voltage() < 24) { return true; }
-			if (lem->stage < 2) {
-				// Reconnect ECA outputs
-				lem->DES_LMPs28VBusA.WireTo(&lem->ECA_1a);
-				lem->DES_LMPs28VBusB.WireTo(&lem->ECA_1b);
-				lem->DES_CDRs28VBusA.WireTo(&lem->ECA_2a);
-				lem->DES_CDRs28VBusB.WireTo(&lem->ECA_2b);
-				// Reconnect EPS monitor stuff
-				lem->EPSMonitorSelectRotary.SetSource(1, lem->Battery1);
-				lem->EPSMonitorSelectRotary.SetSource(2, lem->Battery2);
-				lem->EPSMonitorSelectRotary.SetSource(3, lem->Battery3);
-				lem->EPSMonitorSelectRotary.SetSource(4, lem->Battery4);
-				lem->DSCBattFeedTB.SetState(1);
-			}
-			break;
-		case THREEPOSSWITCH_DOWN:
-			// Disconnect descent stage
-			if (lem->CDRAscECAContCB.Voltage() < 24 && lem->LMPAscECAContCB.Voltage() < 24) { return true; }
-			lem->DES_LMPs28VBusA.Disconnect();
-			lem->DES_LMPs28VBusB.Disconnect();
-			lem->DES_CDRs28VBusA.Disconnect();
-			lem->DES_CDRs28VBusB.Disconnect();
-			lem->EPSMonitorSelectRotary.SetSource(1, NULL);
-			lem->EPSMonitorSelectRotary.SetSource(2, NULL);
-			lem->EPSMonitorSelectRotary.SetSource(3, NULL);
-			lem->EPSMonitorSelectRotary.SetSource(4, NULL);
-			lem->DSCBattFeedTB.SetState(0);
-			break;
-		}
-		return true;
-	}
-
-	return false;
-}
-
 
 // INVERTER SWITCH
 
@@ -1130,21 +1071,15 @@ void LEMInverterSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURF
 
 bool LEMInverterSwitch::ChangeState(int newState){
 	switch(newState){
-		case THREEPOSSWITCH_UP:      // INV 2			
-			if(inv1 != NULL){ inv1->active = 0; }
-			if(inv2 != NULL){ inv2->active = 1; }
+		case THREEPOSSWITCH_UP:      // INV 2
 			lem->ACBusA.WireTo(&lem->AC_A_INV_2_FEED_CB);
 			lem->ACBusB.WireTo(&lem->AC_B_INV_2_FEED_CB);
 			break;
 		case THREEPOSSWITCH_CENTER:  // INV 1
-			if(inv1 != NULL){ inv1->active = 1; }
-			if(inv2 != NULL){ inv2->active = 0; }			
 			lem->ACBusA.WireTo(&lem->AC_A_INV_1_FEED_CB);
 			lem->ACBusB.WireTo(&lem->AC_B_INV_1_FEED_CB);
 			break;
-		case THREEPOSSWITCH_DOWN:    // OFF				
-			if(inv1 != NULL){ inv1->active = 0; }
-			if(inv2 != NULL){ inv2->active = 0; }
+		case THREEPOSSWITCH_DOWN:    // OFF
 			lem->ACBusA.Disconnect();
 			lem->ACBusB.Disconnect();
 			break;
@@ -1162,8 +1097,38 @@ bool LEMInverterSwitch::SwitchTo(int newState, bool dontspring)
 	return false;
 }
 
+LGCThrusterPairSwitch::LGCThrusterPairSwitch()
+{
+	inputbit = 0;
+}
+
+void LGCThrusterPairSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, LEM *l, int bit)
+{
+	LEMThreePosSwitch::Init(xp, yp, w, h, surf, bsurf, row, l);
+
+	inputbit = bit;
+}
+
+bool LGCThrusterPairSwitch::SwitchTo(int newState, bool dontspring)
+{
+	if (LEMThreePosSwitch::SwitchTo(newState, dontspring)) {
+
+		if (newState == THREEPOSSWITCH_UP)
+		{
+			lem->agc.SetInputChannelBit(032, inputbit, false);
+		}
+		else if (newState == THREEPOSSWITCH_DOWN)
+		{
+			lem->agc.SetInputChannelBit(032, inputbit, true);
+		}
+
+		return true;
+	}
+	return false;
+}
+
 // Meters
-void LEMRoundMeter::Init(HPEN p0, HPEN p1, SwitchRow &row, LEM *s)
+void LEMRoundMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, LEM *s)
 
 {
 	RoundMeter::Init(p0, p1, row);
@@ -1171,57 +1136,50 @@ void LEMRoundMeter::Init(HPEN p0, HPEN p1, SwitchRow &row, LEM *s)
 }
 
 // DC Voltmeter
+
+void LEMDCVoltMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, LEM *s, SURFHANDLE frameSurface)
+{
+	LEMRoundMeter::Init(p0, p1, row, s);
+	FrameSurface = frameSurface;
+}
+
 double LEMDCVoltMeter::QueryValue()
 
 {
-	switch(lem->EPSMonitorSelectRotary.GetState()){
+	if (!lem) { return 0; }
+	switch (lem->EPSMonitorSelectRotary) {
 		case 0: // ED/OFF
-			switch(lem->EPSEDVoltSelect.GetState()){
-				case THREEPOSSWITCH_UP:		// ED Battery A
-				case THREEPOSSWITCH_DOWN:	// ED Battery B
-					return 37.1; // Fake unloaded battery
-					break;
-				case THREEPOSSWITCH_CENTER: // OFF
-					return 0;
-					break;
-				default:
-					return 0;
-					break;
-			}
+			return(lem->scera1.GetVoltage(7, 4) * 8.0);
 			break;
 		case 1: // Battery 1
-			if(lem->Battery1){ return(lem->Battery1->Voltage()); }else{ return 0; }
+			return(lem->scera2.GetVoltage(16, 1) * 8.0);
 			break;
 		case 2: // Battery 2
-			if(lem->Battery2){ return(lem->Battery2->Voltage()); }else{ return 0; }
+			return(lem->scera2.GetVoltage(16, 2) * 8.0);
 			break;
 		case 3: // Battery 3
-			if(lem->Battery3){ return(lem->Battery3->Voltage()); }else{ return 0; }
+			return(lem->scera2.GetVoltage(16, 3) * 8.0);
 			break;
 		case 4: // Battery 4
-			if(lem->Battery4){ return(lem->Battery4->Voltage()); }else{ return 0; }
+			return(lem->scera2.GetVoltage(16, 4) * 8.0);
 			break;
 		case 5: // Battery 5
-			if(lem->Battery5){ return(lem->Battery5->Voltage()); }else{ return 0; }
+			return(lem->scera2.GetVoltage(17, 1) * 8.0);
 			break;
 		case 6: // Battery 6
-			if(lem->Battery6){ return(lem->Battery6->Voltage()); }else{ return 0; }
+			return(lem->scera2.GetVoltage(18, 1) * 8.0);
 			break;
 		case 7: // CDR DC BUS
-			return(lem->CDRs28VBus.Voltage());
+			return(lem->scera1.GetVoltage(18, 3) * 8.0);
 			break;
 		case 8: // LMP DC BUS
-			return(lem->LMPs28VBus.Voltage());
+			return(lem->scera2.GetVoltage(8, 4) * 8.0);
 			break;
-		case 9: // AC BUS (?)
-			if(lem->ACBusA.Voltage() > 85){
-				return(lem->ACBusA.Voltage()-85);
-			}else{
-				return(0);
-			}
+		case 9: // AC BUS
+			return((lem->scera1.GetVoltage(18, 2) * 25.0)/3.125);	//3.125 factor from AOH
 			break;		
 		default:
-			return(0);
+			return 0.0;
 	}
 }
 
@@ -1235,27 +1193,40 @@ void LEMDCVoltMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface){
 	oapiBlt(drawSurface, FrameSurface, 0, 0, 0, 0, 99, 98, SURF_PREDEF_CK);
 }
 
+void LEMDCVoltMeter::OnPostStep(double SimT, double DeltaT, double MJD) {
+	double v = (GetDisplayValue() - 19) / 22;
+	lem->SetAnimation(anim_switch, v);
+}
+
 // DC Ammeter
+
+void LEMDCAmMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, LEM *s, SURFHANDLE frameSurface)
+{
+	LEMRoundMeter::Init(p0, p1, row, s);
+	FrameSurface = frameSurface;
+}
+
 double LEMDCAmMeter::QueryValue(){	
-	switch(lem->EPSMonitorSelectRotary.GetState()){
+	if (!lem) { return 0; }
+	switch (lem->EPSMonitorSelectRotary) {
 		case 0: // ED/OFF
-			return 0; // Means either off or unloaded ED battery
+			return 0.0; // Means either off or unloaded ED battery
 			break;
 		case 1: // Battery 1
 			if(lem->Battery1 && lem->Battery1->Voltage() > 0){ 
-				return(lem->Battery1->PowerLoad()/lem->Battery1->Voltage()); }else{ return 0; }
+				return((lem->Battery1->PowerLoad()/lem->Battery1->Voltage())*2.0); }else{ return 0; }
 			break;
 		case 2: // Battery 2
 			if(lem->Battery2 && lem->Battery2->Voltage() > 0){
-				return(lem->Battery2->PowerLoad()/lem->Battery2->Voltage()); }else{ return 0; }
+				return((lem->Battery2->PowerLoad()/lem->Battery2->Voltage())*2.0); }else{ return 0; }
 			break;
 		case 3: // Battery 3
 			if(lem->Battery3 && lem->Battery3->Voltage() > 0){
-				return(lem->Battery3->PowerLoad()/lem->Battery3->Voltage()); }else{ return 0; }
+				return((lem->Battery3->PowerLoad()/lem->Battery3->Voltage())*2.0); }else{ return 0; }
 			break;
 		case 4: // Battery 4
 			if(lem->Battery4 && lem->Battery4->Voltage() > 0){
-				return(lem->Battery4->PowerLoad()/lem->Battery4->Voltage()); }else{ return 0; }
+				return((lem->Battery4->PowerLoad()/lem->Battery4->Voltage())*2.0); }else{ return 0; }
 			break;
 		case 5: // Battery 5
 			if(lem->Battery5 && lem->Battery5->Voltage() > 0){
@@ -1266,22 +1237,16 @@ double LEMDCAmMeter::QueryValue(){
 				return(lem->Battery6->PowerLoad()/lem->Battery6->Voltage()); }else{ return 0; }
 			break;
 		case 7: // CDR DC BUS
-			if(lem->CDRs28VBus.Voltage() > 0){
-				return(lem->CDRs28VBus.PowerLoad()/lem->CDRs28VBus.Voltage()); }else{ return 0; }
+			return 0.0; // No current is read for this
 			break;
 		case 8: // LMP DC BUS
-			if(lem->LMPs28VBus.Voltage() > 0){
-				return(lem->LMPs28VBus.PowerLoad()/lem->LMPs28VBus.Voltage()); }else{ return 0; }
+			return 0.0; // No current is read for this
 			break;
-		case 9: // AC BUS (?)
-			if(lem->ACBusA.Voltage() > 0){
-				return(lem->ACBusA.PowerLoad()/lem->ACBusA.Voltage());
-			}else{
-				return(0);
-			}
-			break;		
+		case 9: // AC BUS
+			return 0.0; // No current is read for this
+			break;	
 		default:
-			return(0);
+			return 0.0;
 	}	
 }
 
@@ -1307,28 +1272,101 @@ double LEMVoltCB::Current()
 	return Amperes;
 }
 
-void EngineStartButton::Init(ToggleSwitch* stopbutton) {
-	this->stopbutton = stopbutton;
+void EngineStartButton::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, int xoffset, int yoffset, LEM *l) {
+	SimplePushSwitch::Init(xp, yp, w, h, surf, bsurf, row, xoffset, yoffset);
+	lem = l;
 }
 
-bool EngineStartButton::Push()
+void EngineStartButton::DoDrawSwitch(SURFHANDLE DrawSurface) {
 
-{
-	//Can only be switched when off and engine stop button is also off
-	if (stopbutton->GetState() == 0 && state == 0)
-	{
-		if (ToggleSwitch::SwitchTo(1)) {
-
-			sprintf(oapiDebugString(), "Engine Start: %d, Engine Stop: %d", GetState(), stopbutton->GetState());
-			return true;
+	if (LightLogic()) {
+		if (IsUp())
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset + height, width, height, SURF_PREDEF_CK);
+		}
+		else
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset + width, yOffset + height, width, height, SURF_PREDEF_CK);
 		}
 	}
-
-	return false;
+	else {
+		if (IsUp())
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset, width, height, SURF_PREDEF_CK);
+		}
+		else
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset + width, yOffset, width, height, SURF_PREDEF_CK);
+		}
+	}
 }
 
-void EngineStopButton::Init(ToggleSwitch* startbutton) {
-	this->startbutton = startbutton;
+void EngineStartButton::DoDrawSwitchVC(SURFHANDLE surf, SURFHANDLE DrawSurface, int TexMul) {
+
+	if (LightLogic()) {
+		if (IsUp())
+		{
+			oapiBlt(surf, DrawSurface, 0, 0, xOffset*TexMul, yOffset*TexMul + height*TexMul, width*TexMul, height*TexMul, SURF_PREDEF_CK);
+		}
+		else
+		{
+			oapiBlt(surf, DrawSurface, 0, 0, xOffset*TexMul + width*TexMul, yOffset*TexMul + height*TexMul, width*TexMul, height*TexMul, SURF_PREDEF_CK);
+		}
+	}
+	else {
+		if (IsUp())
+		{
+			oapiBlt(surf, DrawSurface, 0, 0, xOffset*TexMul, yOffset*TexMul, width*TexMul, height*TexMul, SURF_PREDEF_CK);
+		}
+		else
+		{
+			oapiBlt(surf, DrawSurface, 0, 0, xOffset*TexMul + width*TexMul, yOffset*TexMul, width*TexMul, height*TexMul, SURF_PREDEF_CK);
+		}
+	}
+}
+
+bool EngineStartButton::LightLogic()
+{
+	return (lem->LtgORideAnunSwitch.Voltage() > 1.8 && (lem->LampToneTestRotary.GetState() == 3 || lem->scca2.GetK15()));
+}
+
+void EngineStopButton::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, int xoffset, int yoffset, LEM *l) {
+	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row, xoffset, yoffset);
+	lem = l;
+}
+
+void EngineStartButton::SystemTimestep(double simdt)
+{
+	if (LightLogic())
+	{
+		lem->LtgORideAnunSwitch.DrawPower(0.5 * (lem->LtgORideAnunSwitch.Voltage() / 6.0)); //Assumes 0.5W per lamp, needs to be checked
+	}
+}
+
+bool EngineStopButton::CheckMouseClick(int event, int mx, int my) {
+	
+	int OldState = state;
+
+	if (!visible) return false;
+	if (mx < x || my < y) return false;
+	if (mx >(x + width) || my >(y + height)) return false;
+
+	if (event & PANEL_MOUSE_LBDOWN)
+	{
+		Push();
+	}
+	return true;
+}
+
+bool EngineStopButton::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	int OldState = state;
+
+	if (event & PANEL_MOUSE_LBDOWN)
+	{
+		Push();
+	}
+	return true;
 }
 
 bool EngineStopButton::Push()
@@ -1336,14 +1374,954 @@ bool EngineStopButton::Push()
 {
 	int newstate = !state;
 	if (ToggleSwitch::SwitchTo(newstate)) {
-		
-		if (newstate = 1)
-		{
-			startbutton->SwitchTo(0);
-			sprintf(oapiDebugString(), "Engine Start: %d, Engine Stop: %d", startbutton->GetState(), GetState());
-		}
+		Sclick.play();
 		return true;
+	}
+	return false;
+}
+
+bool EngineStopButton::LightLogic()
+{
+	return (lem->LtgORideAnunSwitch.Voltage() > 1.8 && (lem->LampToneTestRotary.GetState() == 3 || IsUp()));
+}
+
+void EngineStopButton::SystemTimestep(double simdt)
+{
+	if (LightLogic())
+	{
+		lem->LtgORideAnunSwitch.DrawPower(0.5 * (lem->LtgORideAnunSwitch.Voltage() / 6.0)); //Assumes 0.5W per lamp, needs to be checked
+	}
+}
+
+void EngineStopButton::DoDrawSwitch(SURFHANDLE DrawSurface) {
+	
+	if (lem->LtgORideAnunSwitch.Voltage() > 1.8 && (lem->LampToneTestRotary.GetState() == 3 || IsUp())){
+		if (IsUp())
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset + height, width, height, SURF_PREDEF_CK);
+		}
+		else
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset + width, yOffset + height, width, height, SURF_PREDEF_CK);
+		}
+	}
+	else {
+		if (IsUp())
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset, width, height, SURF_PREDEF_CK);
+		}
+		else
+		{
+			oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset + width, yOffset, width, height, SURF_PREDEF_CK);
+		}
+	}
+}
+
+bool LMAbortButton::CheckMouseClick(int event, int mx, int my) {
+
+	int OldState = state;
+
+	if (!visible) return false;
+	if (mx < x || my < y) return false;
+	if (mx >(x + width) || my >(y + height)) return false;
+
+	if (event == PANEL_MOUSE_LBDOWN)
+	{
+		if (state == 0) {
+			SwitchTo(1);
+		}
+		else if (state == 1) {
+			SwitchTo(0);
+		}
+	}
+	return true;
+}
+
+bool LMAbortButton::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	int OldState = state;
+
+	if (event == PANEL_MOUSE_LBDOWN)
+	{
+		if (state == 0) {
+			SwitchTo(1);
+		}
+		else if (state == 1) {
+			SwitchTo(0);
+		}
+	}
+	return true;
+}
+
+bool LMAbortButton::SwitchTo(int newState)
+{
+	if (TwoPositionSwitch::SwitchTo(newState))
+	{
+		Sclick.play();
+		//AbortWithDescentStage gets inverted in ApolloGuidance::SetInputChannelBit
+		if (state == 0) {
+			lem->agc.SetInputChannelBit(030, AbortWithDescentStage, true);
+			lem->aea.SetInputPortBit(IO_2020, AGSAbortDiscrete, false);
+		}
+		else if (state == 1) {
+			//lem->agc.SetInputChannelBit(030, AbortWithDescentStage, true); //Test abort discrete set for Apollo 14
+			lem->agc.SetInputChannelBit(030, AbortWithDescentStage, false);
+			lem->aea.SetInputPortBit(IO_2020, AGSAbortDiscrete, true);
+		}
+
+		return true;
+	}
+	return false;
+}
+
+void LMAbortButton::Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState)
+{
+	TwoPositionSwitch::Register(scnh, n, defaultState, 0);
+}
+
+void LMAbortButton::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, int xoffset, int yoffset, LEM *l)
+
+{
+	PushSwitch::Init(xp, yp, w, h, surf, bsurf, row, xoffset, yoffset);
+	lem = l;
+}
+
+LMAbortStageButton::LMAbortStageButton() 
+{ 
+	lem = 0;
+};
+
+void LMAbortStageButton::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, int xoffset, int yoffset, LEM *l)
+
+{
+	GuardedPushSwitch::Init(xp, yp, w, h, surf, bsurf, row, xoffset, yoffset);
+	lem = l;
+}
+
+void LMAbortStageButton::DrawSwitch(SURFHANDLE DrawSurface) {
+
+	if (!visible) return;
+
+	if (guardState) {
+		DoDrawSwitch(DrawSurface);
+	}
+	else {
+		oapiBlt(DrawSurface, guardSurface, guardX, guardY, guardXOffset, guardYOffset, guardWidth, guardHeight, SURF_PREDEF_CK);
+	}
+}
+
+bool LMAbortStageButton::CheckMouseClick(int event, int mx, int my) {
+
+	if (!visible) return false;
+
+	if (event & PANEL_MOUSE_RBDOWN) {
+		if (mx >= guardX && mx <= guardX + guardWidth &&
+			my >= guardY && my <= guardY + guardHeight) {
+			if (guardState) {
+				Guard();
+			}
+			else {
+				guardState = 1;
+			}
+			guardClick.play();
+			return true;
+		}
+	}
+	else if (event & (PANEL_MOUSE_LBDOWN)) {
+		if (guardState) {
+
+
+			if (!visible) return false;
+			if (mx < x || my < y) return false;
+			if (mx >(x + width) || my >(y + height)) return false;
+
+			if (state == 0) {
+				SwitchTo(1);
+				Sclick.play();
+			}
+			else if (state == 1) {
+				SwitchTo(0);
+				Sclick.play();
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+bool LMAbortStageButton::CheckMouseClickVC(int event, VECTOR3 &p) {
+
+	if (event & PANEL_MOUSE_RBDOWN) {
+
+		if (guardState) {
+			Guard();
+		}
+		else {
+			guardState = 1;
+		}
+		guardClick.play();
+		return true;
+
+	}
+	else if (event & (PANEL_MOUSE_LBDOWN)) {
+		if (guardState) {
+
+			if (state == 0) {
+				SwitchTo(1);
+				Sclick.play();
+			}
+			else if (state == 1) {
+				SwitchTo(0);
+				Sclick.play();
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+void LEMPanelOrdeal::Init(SwitchRow &row, LEM *l) {
+	MeterSwitch::Init(row);
+	lem = l;
+}
+
+int LEMPanelOrdeal::GetState() {
+	return lem->ordealEnabled;
+}
+
+void LEMPanelOrdeal::SetState(int value) {
+
+	if (value == 0) value = -1;
+
+	lem->ordealEnabled = value;
+}
+
+RadarSignalStrengthAttenuator::RadarSignalStrengthAttenuator(char *i_name, double minIn, double maxIn, double minOut, double maxOut) :
+	VoltageAttenuator(i_name, minIn, maxIn, minOut, maxOut)
+{
+}
+
+void RadarSignalStrengthAttenuator::Init(LEM *l, RotationalSwitch *testmonitorselectorswitch, e_object *Instrum)
+{
+	lem = l;
+	TestMonitorRotarySwitch = testmonitorselectorswitch;
+
+	WireTo(Instrum);
+}
+
+double RadarSignalStrengthAttenuator::GetValue()
+{
+	double val = 0.0;
+
+	switch (TestMonitorRotarySwitch->GetState())
+	{
+	case 0:	//ALT XMTR
+		val = lem->LR.GetAltTransmitterPower();
+		break;
+	case 1:	//VEL XMTR
+		val = lem->LR.GetVelTransmitterPower();
+		break;
+	case 2:	//AGC
+		val = lem->RR.GetSignalStrength();
+		break;
+	case 3:	//XMTR PWR
+		val = lem->RR.GetTransmitterPower();
+		break;
+	case 4:	//SHAFT ERR
+		val = lem->RR.GetShaftErrorSignal();
+		break;
+	case 5:	//TRUN ERR
+		val = lem->RR.GetTrunnionErrorSignal();
+		break;
+	}
+
+	return val;
+}
+
+void LEMSteerableAntennaPitchMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, LEM *s, SURFHANDLE frameSurface)
+{
+	LEMRoundMeter::Init(p0, p1, row, s);
+	FrameSurface = frameSurface;
+}
+
+double LEMSteerableAntennaPitchMeter::QueryValue() {
+	return lem->SBandSteerable.GetPitch();
+}
+
+void LEMSteerableAntennaPitchMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface) {
+	v = (210.0 - v) * 0.75;
+	DrawNeedle(drawSurface, 91 / 2, 90 / 2, 25.0, v * RAD);
+	oapiBlt(drawSurface, FrameSurface, 0, 0, 0, 0, 91, 90, SURF_PREDEF_CK);
+}
+
+void LEMSteerableAntennaYawMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, LEM *s, SURFHANDLE frameSurface)
+{
+	LEMRoundMeter::Init(p0, p1, row, s);
+	FrameSurface = frameSurface;
+}
+
+double LEMSteerableAntennaYawMeter::QueryValue() {
+	return lem->SBandSteerable.GetYaw();
+}
+
+void LEMSteerableAntennaYawMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface) {
+	v = (120.0 - v) * 0.75;
+	DrawNeedle(drawSurface, 91 / 2, 90 / 2, 25.0, v * RAD);
+	oapiBlt(drawSurface, FrameSurface, 0, 0, 0, 0, 91, 90, SURF_PREDEF_CK);
+}
+
+void LEMSBandAntennaStrengthMeter::Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, LEM *s, SURFHANDLE frameSurface)
+{
+	LEMRoundMeter::Init(p0, p1, row, s);
+	FrameSurface = frameSurface;
+}
+
+double LEMSBandAntennaStrengthMeter::QueryValue() {
+	return lem->SBand.rcvr_agc_voltage;
+}
+
+void LEMSBandAntennaStrengthMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface) {
+	v = 220.0 - 2.7*v;
+	DrawNeedle(drawSurface, 91 / 2, 90 / 2, 25.0, v * RAD);
+	oapiBlt(drawSurface, FrameSurface, 0, 0, 0, 0, 91, 90, SURF_PREDEF_CK);
+}
+
+LEMDPSValveTalkback::LEMDPSValveTalkback()
+{
+	valve = 0;
+}
+
+
+void LEMDPSValveTalkback::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, DPSValve *v, bool failopen)
+
+{
+	IndicatorSwitch::Init(xp, yp, w, h, surf, row, failopen);
+	valve = v;
+}
+
+int LEMDPSValveTalkback::GetState()
+
+{
+	if (valve && SRC && (SRC->Voltage() > SP_MIN_DCVOLTAGE))
+		state = valve->IsOpen() ? 1 : 0;
+	else
+		// Should this fail open?
+		state = (failOpen ? 1 : 0);
+
+	return state;
+}
+
+LEMSCEATalkback::LEMSCEATalkback()
+{
+	ssswitch = 0;
+}
+
+void LEMSCEATalkback::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, SCEA_SolidStateSwitch *s, bool failopen)
+
+{
+	IndicatorSwitch::Init(xp, yp, w, h, surf, row, failopen);
+	ssswitch = s;
+}
+
+int LEMSCEATalkback::GetState()
+
+{
+	if (ssswitch && SRC && (SRC->Voltage() > SP_MIN_DCVOLTAGE) && ssswitch->IsClosed())
+		state = (failOpen ? 0 : 1);
+	else
+		// Should this fail open?
+		state = (failOpen ? 1 : 0);
+
+	return state;
+}
+
+LEMDoubleSCEATalkback::LEMDoubleSCEATalkback()
+{
+	ssswitch1 = 0;
+	ssswitch2 = 0;
+}
+
+void LEMDoubleSCEATalkback::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, SCEA_SolidStateSwitch *s1, SCEA_SolidStateSwitch *s2)
+
+{
+	IndicatorSwitch::Init(xp, yp, w, h, surf, row);
+	ssswitch1 = s1;
+	ssswitch2 = s2;
+}
+
+int LEMDoubleSCEATalkback::GetState()
+
+{
+	if (SRC && SRC->Voltage() > SP_MIN_DCVOLTAGE)
+	{
+		if (ssswitch1 && ssswitch1->IsClosed())
+			state = 1;
+		else if (ssswitch2 && ssswitch2->IsClosed())
+			state = 2;
+		else
+			state = 0;
+	}
+	else
+	{
+		state = 0;
+	}
+
+	return state;
+}
+
+void RecorderTalkback::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, LM_DSEA *d, bool failopen)
+{
+	dsea = d;
+	IndicatorSwitch::Init(xp, yp, w, h, surf, row, failopen);
+}
+
+int RecorderTalkback::GetState()
+{
+	return dsea->TapeMotion() ? 1 : 0;
+}
+
+LEMRCSQuadTalkback::LEMRCSQuadTalkback()
+{
+	ssswitch = 0;
+	tcaFailure = 0;
+}
+
+void LEMRCSQuadTalkback::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, SCEA_SolidStateSwitch *s, TCA_FlipFlop *tcaf)
+
+{
+	IndicatorSwitch::Init(xp, yp, w, h, surf, row, true);
+	ssswitch = s;
+	tcaFailure = tcaf;
+}
+
+int LEMRCSQuadTalkback::GetState()
+{
+	if (ssswitch && tcaFailure)
+	{
+		if (tcaFailure->IsSet())
+			state = 2;
+		else if (ssswitch->IsClosed())
+			state = 0;
+		else
+			state = 1;
+	}
+	else
+		state = 1;
+
+	return state;
+}
+
+void LEMDPSDigitalMeter::Init(SURFHANDLE surf, SwitchRow &row, LEM *l)
+{
+	MeterSwitch::Init(row);
+	Digits = surf;
+	lem = l;
+	minMaxTime = 0;	// Don't animate/interpolate between reported values
+}
+
+void LEMDPSDigitalMeter::InitVC(SURFHANDLE surf)
+{
+	DigitsVC = surf;
+}
+
+bool LEMDPSDigitalMeter::IsPowered()
+{
+	if (Voltage() < SP_MIN_DCVOLTAGE || lem->QTYMonSwitch.IsDown() || lem->PROP_PQGS_CB.Voltage() < SP_MIN_DCVOLTAGE || lem->lca.Num_Override_20_110VAC_Output.Voltage() < 30.0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+void LEMDPSDigitalMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
+{
+	if (lem->stage > 1) return;
+	if (!IsPowered()) return;
+
+	double percent = v * 100.0;
+
+	const int DigitWidth = 21;
+	const int DigitHeight = 23;
+	int Curdigit2 = (int)percent % 10;
+	int Curdigit = (int)(percent / 10) % 10;
+
+	oapiBlt(drawSurface, Digits, 0, 0, DigitWidth * Curdigit, 0, DigitWidth, DigitHeight);
+	oapiBlt(drawSurface, Digits, DigitWidth, 0, DigitWidth * Curdigit2, 0, DigitWidth, DigitHeight);
+}
+
+void LEMDPSDigitalMeter::DrawSwitchVC(int id, int event, SURFHANDLE surf)
+{
+	if (lem->stage > 1) return;
+	if (!IsPowered()) return;
+
+	double percent = GetDisplayValue() * 100.0;
+
+	const int DigitWidth = 21 * TexMul;
+	const int DigitHeight = 23 * TexMul;
+	int Curdigit2 = (int)percent % 10;
+	int Curdigit = (int)(percent / 10) % 10;
+
+	oapiBlt(surf, DigitsVC, 0, 0, DigitWidth * Curdigit, 0, DigitWidth, DigitHeight);
+	oapiBlt(surf, DigitsVC, DigitWidth, 0, DigitWidth * Curdigit2, 0, DigitWidth, DigitHeight);
+}
+
+void LEMDPSDigitalMeter::SystemTimestep(double simdt)
+{
+	double EL = (4.0 * 7.0 * 0.022); // Assumes .022W per segment
+
+	if (IsPowered())
+	{
+		lem->lca.Num_Override_20_110VAC_Output.DrawPower((EL) * (lem->lca.Num_Override_20_110VAC_Output.Voltage() / 115.0));
+	}
+
+	//sprintf(oapiDebugString(), "EL %lf Power %lf", EL, (EL * (lem->lca.Num_Override_20_110VAC_Output.Voltage() / 115.0)));
+}
+
+double LEMDPSOxidPercentMeter::QueryValue()
+{
+	return lem->GetDPSPropellant()->GetOxidPercent();
+}
+
+double LEMDPSFuelPercentMeter::QueryValue()
+{
+	return lem->GetDPSPropellant()->GetFuelPercent();
+}
+
+LEMDigitalHeliumPressureMeter::LEMDigitalHeliumPressureMeter()
+
+{
+	source = 0;
+	Digits = 0;
+}
+
+void LEMDigitalHeliumPressureMeter::Init(SURFHANDLE surf, SwitchRow &row, RotationalSwitch *s, LEM *l)
+
+{
+	MeterSwitch::Init(row);
+	source = s;
+	Digits = surf;
+	lem = l;
+	minMaxTime = 0;	// Don't animate/interpolate between reported values
+}
+
+bool LEMDigitalHeliumPressureMeter::IsPowered()
+{
+	if (Voltage() < SP_MIN_DCVOLTAGE || source->GetState() == 0 || lem->lca.Num_Override_20_110VAC_Output.Voltage() < 30.0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+double LEMDigitalHeliumPressureMeter::QueryValue()
+
+{
+	if (!source) return 0;
+
+	if (source->GetState() == 0)
+	{
+		return 0.0;
+	}
+	else if (source->GetState() == 1)
+	{
+		return lem->GetDPSPropellant()->GetAmbientHeliumPressPSI();
+	}
+	else if (source->GetState() == 2)
+	{
+		return lem->GetDPSPropellant()->GetSupercriticalHeliumPressPSI();
+	}
+	else if (source->GetState() == 5)
+	{
+		return lem->scera1.GetVoltage(8, 4) * 800.0;
+	}
+	else if (source->GetState() == 6)
+	{
+		return lem->scera1.GetVoltage(19, 1) * 800.0;
+	}
+
+	return 0;
+}
+
+void LEMDigitalHeliumPressureMeter::DoDrawSwitch(double v, SURFHANDLE drawSurface)
+{
+	if (!IsPowered()) return;
+
+	const int DigitWidth = 21;
+	const int DigitHeight = 23;
+	int divisor = 1000;
+
+	for (int i = 0; i < 4; ++i) {
+		int Curdigit = (int)(v / divisor) % 10;
+		oapiBlt(drawSurface, Digits, (int)(DigitWidth * i * 1.15), 0, DigitWidth * Curdigit, 0, DigitWidth, DigitHeight);
+		divisor /= 10;
+	}
+}
+
+void LEMDigitalHeliumPressureMeter::InitVC(SURFHANDLE surf)
+{
+	DigitsVC = surf;
+}
+
+void LEMDigitalHeliumPressureMeter::DrawSwitchVC(int id, int event, SURFHANDLE surf)
+{
+	if (!IsPowered()) return;
+
+	double v = GetDisplayValue();
+
+	const int DigitWidth = 21 * TexMul;
+	const int DigitHeight = 23 * TexMul;
+	int divisor = 1000;
+
+	for (int i = 0; i < 4; ++i) {
+		int Curdigit = (int)(v / divisor) % 10;
+		oapiBlt(surf, DigitsVC, (int)(DigitWidth * i * 1.15), 0, DigitWidth * Curdigit, 0, DigitWidth, DigitHeight);
+		divisor /= 10;
+	}
+}
+
+void LEMDigitalHeliumPressureMeter::SystemTimestep(double simdt)
+{
+	double EL = (4.0 * 7.0 * 0.022); // Assumes .022W per segment
+
+	if (IsPowered())
+	{
+		lem->lca.Num_Override_20_110VAC_Output.DrawPower((EL) * (lem->lca.Num_Override_20_110VAC_Output.Voltage() / 115.0));
+	}
+
+	//sprintf(oapiDebugString(), "EL %lf Power %lf", EL, (EL * (lem->lca.Num_Override_20_110VAC_Output.Voltage() / 115.0)));
+}
+
+void DEDAPushSwitch::DoDrawSwitch(SURFHANDLE DrawSurface) {
+
+	if (IsUp()) {
+		oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset, width, height, SURF_PREDEF_CK);
+	}
+	else {
+		oapiBlt(DrawSurface, SwitchSurface, x, y, xOffset, yOffset + 173, width, height, SURF_PREDEF_CK);
+	}
+}
+
+AscentO2RotationalSwitch::AscentO2RotationalSwitch()
+{
+	InhibitSwitch = NULL;
+	DesO2Switch = NULL;
+}
+
+void AscentO2RotationalSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, PushSwitch *InhibitSw, RotationalSwitch *DesO2Sw)
+{
+	RotationalSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+	InhibitSwitch = InhibitSw;
+	DesO2Switch = DesO2Sw;
+}
+
+bool AscentO2RotationalSwitch::SwitchTo(int newValue)
+{
+	if (newValue == 1 || InhibitSwitch->GetState() || DesO2Switch->GetState() == 1)
+	{
+		if (RotationalSwitch::SwitchTo(newValue)) {
+			return true;
+		}
 	}
 
 	return false;
+}
+
+void LMSuitTempRotationalSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, h_Pipe *p, h_Pipe *bp)
+
+{
+	RotationalSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+	Pipe = p;
+	Bypass = bp;
+}
+
+bool LMSuitTempRotationalSwitch::SwitchTo(int newValue)
+
+{
+	if (RotationalSwitch::SwitchTo(newValue)) {
+		CheckValve();
+		return true;
+	}
+	return false;
+}
+
+void LMSuitTempRotationalSwitch::CheckValve()
+
+{
+	if (GetState() == 0) {
+		Pipe->in->h_open = SP_VALVE_CLOSE;
+		Pipe->flowMax = 0;
+		Bypass->in->h_open = SP_VALVE_OPEN;
+		Bypass->flowMax = 290.0 / LBH;
+
+	}
+	else if (GetState() == 1) {
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 30.0 / LBH;	
+		Bypass->in->h_open = SP_VALVE_OPEN;
+		Bypass->flowMax = 260.0 / LBH;
+
+	}
+	else if (GetState() == 2) {
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 60.0 / LBH;
+		Bypass->in->h_open = SP_VALVE_OPEN;
+		Bypass->flowMax = 230.0 / LBH;
+
+	}
+	else if (GetState() == 3) {
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 90.0 / LBH;
+		Bypass->in->h_open = SP_VALVE_OPEN;
+		Bypass->flowMax = 200.0 / LBH;
+
+	}
+	else if (GetState() == 4) {
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 120.0 / LBH;
+		Bypass->in->h_open = SP_VALVE_OPEN;
+		Bypass->flowMax = 170.0 / LBH;
+
+	}
+}
+
+void LMLiquidGarmentCoolingRotationalSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, h_Pipe *hx, h_Pipe *p)
+
+{
+	RotationalSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+	HX = hx;
+	Pipe = p;
+}
+
+bool LMLiquidGarmentCoolingRotationalSwitch::SwitchTo(int newValue)
+
+{
+	if (RotationalSwitch::SwitchTo(newValue)) {
+		CheckValve();
+		return true;
+	}
+	return false;
+}
+
+void LMLiquidGarmentCoolingRotationalSwitch::CheckValve()
+
+{
+	if (GetState() == 5) {
+		HX->in->h_open = SP_VALVE_CLOSE;
+		HX->flowMax = 0;
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 240.0 / LBH;
+	}
+	else if (GetState() == 4) {
+		HX->in->h_open = SP_VALVE_OPEN;
+		HX->flowMax = 48.0 / LBH;
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 192.0 / LBH;
+	}
+	else if (GetState() == 3) {
+		HX->in->h_open = SP_VALVE_OPEN;
+		HX->flowMax = 96.0 / LBH;
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 144.0 / LBH;
+	}
+	else if (GetState() == 2) {
+		HX->in->h_open = SP_VALVE_OPEN;
+		HX->flowMax = 144.0 / LBH;
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 96.0 / LBH;
+	}
+	else if (GetState() == 1) {
+		HX->in->h_open = SP_VALVE_OPEN;
+		HX->flowMax = 192.0 / LBH;
+		Pipe->in->h_open = SP_VALVE_OPEN;
+		Pipe->flowMax = 48.0 / LBH;
+	}
+	else if (GetState() == 0) {
+		HX->in->h_open = SP_VALVE_OPEN;
+		HX->flowMax = 240.0 / LBH;
+		Pipe->in->h_open = SP_VALVE_CLOSE;
+		Pipe->flowMax = 0;
+	}
+}
+
+LMForwardHatchHandle::LMForwardHatchHandle()
+{
+	forwardHatch = NULL;
+}
+
+void LMForwardHatchHandle::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, LEMForwardHatch *fh)
+{
+	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+
+	forwardHatch = fh;
+}
+
+bool LMForwardHatchHandle::SwitchTo(int newState, bool dontspring)
+{
+	if (!forwardHatch->IsOpen())
+	{
+		return ToggleSwitch::SwitchTo(newState, dontspring);
+	}
+
+	return false;
+}
+
+LMOverheadHatchHandle::LMOverheadHatchHandle()
+{
+	ovhdHatch = NULL;
+}
+
+void LMOverheadHatchHandle::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, LEMOverheadHatch *oh)
+{
+	ToggleSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+
+	ovhdHatch = oh;
+}
+
+bool LMOverheadHatchHandle::SwitchTo(int newState, bool dontspring)
+{
+	if (!ovhdHatch->IsOpen())
+	{
+		return ToggleSwitch::SwitchTo(newState, dontspring);
+	}
+
+	return false;
+}
+
+bool CDRCOASPowerSwitch::SwitchTo(int newState, bool dontspring)
+{
+	if (LEMThreePosSwitch::SwitchTo(newState, dontspring)) {
+
+		if (lem->COAS_DC_CB.IsPowered()) {
+			if (state == THREEPOSSWITCH_UP) {
+				lem->COASreticlevisible = 2; // OVHD COAS
+			} else if (state == THREEPOSSWITCH_CENTER) {
+				lem->COASreticlevisible = 0; // OFF
+			} else {
+				lem->COASreticlevisible = 1; // FWD COAS
+			}
+		} else {
+			lem->COASreticlevisible = 0; // OFF
+		}
+		lem->SetCOAS();
+		return true;
+	}
+	return false;
+}
+
+LEMMasterAlarmSwitch::LEMMasterAlarmSwitch()
+{
+	cwea = NULL;
+}
+
+void LEMMasterAlarmSwitch::Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, LEM_CWEA *c) {
+	PushSwitch::Init(xp, yp, w, h, surf, bsurf, row);
+	cwea = c;
+}
+
+bool LEMMasterAlarmSwitch::SwitchTo(int newState, bool dontspring)
+{
+	if (TwoPositionSwitch::SwitchTo(newState, dontspring))
+	{
+		if (state == 1)
+		{
+			cwea->PushMasterAlarm();
+		}
+
+		return true;
+	}
+	return false;
+}
+
+void LEMMasterAlarmSwitch::DoDrawSwitch(SURFHANDLE DrawSurface)
+{
+	cwea->RenderMasterAlarm(DrawSurface, SwitchSurface);
+}
+
+void LEMMasterAlarmSwitch::DrawSwitchVC(int id, int event, SURFHANDLE surf)
+{
+	cwea->RenderMasterAlarm(surf, switchsurfacevc, TexMul);
+}
+
+void LEMMasterAlarmSwitch::InitVC(SURFHANDLE surf)
+{
+	switchsurfacevc = surf;
+}
+
+LEMEvaAntennaHandle::LEMEvaAntennaHandle()
+{
+	mshEVAAntHandleRotate = NULL;
+	mshEVAAntHandleDown = NULL;
+	mshEVAAntHandleUp = NULL;
+}
+
+LEMEvaAntennaHandle::~LEMEvaAntennaHandle()
+{
+	if (mshEVAAntHandleRotate)
+		delete mshEVAAntHandleRotate;
+
+	if (mshEVAAntHandleDown)
+		delete mshEVAAntHandleDown;
+
+	if (mshEVAAntHandleUp)
+		delete mshEVAAntHandleUp;
+}
+
+void LEMEvaAntennaHandle::DefineVCAnimations(UINT vc_idx)
+{
+	if (bHasDirection && bHasMeshGroup && !bHasAnimations)
+	{
+		mshEVAAntHandleDown = new MGROUP_TRANSLATE(vc_idx, &grpIndex, 1, GetDirection());
+		mshEVAAntHandleRotate = new MGROUP_ROTATE(vc_idx, &grpIndex, 1, GetReference(), _V(0, 1, 0), (float)(300 * RAD));
+		mshEVAAntHandleUp = new MGROUP_TRANSLATE(vc_idx, &grpIndex, 1, GetDirection() * -1);
+
+		anim_switch = OurVessel->CreateAnimation(InitialAnimState());
+		OurVessel->AddAnimationComponent(anim_switch, 0.0, 0.1, mshEVAAntHandleDown);
+		OurVessel->AddAnimationComponent(anim_switch, 0.1, 0.9, mshEVAAntHandleRotate);
+		OurVessel->AddAnimationComponent(anim_switch, 0.9, 1.0, mshEVAAntHandleUp);
+		VerifyAnimations();
+	}
+	/*
+	else
+	{
+		char Buff[128];
+		sprintf(Buff, "Could not create animation for %s. bRef %d bDir %d bMesh %d", name, bHasReference, bHasDirection, bHasMeshGroup);
+		oapiWriteLog(Buff);
+	}
+	*/
+}
+
+void LEMEvaAntennaHandle::OnPostStep(double SimT, double DeltaT, double MJD)
+{
+	animState.Move(1.0*DeltaT); // 1.0 is speed
+}
+
+void LEMEvaAntennaHandle::DrawSwitchVC(int id, int event, SURFHANDLE surf)
+{
+	if (!bHasAnimations) return;
+	OurVessel->SetAnimation(anim_switch, animState.pos);
+}
+
+bool LEMEvaAntennaHandle::SwitchTo(int newState, bool dontspring)
+{
+	if (ToggledPushSwitch::SwitchTo(newState, dontspring))
+	{
+		// Set animation state
+		if (state == TOGGLESWITCH_UP && !animState.Open()) animState.action = AnimState::OPENING;
+		else if (state == TOGGLESWITCH_DOWN && !animState.Closed()) animState.action = AnimState::CLOSING;
+		return true;
+	}
+	return false;
+}
+
+void LEMEvaAntennaHandle::OnPostCreation()
+{
+	if (state == TOGGLESWITCH_UP) animState.Set(AnimState::OPEN, 1.0);
+	else animState.Set(AnimState::CLOSED, 0.0);
+}
+
+double LEMEvaAntennaHandle::GetAnimState()
+{
+	return animState.pos;
 }

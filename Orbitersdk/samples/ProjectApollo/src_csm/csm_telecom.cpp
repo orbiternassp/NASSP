@@ -21,24 +21,28 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
 #include <math.h>
+#include <winsock.h> // TODO: Replace with winsock2 after yaAGC updates
 #include "soundlib.h"
 #include "resource.h"
 #include "nasspdefs.h"
 #include "nasspsound.h"
+#include "nassputils.h"
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
+#include "CSMcomputer.h"
 #include "saturn.h"
+#include "LEM.h"
 #include "ioChannels.h"
 #include "tracer.h"
+#include "Mission.h"
+#include "papi.h"
+
+using namespace nassp;
 
 // DS20060326 TELECOM OBJECTS
 
@@ -52,9 +56,14 @@ void PMP::Init(Saturn *vessel){
 }
 
 void PMP::SystemTimestep(double simdt) {
-	if(sat->PMPSwitch.GetState() != THREEPOSSWITCH_CENTER){
-		if(sat->FlightBus.Voltage() > 18){
-			sat->FlightBus.DrawPower(8.5);
+	if (sat->PMPSwitch.GetState() == THREEPOSSWITCH_UP) {
+		if (sat->PMPPowerPrimCB.Voltage() > 18) {
+			sat->PMPPowerPrimCB.DrawPower(8.5);
+		}
+	}
+	else if (sat->PMPSwitch.GetState() == THREEPOSSWITCH_DOWN) {
+		if (sat->PMPPowerAuxCB.Voltage() > 18) {
+			sat->PMPPowerAuxCB.DrawPower(8.5);
 		}
 	}
 }
@@ -63,28 +72,58 @@ void PMP::TimeStep(double simt){
 
 }
 
+double SBandAntenna::dBm2SignalStrength(double dBm)
+{
+	double SignalStrength;
+
+	if (dBm >= -50)
+	{
+		SignalStrength = 100.0;
+	}
+	else if (dBm <= -130)
+	{
+		SignalStrength = 0.0;
+	}
+	else
+	{
+		SignalStrength = (130.0 + dBm)*1.25; //convert from dBm to the 0-100% signal strength used in NASSP
+	}
+
+	return SignalStrength;
+}
+
 // Unifed S-Band System
 USB::USB(){
 	sat = NULL;
-	fm_ena = 1; pa_ovr_1 = 1; pa_ovr_2 = 1;
+	ant = NULL;
+	fm_ena = 1;
 	pa_mode_1 = 0; pa_timer_1 = 0;
 	pa_mode_2 = 0; pa_timer_2 = 0;
 	xpdr_sel = THREEPOSSWITCH_CENTER; // OFF
+	rcvr_agc_voltage = 0.0;
 }
 
 void USB::Init(Saturn *vessel){
 	sat = vessel;
-	fm_ena = 1; pa_ovr_1 = 1; pa_ovr_2 = 1;
+	ant = &sat->omnib;
+	fm_ena = 1;
 	pa_mode_1 = 0; pa_timer_1 = 0;
 	pa_mode_2 = 0; pa_timer_2 = 0;
 	xpdr_sel = THREEPOSSWITCH_CENTER; // OFF
+	rcvr_agc_voltage = 0.0;
 }
 
-void USB::SystemTimestep(double simdt) {	
+void USB::SystemTimestep(double simdt) {
 	// S-Band Transponder power
 	if(sat->SBandNormalXPDRSwitch.GetState() != xpdr_sel){		
-		if(sat->FlightBus.Voltage() > 12){
-			sat->FlightBus.DrawPower(1); // Consume switching power
+		if (sat->SBandPWRAmpl1FLTBusCB.Voltage() > 12.0 && sat->SBandNormalXPDRSwitch.GetState() == THREEPOSSWITCH_UP)
+		{
+			sat->SBandPWRAmpl1FLTBusCB.DrawPower(1); // Consume switching power
+			xpdr_sel = sat->SBandNormalXPDRSwitch.GetState();
+		}
+		else if (sat->SBandPWRAmpl2FLTBusCB.Voltage() > 12.0 && sat->SBandNormalXPDRSwitch.GetState() == THREEPOSSWITCH_DOWN)
+		{
+			sat->SBandPWRAmpl2FLTBusCB.DrawPower(1); // Consume switching power
 			xpdr_sel = sat->SBandNormalXPDRSwitch.GetState();
 		}
 	}
@@ -92,33 +131,33 @@ void USB::SystemTimestep(double simdt) {
 		case THREEPOSSWITCH_CENTER: // OFF
 			break; 
 		case THREEPOSSWITCH_UP:     // PRIM
-			if(sat->TelcomGroup1Switch.Voltage() > 100){ sat->TelcomGroup1Switch.DrawPower(16.5); } break;
+			if(sat->SBandPWRAmpl1Group1CB.Voltage() > 100){ sat->SBandPWRAmpl1Group1CB.DrawPower(16.5); } break;
 		case THREEPOSSWITCH_DOWN:   // SEC
-			if(sat->TelcomGroup2Switch.Voltage() > 100){ sat->TelcomGroup2Switch.DrawPower(16.5); } break;
+			if(sat->SBandPWRAmpl2Group1CB.Voltage() > 100){ sat->SBandPWRAmpl2Group1CB.DrawPower(16.5); } break;
 	}
 	// S-Band FM Transmitter power
 	if(fm_ena > 0){
 		if(fm_ena == 2){ // Forced on by up tlm
-			if(fm_opr == false && sat->FlightBus.Voltage() > 12){
-				sat->FlightBus.DrawPower(1.5); // Consume switching power
+			if(fm_opr == false && sat->SBandFMXMTRFLTBusCB.Voltage() > 12){
+				sat->SBandFMXMTRFLTBusCB.DrawPower(1.5); // Consume switching power
 				fm_opr = true;
 			}
 		}else{
 			if(sat->SBandAuxSwitch1.GetState() == THREEPOSSWITCH_UP){ // TAPE selected
-				if(fm_opr == false && sat->FlightBus.Voltage() > 12){
-					sat->FlightBus.DrawPower(1.5); // Consume switching power
+				if(fm_opr == false && sat->SBandFMXMTRFLTBusCB.Voltage() > 12){
+					sat->SBandFMXMTRFLTBusCB.DrawPower(1.5); // Consume switching power
 					fm_opr = true;
 				}
 			}else{
 				if(sat->SBandAuxSwitch2.GetState() != THREEPOSSWITCH_CENTER){ // TV or SCI selected
-					if(fm_opr == false && sat->FlightBus.Voltage() > 12){
-						sat->FlightBus.DrawPower(1.5); // Consume switching power
+					if(fm_opr == false && sat->SBandFMXMTRFLTBusCB.Voltage() > 12){
+						sat->SBandFMXMTRFLTBusCB.DrawPower(1.5); // Consume switching power
 						fm_opr = true;
 					}
 				}else{
 					// Both off
-					if(fm_opr == true && sat->FlightBus.Voltage() > 12){
-						sat->FlightBus.DrawPower(1.5); // Consume switching power
+					if(fm_opr == true && sat->SBandFMXMTRFLTBusCB.Voltage() > 12){
+						sat->SBandFMXMTRFLTBusCB.DrawPower(1.5); // Consume switching power
 						fm_opr = false;
 					}
 				}
@@ -126,57 +165,40 @@ void USB::SystemTimestep(double simdt) {
 		}
 	}else{
 		// FM disabled by telemetry
-		if(fm_opr == true && sat->FlightBus.Voltage() > 12){
-			sat->FlightBus.DrawPower(1.5); // Consume switching power
+		if(fm_opr == true && sat->SBandFMXMTRFLTBusCB.Voltage() > 12){
+			sat->SBandFMXMTRFLTBusCB.DrawPower(1.5); // Consume switching power
 			fm_opr = false;
 		}
 	}
 	if(fm_opr){
 		if(sat->TelcomGroup1Switch.Voltage() > 100){ sat->TelcomGroup1Switch.DrawPower(6.7); }
 	}
+
+	//Power logic. 0 = off, 1 = low, 2 = high
+	int papwrlogic = PAPowerLogic();
+
 	// S-Band Power Amplifier #1
-	if (pa_ovr_1 > 0) {
-		// Enabled
-		if (pa_ovr_1 > 1) {
-			// TLM forced on
-			if (pa_mode_1 == 0 && sat->FlightBus.Voltage() > 24){ pa_mode_1 = 2; } // Start warming up
-		} else {
-			// Normal
-			if (sat->SBandNormalPwrAmpl1Switch.IsUp()) {
-				if (!sat->SBandNormalPwrAmpl2Switch.IsCenter()) {
-					// Turned on
-					if (pa_mode_1 == 0 && sat->FlightBus.Voltage() > 24){ pa_mode_1 = 2; } // Start warming up
-				} else {
-					// Turned off
-					if(pa_mode_1 > 1 && sat->FlightBus.Voltage() > 24){ pa_mode_1 = 1; } // Start shutting down
-				}
-			}
+	if (sat->SBandNormalPwrAmpl1Switch.IsUp()) {
+		if (papwrlogic > 0) {
+			// Turned on
+			if (pa_mode_1 == 0 && sat->FlightBus.Voltage() > 24) { pa_mode_1 = 2; } // Start warming up
 		}
-	} else {
-		// TLM commanded off
-		if(pa_mode_1 > 1 && sat->FlightBus.Voltage() > 24){ pa_mode_1 = 1; } // Start shutting down
+		else {
+			// Turned off
+			if (pa_mode_1 > 1 && sat->FlightBus.Voltage() > 24) { pa_mode_1 = 1; } // Start shutting down
+		}
 	}
+
 	// S-Band Power Amplifier #2
-	if (pa_ovr_2 > 0) { 
-		// Enabled
-		if (pa_ovr_2 > 1) {
-			// TLM forced on
-			if (pa_mode_2 == 0 && sat->FlightBus.Voltage() > 24){ pa_mode_2 = 2; } // Start warming up
-		} else {
-			// Normal
-			if (sat->SBandNormalPwrAmpl1Switch.IsDown()) {
-				if (!sat->SBandNormalPwrAmpl2Switch.IsCenter()) {
-					// Turned on
-					if(pa_mode_2 == 0 && sat->FlightBus.Voltage() > 24){ pa_mode_2 = 2; } // Start warming up
-				} else {
-					// Turned off
-					if(pa_mode_2 > 1 && sat->FlightBus.Voltage() > 24){	pa_mode_2 = 1; } // Start shutting down
-				}
-			}
+	if (sat->SBandNormalPwrAmpl1Switch.IsDown()) {
+		if (papwrlogic > 0) {
+			// Turned on
+			if (pa_mode_2 == 0 && sat->FlightBus.Voltage() > 24) { pa_mode_2 = 2; } // Start warming up
 		}
-	} else {
-		// TLM commanded off
-		if(pa_mode_2 > 1 && sat->FlightBus.Voltage() > 24){	pa_mode_2 = 1; } // Start shutting down
+		else {
+			// Turned off
+			if (pa_mode_2 > 1 && sat->FlightBus.Voltage() > 24) { pa_mode_2 = 1; } // Start shutting down
+		}
 	}
 
 	// Power Amplifier #1 
@@ -228,6 +250,36 @@ void USB::SystemTimestep(double simdt) {
 void USB::TimeStep(double simt) {
 
 	/// \todo Move all DrawPower's to SystemTimestep
+
+	//S-Band Antenna switches
+	switch (SBandAntennaSelectionLogic())
+	{
+	case 0:
+		ant = &sat->omnia;
+		break;
+	case 1:
+		ant = &sat->omnib;
+		break;
+	case 2:
+		ant = &sat->omnic;
+		break;
+	case 3:
+		ant = &sat->omnid;
+		break;
+	default:
+		if (sat->GetStage() == CSM_LEM_STAGE)
+		{
+			ant = &sat->hga;
+		}
+		else
+		{
+			ant = NULL;
+		}
+		break;
+	}
+
+	//Power logic. 0 = off, 1 = low, 2 = high
+	int papwrlogic = PAPowerLogic();
 	 
 	// Power Amplifier #1 
 	switch(pa_mode_1){
@@ -275,11 +327,11 @@ void USB::TimeStep(double simt) {
 			}
 			if(simt > (pa_timer_1+90)){
 				// Tubes are warm and we're ready to operate.
-				if(pa_ovr_1 == 2 || (pa_ovr_1 == 1 && sat->SBandNormalPwrAmpl1Switch.IsUp() && sat->SBandNormalPwrAmpl2Switch.IsDown())){
+				if(sat->SBandNormalPwrAmpl1Switch.IsUp() && papwrlogic == 1){
 					// Change to low power
 					pa_mode_1 = 3; pa_timer_1 = 0;
 				}
-				if(pa_ovr_1 == 3 || (pa_ovr_1 == 1 && sat->SBandNormalPwrAmpl1Switch.IsUp() && sat->SBandNormalPwrAmpl2Switch.IsUp())){
+				if(sat->SBandNormalPwrAmpl1Switch.IsUp() && papwrlogic == 2){
 					// Change to high power
 					pa_mode_1 = 4; pa_timer_1 = 0;
 				}
@@ -295,11 +347,11 @@ void USB::TimeStep(double simt) {
 					pa_mode_1 = 1; break;
 				}
 			}
-			if(pa_ovr_1 == 3 || (pa_ovr_1 == 1 && sat->SBandNormalPwrAmpl1Switch.IsUp() && sat->SBandNormalPwrAmpl2Switch.IsUp())){
+			if(sat->SBandNormalPwrAmpl1Switch.IsUp() && papwrlogic == 2){
 				// Change to high power
 				pa_mode_1 = 4;
 			}
-			if(pa_ovr_1 == 1 && sat->SBandNormalPwrAmpl1Switch.IsUp() && sat->SBandNormalPwrAmpl2Switch.IsCenter()){
+			if(sat->SBandNormalPwrAmpl1Switch.IsUp() && papwrlogic == 0){
 				// Change to warm-up
 				pa_mode_1 = 2; pa_timer_1 = (simt-95);
 			}
@@ -314,11 +366,11 @@ void USB::TimeStep(double simt) {
 					pa_mode_1 = 1; break;
 				}
 			}
-			if(pa_ovr_1 == 2 || (pa_ovr_1 == 1 && sat->SBandNormalPwrAmpl1Switch.IsUp() && sat->SBandNormalPwrAmpl2Switch.IsDown())){
+			if(sat->SBandNormalPwrAmpl1Switch.IsUp() && papwrlogic== 1){
 				// Change to low power
 				pa_mode_1 = 3;
 			}
-			if(pa_ovr_1 == 1 && sat->SBandNormalPwrAmpl1Switch.IsUp() && sat->SBandNormalPwrAmpl2Switch.IsCenter()){
+			if(sat->SBandNormalPwrAmpl1Switch.IsUp() && papwrlogic == 0){
 				// Change to warm-up
 				pa_mode_1 = 2; pa_timer_1 = (simt-95);
 			}
@@ -370,11 +422,11 @@ void USB::TimeStep(double simt) {
 			}
 			if(simt > (pa_timer_2+90)){
 				// Tubes are warm and we're ready to operate.
-				if(pa_ovr_2 == 2 || (pa_ovr_2 == 1 && sat->SBandNormalPwrAmpl1Switch.IsDown() && sat->SBandNormalPwrAmpl2Switch.IsDown())){
+				if(sat->SBandNormalPwrAmpl1Switch.IsDown() && papwrlogic == 1){
 					// Change to low power
 					pa_mode_2 = 3; pa_timer_2 = 0;
 				}
-				if(pa_ovr_2 == 3 || (pa_ovr_2 == 1 && sat->SBandNormalPwrAmpl1Switch.IsDown() && sat->SBandNormalPwrAmpl2Switch.IsUp())){
+				if(sat->SBandNormalPwrAmpl1Switch.IsDown() && papwrlogic == 2){
 					// Change to high power
 					pa_mode_2 = 4; pa_timer_2 = 0;
 				}
@@ -390,11 +442,11 @@ void USB::TimeStep(double simt) {
 					pa_mode_2 = 1; break;
 				}
 			}
-			if(pa_ovr_2 == 3 || (pa_ovr_2 == 1 && sat->SBandNormalPwrAmpl1Switch.IsDown() && sat->SBandNormalPwrAmpl2Switch.IsUp())){
+			if(sat->SBandNormalPwrAmpl1Switch.IsDown() && papwrlogic == 2){
 				// Change to high power
 				pa_mode_2 = 4;
 			}
-			if(pa_ovr_2 == 1 && sat->SBandNormalPwrAmpl1Switch.IsDown() && sat->SBandNormalPwrAmpl2Switch.IsCenter()){
+			if(sat->SBandNormalPwrAmpl1Switch.IsDown() && papwrlogic == 0){
 				// Change to warm-up
 				pa_mode_2 = 2; pa_timer_2 = (simt-95);
 			}
@@ -409,11 +461,11 @@ void USB::TimeStep(double simt) {
 					pa_mode_2 = 1; break;
 				}
 			}
-			if(pa_ovr_2 == 2 || (pa_ovr_2 == 1 && sat->SBandNormalPwrAmpl1Switch.IsDown() && sat->SBandNormalPwrAmpl2Switch.IsCenter())){
+			if(sat->SBandNormalPwrAmpl1Switch.IsDown() && papwrlogic == 1){
 				// Change to low power
 				pa_mode_2 = 3;
 			}
-			if(pa_ovr_2 == 1 && sat->SBandNormalPwrAmpl1Switch.IsDown() && sat->SBandNormalPwrAmpl2Switch.IsCenter()){
+			if(sat->SBandNormalPwrAmpl1Switch.IsDown() && papwrlogic == 0){
 				// Change to warm-up
 				pa_mode_2 = 2; pa_timer_2 = (simt-95);
 			}
@@ -437,14 +489,88 @@ void USB::TimeStep(double simt) {
 		}
 	}
 
-	// sprintf(oapiDebugString(), "USB - pa_mode_1 %d pa_mode_2 %d", pa_mode_1, pa_mode_2);
+	// Receiver AGC Voltage
+	if (sat->SBandNormalPwrAmpl1Switch.IsUp()) {
+		if (ant && pa_mode_1 > 2) {
+			rcvr_agc_voltage = ant->GetSignalStrength();
+		}
+		else {
+			rcvr_agc_voltage = 0.0;
+		}
+	}
+	else {
+		if (ant && pa_mode_2 > 2) {
+			rcvr_agc_voltage = ant->GetSignalStrength();
+		}
+		else {
+			rcvr_agc_voltage = 0.0;
+		}
+	}
+
+	//sprintf(oapiDebugString(), "rcvr_agc_voltage %lf", rcvr_agc_voltage);
+	// sprintf(oapiDebugString(), "USB - pa_mode_1 %d pa_mode_2 %d papwrlogic %d", pa_mode_1, pa_mode_2, papwrlogic);
+}
+
+int USB::PAPowerLogic()
+{
+	//High
+	if (sat->SBandNormalPwrAmpl2Switch.IsUp() && !sat->udl.GetSBandPALogic1() && !sat->udl.GetSBandPALogic2()) return 2;
+	if (!sat->udl.GetSBandPALogic1() && sat->udl.GetSBandPALogic2()) return 2;
+	//Low
+	if (sat->SBandNormalPwrAmpl2Switch.IsDown() && !sat->udl.GetSBandPALogic1() && !sat->udl.GetSBandPALogic2()) return 1;
+	if (sat->udl.GetSBandPALogic1() && sat->udl.GetSBandPALogic2()) return 1;
+	//Off
+	return 0;
+}
+
+int USB::SBandAntennaSelectionLogic()
+{
+	bool pwr;
+	if (sat->SBandNormalXPDRSwitch.IsUp() && sat->SBandPWRAmpl2FLTBusCB.IsPowered())
+	{
+		pwr = true;
+	}
+	else if (sat->SBandNormalXPDRSwitch.IsDown() && sat->SBandPWRAmpl1FLTBusCB.IsPowered())
+	{
+		pwr = true;
+	}
+	else
+	{
+		pwr = false;
+	}
+
+	//Defaults to HGA
+	if (pwr == false) return 4;
+
+	//Antenna D
+	if (sat->SBandAntennaSwitch2.IsCenter() || sat->udl.GetAntennaSelect())
+	{
+		return 3;
+	}
+	//HGA
+	if (sat->SBandAntennaSwitch2.IsDown())
+	{
+		return 4;
+	}
+	//Antenna A
+	if (sat->SBandAntennaSwitch1.IsUp())
+	{
+		return 0;
+	}
+	//Antenna B
+	if (sat->SBandAntennaSwitch1.IsCenter())
+	{
+		return 1;
+	}
+	//Else, Antenna C
+	return 2;
 }
 
 void USB::LoadState(char *line) {
 	int i;
 
-	sscanf(line + 12, "%i %i %i %i %i %lf %lf %i %i", &fm_ena, &xpdr_sel, &i, 
-		&pa_mode_1, &pa_mode_2, &pa_timer_1, &pa_timer_2, &pa_ovr_1, &pa_ovr_2);
+	sscanf(line + 12, "%i %i %i %i %i %lf %lf", &fm_ena, &xpdr_sel, &i, 
+		&pa_mode_1, &pa_mode_2, &pa_timer_1, &pa_timer_2);
 	fm_opr  = (i != 0);
 }
 
@@ -452,34 +578,79 @@ void USB::LoadState(char *line) {
 void USB::SaveState(FILEHANDLE scn) {
 	char buffer[256];
 
-	sprintf(buffer, "%i %i %i %i %i %lf %lf %i %i", fm_ena, xpdr_sel, (fm_opr ? 1 : 0), 
-		pa_mode_1, pa_mode_2, pa_timer_1, pa_timer_2, pa_ovr_1, pa_ovr_2);
+	sprintf(buffer, "%i %i %i %i %i %lf %lf", fm_ena, xpdr_sel, (fm_opr ? 1 : 0), 
+		pa_mode_1, pa_mode_2, pa_timer_1, pa_timer_2);
 
 	oapiWriteScenario_string(scn, "UNIFIEDSBAND", buffer);
 }
+
 
 // High Gain Antenna
 // Unifed S-Band System
 HGA::HGA(){
 	sat = NULL;
-	Pitch = 0;
-	Yaw = 0;
+	Alpha = 0;
+	Beta = 0;
+	Gamma = 0;
+	AAxisCmd = 0;
+	BAxisCmd = 0;
+	CAxisCmd = 0;
 	SignalStrength = 0;
+	PitchRes = 0;
+	YawRes = 0;
+	
+	scanlimit = false;
 	scanlimitwarn = false;
+	DriveToReacqSetPoint = false;
+
+	for (int i = 0;i < 0;i++)
+	{
+		HornSignalStrength[i] = 0.0;
+	}
+
+	double angdiff = 1.0*RAD; 
+
+	//looking along the antennas pointing vector(x3) with z3 to your left and y3 pointing down
+	U_Horn[0] = _V(cos(angdiff), 0.0, -sin(angdiff));//left
+	U_Horn[1] = _V(cos(-angdiff), 0.0, -sin(-angdiff));//right
+	U_Horn[2] = _V(cos(angdiff), sin(angdiff), 0.0);//up
+	U_Horn[3] = _V(cos(-angdiff), sin(-angdiff), 0.0);//down
+
+	anim_HGAalpha = -1;
+	anim_HGAbeta = -1;
+	anim_HGAgamma = -1;
+
+	hga_proc[0] = hga_proc_last[0] = 0.0;
+	hga_proc[1] = hga_proc_last[1] = 0.0;
+	hga_proc[2] = hga_proc_last[2] = 0.0;
 }
 
 void HGA::Init(Saturn *vessel){
 	sat = vessel;
-	Pitch = 0;
-	Yaw = 180;
+	Alpha = 180.0*RAD;
+	Beta = 0;
+	Gamma = 90.0*RAD;
+	PitchRes = 0;
+	YawRes = 180.0*RAD;
 	SignalStrength = 0;
+	scanlimit = false;
 	scanlimitwarn = false;
+	ModeSwitchTimer = 0.0;
+	AutoTrackingMode = false;
+	RcvBeamWidthSelect = 0; // 0 = none, 1 = Wide, 2 = Med, 3 = Narrow
+	XmtBeamWidthSelect = 0; // 0 = none, 1 = Wide, 2 = Med, 3 = Narrow
+
+	HGAFrequency = 2119; //MHz. Should this get set somewhere else?
+	HGAWavelength = C0 / (HGAFrequency * 1000000); //meters
 }
 
 bool HGA::IsPowered()
 {
 	// Do we have a HGA?
-	if (sat->NoHGA) return false;
+	if (!sat->pMission->CSMHasHGA()) return false;
+
+	// Fully deployed antenna boom operates micro switch; separated SM deenergized power switch
+	if (sat->GetStage() != CSM_LEM_STAGE) return false;
 
 	// Do we have power?
 	if (!sat->GHAPowerSwitch.IsUp()) return false;		// Switched off
@@ -493,6 +664,7 @@ bool HGA::IsPowered()
 
 // Draw power
 void HGA::SystemTimestep(double simdt) {	
+	
 	// Do we have power?
 	if (!IsPowered()) return;
 
@@ -508,124 +680,491 @@ void HGA::SystemTimestep(double simdt) {
 	sat->HGAGroup2CB.DrawPower(34.5);
 }
 
+void HGA::DefineAnimations(UINT idx) {
+
+	// HGA animation definition
+	ANIMATIONCOMPONENT_HANDLE	ach_HGAalpha, ach_HGAbeta, ach_HGAgamma;
+	const VECTOR3	HGA_PIVOT1 = { -0.460263, -0.596586, -0.062961 }; // Pivot Point
+	const VECTOR3	HGA_PIVOT2 = { -0.530745, -0.687882, -0.062966 }; // Pivot Point
+	const VECTOR3	HGA_PIVOT3 = { -0.589306, -0.764893, -0.06296 }; // Pivot Point
+	const VECTOR3	HGA_AXIS_YAW = { sin(RAD * 37.75),cos(RAD * 37.75), 0.00 }; //Pivot Axis
+	const VECTOR3	HGA_AXIS_PITCH = { -sin(RAD * 52.25),cos(RAD * 52.25), 0.00 }; //Pivot Axis
+
+	static UINT meshgroup_Pivot1 = { 2 };
+	static UINT meshgroup_Pivot2 = { 3 };
+	static UINT meshgroup_Main[2] = { 1, 4 };
+
+	static MGROUP_ROTATE mgt_HGA_Alpha(idx, &meshgroup_Pivot1, 1, HGA_PIVOT1, HGA_AXIS_YAW, (float)(RAD * 360));
+	static MGROUP_ROTATE mgt_HGA_Beta(idx, &meshgroup_Pivot2, 1, HGA_PIVOT2, _V(0, 0, 1), (float)(RAD * 360));
+	static MGROUP_ROTATE mgt_HGA_Gamma(idx, meshgroup_Main, 2, HGA_PIVOT3, HGA_AXIS_PITCH, (float)(RAD * 360));
+	anim_HGAalpha = sat->CreateAnimation(0.0);
+	anim_HGAbeta = sat->CreateAnimation(0.0);
+	anim_HGAgamma = sat->CreateAnimation(0.0);
+	ach_HGAalpha = sat->AddAnimationComponent(anim_HGAalpha, 0.0f, 1.0f, &mgt_HGA_Alpha);
+	ach_HGAbeta = sat->AddAnimationComponent(anim_HGAbeta, 0.0f, 1.0f, &mgt_HGA_Beta, ach_HGAalpha);
+	ach_HGAgamma = sat->AddAnimationComponent(anim_HGAgamma, 0.0f, 1.0f, &mgt_HGA_Gamma, ach_HGAbeta);
+	//Anything but 0.0-1.0 will do
+	hga_proc_last[0] = 2.0;
+	hga_proc_last[1] = 2.0;
+	hga_proc_last[2] = 2.0;
+}
+
+void HGA::DeleteAnimations() {
+
+	if (anim_HGAalpha != -1) sat->DelAnimation(anim_HGAalpha);
+	anim_HGAalpha = -1;
+	if (anim_HGAbeta != -1) sat->DelAnimation(anim_HGAbeta);
+	anim_HGAbeta = -1;
+	if (anim_HGAgamma != -1) sat->DelAnimation(anim_HGAgamma);
+	anim_HGAgamma = -1;
+}
+
+
 // Do work
-void HGA::TimeStep(double simt, double simdt) {
-	SignalStrength = 0;
-	scanlimitwarn = false;
+void HGA::TimeStep(double simt, double simdt)
+{
+	if (!sat->pMission->CSMHasHGA()) return;
 
-	// Do we have power?
-	if (!IsPowered()) return;
-
-	double PitchCmd, YawCmd, gain;
-
-	//Only manual acquisition active
-	if (sat->GHATrackSwitch.IsCenter())
+	if (sat->GetStage() != CSM_LEM_STAGE)
 	{
-		PitchCmd = -(double)sat->HighGainAntennaPitchPositionSwitch.GetState()*30.0 + 90.0;
-		YawCmd = (double)sat->HighGainAntennaYawPositionSwitch.GetState()*30.0;
+		PitchRes = 0.0;
+		YawRes = 0.0;
+		return;
+	}
+
+	// HGA mesh animation
+	hga_proc[0] = Alpha / PI2;
+	if (hga_proc[0] < 0) hga_proc[0] += 1.0;
+	hga_proc[1] = Beta / PI2;
+	if (hga_proc[1] < 0) hga_proc[1] += 1.0;
+	hga_proc[2] = (Gamma - PI05) / PI2;
+	if (hga_proc[2] < 0) hga_proc[2] += 1.0;
+	if (hga_proc[0] - hga_proc_last[0] != 0.0) sat->SetAnimation(anim_HGAalpha, hga_proc[0]);
+	if (hga_proc[1] - hga_proc_last[1] != 0.0) sat->SetAnimation(anim_HGAbeta, hga_proc[1]);
+	if (hga_proc[2] - hga_proc_last[2] != 0.0) sat->SetAnimation(anim_HGAgamma, hga_proc[2]);
+	hga_proc_last[0] = hga_proc[0];
+	hga_proc_last[1] = hga_proc[1];
+	hga_proc_last[2] = hga_proc[2];
+
+	// Do we have power and a SM?
+	if (!IsPowered())
+	{
+		SignalStrength = 0;
+		scanlimitwarn = false;
+		scanlimit = false;
+
+		return;
+	}
+
+	double gain;
+	double AzimuthErrorSignal, ElevationErrorSignal;
+	double AzimuthErrorSignalNorm, ElevationErrorSignalNorm;
+	double AzmuthTrackErrorDeg, TrackErrorSumNorm;
+	bool WhiparoundIsSet = false;
+
+	//actual Azimuth and Elevation error signals came from phase differences not signal strength
+	//both are be a function of tracking error though so this works
+	AzimuthErrorSignal = (HornSignalStrength[1] - HornSignalStrength[0])*0.25;
+	ElevationErrorSignal = (HornSignalStrength[2] - HornSignalStrength[3])*0.25;
+
+	//normalize Azimuth and Elevation error signals
+	if (SignalStrength > 0.0)
+	{
+		AzimuthErrorSignalNorm = AzimuthErrorSignal / SignalStrength;
+		ElevationErrorSignalNorm = ElevationErrorSignal / SignalStrength;
+		AzmuthTrackErrorDeg = acos(1 - abs(AzimuthErrorSignalNorm))*DEG;
+	}
+	else //prevent division by zero
+	{
+		AzimuthErrorSignalNorm = 0;
+		ElevationErrorSignalNorm = 0;
+		AzmuthTrackErrorDeg = 90 * DEG;
+	}
+
+	TrackErrorSumNorm = sqrt(AzimuthErrorSignalNorm*AzimuthErrorSignalNorm + ElevationErrorSignalNorm * ElevationErrorSignalNorm);
+
+	//sprintf(oapiDebugString(), "TrackErrorSumNorm %lf", TrackErrorSumNorm);
+
+	const double TrkngCtrlGain = 5.7; //determined empericially, is actually the combination of many gains that are applied to everything from gear backlash to servo RPM
+	const double ServoFeedbackGain = 3.2E-2; //this works too...
+	const double BeamSwitchingTrkErThreshhold = 0.005;
+	const double BeamSwitchingTime = 0.5;
+
+	//There are different behavoirs for recv vs xmit beamwidth, right now this just looks at recv mode, we can add the xmit vs recv modes later
+
+	//this block handels mode selection based on combinations of mode and beam width switches and the signal strength scanlimit
+	if (sat->GHATrackSwitch.IsCenter()) //manual control if switch is set to manual or scanlimit has been hit in reacq mode
+	{
+		AutoTrackingMode = false;
+		RcvBeamWidthSelect = 0;
+		XmtBeamWidthSelect = 0;
+	}
+	else if (sat->GHATrackSwitch.IsUp()) // auto mode selected
+	{
+		AutoTrackingMode = true;
+		if (ModeSwitchTimer < simt) //timer prevents getting caught oscilating between narrow/wide or auto/manual which can happen if checked every timestep or with very small[ish] timesteps
+		{
+			if (SignalStrength > 0)
+			{
+				if (TrackErrorSumNorm >= BeamSwitchingTrkErThreshhold) //acquire mode in auto
+				{
+					RcvBeamWidthSelect = 1;
+					XmtBeamWidthSelect = 1;
+				}
+
+				if ((TrackErrorSumNorm < BeamSwitchingTrkErThreshhold) && (sat->GHABeamSwitch.IsUp())) //tracking modes in auto, limits to wide with switch up
+				{
+					RcvBeamWidthSelect = 1;
+					XmtBeamWidthSelect = 1;
+				}
+				else if ((TrackErrorSumNorm < BeamSwitchingTrkErThreshhold) && sat->GHABeamSwitch.IsCenter()) //tracking modes in auto, limits to wide with switch up
+				{
+					RcvBeamWidthSelect = 3;
+					XmtBeamWidthSelect = 2;
+				}
+				else if ((TrackErrorSumNorm < BeamSwitchingTrkErThreshhold) && sat->GHABeamSwitch.IsDown())
+				{
+					RcvBeamWidthSelect = 3;
+					XmtBeamWidthSelect = 3;
+				}
+			}
+			else //switch back to wide beamwidth if signal lost
+			{
+				RcvBeamWidthSelect = 1;
+				XmtBeamWidthSelect = 1;
+			}
+			ModeSwitchTimer = simt + BeamSwitchingTime;
+		}
+	}
+	else // reacq mode selected
+	{
+
+		if (ModeSwitchTimer < simt)
+		{
+			if ((SignalStrength > 0.0) && (scanlimitwarn == false) && (scanlimit == false) && (DriveToReacqSetPoint == false)) //
+			{
+				AutoTrackingMode = true; //if it somehow wasn't on...
+				if ((TrackErrorSumNorm >= BeamSwitchingTrkErThreshhold)) //acquire mode in auto
+				{
+					RcvBeamWidthSelect = 1;
+					XmtBeamWidthSelect = 1;
+				}
+
+				if ((TrackErrorSumNorm < BeamSwitchingTrkErThreshhold) && (sat->GHABeamSwitch.IsUp())) //tracking modes in auto wide
+				{
+					RcvBeamWidthSelect = 1;
+					XmtBeamWidthSelect = 1;
+				}
+				else if ((TrackErrorSumNorm < BeamSwitchingTrkErThreshhold) && sat->GHABeamSwitch.IsCenter()) //tracking modes in auto med
+				{
+					RcvBeamWidthSelect = 3;
+					XmtBeamWidthSelect = 2;
+				}
+				else if ((TrackErrorSumNorm < BeamSwitchingTrkErThreshhold) && sat->GHABeamSwitch.IsDown()) //tracking modes in auto fine
+				{
+					RcvBeamWidthSelect = 3;
+					XmtBeamWidthSelect = 3;
+				}
+			}
+			else if ((SignalStrength > 0.0) && (scanlimitwarn == true) && (scanlimit == false) && (DriveToReacqSetPoint == false)) //switch to wide mode, but stay in auto tracking if scanlimit warn is set, but not scanlimit
+			{
+				AutoTrackingMode = true;
+				RcvBeamWidthSelect = 1;
+				XmtBeamWidthSelect = 1;
+			}
+			else // switch to manual mode if loss of signal or scanlimit (this will enable the manual controls and drive the servos to the selecter position)
+			{
+				AutoTrackingMode = false;
+				RcvBeamWidthSelect = 1;
+				XmtBeamWidthSelect = 1;
+
+				DriveToReacqSetPoint = true;
+			}
+			ModeSwitchTimer = simt + BeamSwitchingTime;
+		}
+
+	}
+
+	double HGATrkTimeFactor = exp(-simdt);
+
+	//select control mode for high gain antenna 
+	if (AutoTrackingMode == false) //manual control if switch is set to manual or scanlimit has been hit in reacq mode
+	{
+		double PitchCmd, YawCmd;
+		PitchCmd = -sat->HighGainAntennaPitchPositionSwitch.GetValue()*15.0 + 90.0;
+		YawCmd = sat->HighGainAntennaYawPositionSwitch.GetValue()*15.0;
+
+		if (abs((YawRes * DEG) - YawCmd) < 1.0 && abs((PitchRes * DEG) - PitchCmd) < 1.0) {
+			DriveToReacqSetPoint = false;
+		}
+
+		//Command Resolver
+		VECTOR3 U_RB;
+		U_RB = PitchYawToBodyVector(PitchCmd*RAD, YawCmd*RAD);
+		BodyToAC(U_RB, AAxisCmd, CAxisCmd);
+		BAxisCmd = 0.0;
+
+		//sprintf(oapiDebugString(), "PitchCmd: %lf° YawCmd: %lf° AAxisCmd: %lf° CAxisCmd: %lf°", PitchCmd, YawCmd, AAxisCmd*DEG, CAxisCmd*DEG);
+	}
+	else if (AutoTrackingMode == true) //this auto-tracking is used in both the AUTO and the REAQC modes. Beamwidth switching, LOS/AOS logic and scanlimit(warn) log are handled in a seperate block of code 
+	{
+		//auto control, added by n72.75 204020
+		if (Gamma > 45 * RAD)	//mode select A-C servo control
+		{
+
+
+
+			if (AzmuthTrackErrorDeg > 3.0)
+			{
+				AAxisCmd = Alpha + (TrkngCtrlGain*AzimuthErrorSignalNorm*HGATrkTimeFactor);
+				BAxisCmd = Beta - (Beta*ServoFeedbackGain*HGATrkTimeFactor);
+				CAxisCmd = Gamma + (TrkngCtrlGain*ElevationErrorSignalNorm*HGATrkTimeFactor);
+			}
+			else
+			{
+				AAxisCmd = Alpha + (TrkngCtrlGain*AzimuthErrorSignalNorm*HGATrkTimeFactor) - (Beta*ServoFeedbackGain*HGATrkTimeFactor);
+				BAxisCmd = Beta - (Beta*ServoFeedbackGain*HGATrkTimeFactor);
+				CAxisCmd = Gamma + (TrkngCtrlGain*ElevationErrorSignalNorm*HGATrkTimeFactor);
+			}
+		}
+		else					//mode select B-C servo control
+		{
+			if (!WhiparoundIsSet)
+			{
+				AAxisCmd = Alpha - (Beta*ServoFeedbackGain*HGATrkTimeFactor);
+			}
+			BAxisCmd = Beta - (TrkngCtrlGain*AzimuthErrorSignalNorm*HGATrkTimeFactor);
+			CAxisCmd = Gamma + (TrkngCtrlGain*ElevationErrorSignalNorm*HGATrkTimeFactor);
+
+			if ((Gamma <= -1.0 * RAD) && !WhiparoundIsSet)
+			{
+				WhiparoundIsSet = true; //set whiparound flag on falling edge below -1.0
+
+				if (WhiparoundIsSet == true)
+				{
+					if (Alpha > 0.0)
+					{
+						AAxisCmd = Alpha - 180 * RAD;
+					}
+					else
+					{
+						AAxisCmd = Alpha + 180 * RAD;
+					}
+				}
+			}
+
+			if ((Gamma >= 1.0 * RAD) && WhiparoundIsSet)
+			{
+				WhiparoundIsSet = false; //clear whiparound flag
+			}
+		}
 	}
 	else
 	{
-		PitchCmd = 0.0;
-		YawCmd = 180.0;
+		AAxisCmd = Alpha;
+		BAxisCmd = Beta;
+		CAxisCmd = Gamma;
 	}
 
-	//TBD: Convert to A- and C-Axis
+	//sprintf(oapiDebugString(), "AzimuthErrorSigNorm: %lf ElevationErrorSigNorm: %lf A_CMD: %lf B_CMD: %lf C_CMD: %lf SignalStrength %lf AzmuthTrackErrorDeg %lf°", AzimuthErrorSignalNorm, ElevationErrorSignalNorm, AAxisCmd, BAxisCmd, CAxisCmd, SignalStrength, AzmuthTrackErrorDeg);
 
-	//5°/s rate limit, not based on documentation; arbitrary for the moment; TBD: Drive A-, B-, and C-Axis
-	ServoDrive(Pitch, PitchCmd, 5.0, simdt);
-	ServoDrive(Yaw, YawCmd, 5.0, simdt);
+	//SERVO DRIVE
 
-	VECTOR3 U_RP, pos, R_E, R_M, U_R, AxVec;
-	MATRIX3 Rot, AxRot;
-	double relang, beamwidth, Moonrelang;
+	// 5°/s rate limit as per CSM Data Book (3.7.4.1)
+	ServoDrive(Alpha, AAxisCmd, 5.0*RAD, simdt);
+	ServoDrive(Beta, BAxisCmd, 5.0*RAD, simdt);
+	ServoDrive(Gamma, CAxisCmd, 5.0*RAD, simdt);
 
-	OBJHANDLE hMoon = oapiGetObjectByName("Moon");
-	OBJHANDLE hEarth = oapiGetObjectByName("Earth");
+	//GIMBAL LIMITS
+	if (Alpha > PI2)
+	{
+		Alpha = PI2;
+	}
+	else if (Alpha < -PI2)
+	{
+		Alpha = -PI2;
+	}
+	if (Beta > 23.5*RAD)
+	{
+		Beta = 23.5*RAD;
+	}
+	else if (Beta < -23.5*RAD)
+	{
+		Beta = -23.5*RAD;
+	}
+	if (Gamma > 125.0*RAD)
+	{
+		Gamma = 125.0*RAD;
+	}
+	else if (Gamma < -4.0*RAD)
+	{
+		Gamma = -4.0*RAD;
+	}
 
-	//Unit vector of antenna in vessel's local frame
-	U_RP = unit(_V(sin(Pitch*RAD + PI05)*sin(Yaw*RAD), -cos(Pitch*RAD + PI05), sin(Pitch*RAD + PI05)*cos(Yaw*RAD)));
+	//sprintf(oapiDebugString(), "AAxisCmd: %lf° CAxisCmd: %lf° Alpha: %lf° Gamma: %lf°", AAxisCmd*DEG, CAxisCmd*DEG, Alpha*DEG, Gamma*DEG);
 
-	AxRot = _M(0.0, cos(52.25*RAD), -sin(52.25*RAD), -1.0, 0.0, 0.0, 0.0, sin(52.25*RAD), cos(52.25*RAD));
+	//READOUT RESOLVER
+	VECTOR3 U_Readout;
+	U_Readout = ABCAndVectorToBody(Alpha, 0, Gamma, _V(1.0, 0.0, 0.0));
+	BodyVectorToPitchYaw(U_Readout, PitchRes, YawRes);
 
-	AxVec = mul(AxRot,_V(sin(Pitch*RAD), -sin(Pitch*RAD)*cos(Yaw*RAD), cos(Pitch*RAD)*cos(Yaw*RAD)));
+	//sprintf(oapiDebugString(), "Alpha: %lf° Gamma: %lf° PitchRes: %lf° YawRes: %lf°", Alpha*DEG, Gamma*DEG, PitchRes*DEG, YawRes*DEG);
 
+	VECTOR3 U_RP, pos, U_R, U_Earth, U_CSM;
+	MATRIX3 Rot;
+	double relang, beamwidth, EarthSignalDist, CSMrelang;
 
-	//Global position of Earth, Moon and spacecraft, spacecraft rotation matrix from local to global
+	OBJHANDLE MCCV = oapiGetVesselByName("MCC");
+
+	//Global position of the spacecraft, spacecraft rotation matrix from local to global
 	sat->GetGlobalPos(pos);
-	oapiGetGlobalPos(hEarth, &R_E);
-	oapiGetGlobalPos(hMoon, &R_M);
 	sat->GetRotationMatrix(Rot);
-	
-	//Calculate antenna pointing vector in global frame
-	U_R = mul(Rot, U_RP);
-	//relative angle between antenna pointing vector and direction of Earth
-	relang = acos(dotp(U_R, unit(R_E - pos)));
 
-	//Not based on reality and just for testing: relative angle greater beamwidth no signal strength, uses cosine function to get increase of signal strength from 0 to 100
-	if (sat->GHABeamSwitch.IsUp())		//Wide
+	//Get the gain, power and global position of the transmitter
+	GroundTransmitterRFProperties.GlobalPosition = _V(0, 0, 0);
+	if (MCCV) {
+		VESSEL4* MCCVessel = (VESSEL4*)oapiGetVesselInterface(MCCV); ;
+		MCCVessel->clbkGeneric(paCBGmessageID::messageID::RF_PROPERTIES, paCBGmessageID::parameterID::GetCM, &GroundTransmitterRFProperties);
+	}
+
+	/*sprintf(oapiDebugString(), "%lf %lf <%lf %lf %lf>", GroundTransmitterRFProperties.Gain, GroundTransmitterRFProperties.Power, GroundTransmitterRFProperties.GlobalPosition.x,
+		GroundTransmitterRFProperties.GlobalPosition.y,
+		GroundTransmitterRFProperties.GlobalPosition.z);*/
+
+	double RecvdHGAPower, RecvdHGAPower_dBm, SignalStrengthScaleFactor;
+	//gain values from NASA Technical Note TN D-6723
+
+	EarthSignalDist = length(pos - GroundTransmitterRFProperties.GlobalPosition); //distance from the transmitting station in meters
+
+	//sprintf(oapiDebugString(), "<%lf %lf %lf> <%lf %lf %lf>", pos.x, pos.y, pos.z, R_E.x, R_E.y, R_E.z);
+
+	int RcvBeamWidthMode = 1;
+
+	if (RcvBeamWidthSelect == 0)
+		if (sat->GHABeamSwitch.IsUp())
+		{
+			RcvBeamWidthMode = 1;
+		}
+		else if (sat->GHABeamSwitch.IsCenter())
+		{
+			RcvBeamWidthMode = 2;
+		}
+		else
+		{
+			RcvBeamWidthMode = 3;
+		}
+	else
+	{
+		RcvBeamWidthMode = RcvBeamWidthSelect;
+	}
+
+	if (RcvBeamWidthMode == 1)		//Wide 3.1 dB
 	{
 		beamwidth = 40.0*RAD;
-		gain = 75.625;
+		gain = pow(10, (3.1 / 10)); //dB to ratio
 	}
-	else if (sat->GHABeamSwitch.IsCenter())	//Medium
+	else if (RcvBeamWidthMode == 2)	//Medium 22.5 dB
 	{
-		beamwidth = 3.9*RAD;
-		gain = 99.375;
+		beamwidth = 4.5*RAD;
+		gain = pow(10, (22.5 / 10)); //dB to ratio
 	}
-	else								//Narrow
+	else						//Narrow 23.0 dB
 	{
-		beamwidth = 3.9*RAD;
-		gain = 100.0;
+		beamwidth = 4.5*RAD;
+		gain = pow(10, (23.0 / 10)); //dB to ratio
 	}
+
+	RecvdHGAPower = GroundTransmitterRFProperties.Power * GroundTransmitterRFProperties.Gain *gain*pow(HGAWavelength / (4 * PI*EarthSignalDist), 2); //maximum recieved power to the HGA on axis in watts
+	RecvdHGAPower_dBm = RFCALC_W2dBm(RecvdHGAPower);
+	SignalStrengthScaleFactor = SBandAntenna::dBm2SignalStrength(RecvdHGAPower_dBm);
+
+	//sprintf(oapiDebugString(), "Received HGA Power: %lf fW, %lf dBm", RecvdHGAPower*1000000000000000, RecvdHGAPower_dBm); //show theoretical max HGA recieved in Femtowatts and dBm
 
 	double a = acos(sqrt(sqrt(0.5))) / (beamwidth / 2.0); //Scaling for beamwidth... I think; now with actual half-POWER beamwidth
 
-	if (relang < PI05/a)
+	//Unit vector pointing from CSM to Earth, global frame
+	U_Earth = unit(GroundTransmitterRFProperties.GlobalPosition - pos);
+	//Unit vector of CSM X-axis (Z-axis in Orbiter), global frame
+	U_CSM = mul(Rot, _V(0, 0, 1));
+	//Angle between CSM X-axis and Earth
+	CSMrelang = acos(dotp(U_CSM, U_Earth));
+
+	for (int i = 0; i < 4; i++)
 	{
-		SignalStrength = cos(a*relang)*cos(a*relang)*gain;
+		//Unit vector of antenna in vessel's local frame
+		U_RP = ABCAndVectorToBody(Alpha, Beta, Gamma, U_Horn[i]);
+		//Convert from Apollo CSM coordinate system to left-handed Orbiter coordinate system
+		U_RP = _V(U_RP.y, -U_RP.z, U_RP.x);
+
+		//Calculate antenna pointing vector in global frame
+		U_R = mul(Rot, U_RP);
+		//relative angle between antenna pointing vector and direction of Earth
+		relang = acos(dotp(U_R, U_Earth)) - 0.9*RAD;
+
+		if (relang < PI05 / a)
+		{
+			HornSignalStrength[i] = cos(a*relang)*cos(a*relang)*SignalStrengthScaleFactor;
+		}
+		else
+		{
+			HornSignalStrength[i] = 0.0;
+		}
+	}
+
+	//CSM body shadowing the antenna
+	if (CSMrelang < 45.0*RAD)
+	{
+		double reflectionFactor = abs(sin(sqrt(CSMrelang) * 37.22153086901584)); // 37.22153086901584 = 21 * sqrt(pi)
+		double signalStrengthFalloff = (CSMrelang / (45.0 * RAD));
+
+		for (int i = 0; i < 4; i++)
+		{
+			HornSignalStrength[i] *= ((signalStrengthFalloff * 3) + reflectionFactor) / 4.0; //Signal strength goes down non-linearly from the edge of the skin reflection zone
+		}
+	}
+
+	SignalStrength = (HornSignalStrength[0] + HornSignalStrength[1] + HornSignalStrength[2] + HornSignalStrength[3]) / 4.0;
+
+	//sprintf(oapiDebugString(), "%f %f %f %f", HornSignalStrength[0], HornSignalStrength[1], HornSignalStrength[2], HornSignalStrength[3]);
+
+	double scanlim, scanlimwarn;
+
+	//Scan limit function
+	scanlim = 11.0*RAD*sin(2.0*Alpha - PI05) + 105.0*RAD;
+	//Scan limit warning function
+	scanlimwarn = 11.0*RAD*sin(2.0*Alpha - PI05) + PI05;
+
+	if (Gamma > scanlim)
+	{
+		scanlimit = true;
 	}
 	else
 	{
-		SignalStrength = 0.0;
+		scanlimit = false;
 	}
 
-	//Moon in the way
-	Moonrelang = dotp(unit(R_M - pos), unit(R_E - pos));
-
-	if (Moonrelang > cos(asin(oapiGetSize(hMoon) / length(R_M - pos))))
-	{
-		SignalStrength = 0.0;
-	}
-
-	double YawScal, scanlim, scanlimwarn;
-	//Scaling for function
-	YawScal = (Yaw - 180.0) / 116.8332;
-
-	//Scan limit function
-	scanlim = -6.2637*pow(YawScal, 7) + 8.4309*pow(YawScal, 6) + 31.9103*pow(YawScal, 5) - 36.7725*pow(YawScal, 4) - 75.4615*pow(YawScal, 3) + 40.4809*pow(YawScal, 2) + 83.0710*YawScal + 10.5345;
-	//Scan limit warning function
-	scanlimwarn = -3.4845*pow(YawScal, 7) + 13.4789*pow(YawScal, 6) + 22.5672*pow(YawScal, 5) - 56.3628*pow(YawScal, 4) - 69.5117*pow(YawScal, 3) + 57.5809*pow(YawScal, 2) + 84.4028*YawScal - 7.2412;
-
-	if (Pitch > scanlimwarn)
+	if (Gamma > scanlimwarn)
 	{
 		scanlimitwarn = true;
 	}
+	else
+	{
+		scanlimitwarn = false;
+	}
 
-	//sprintf(oapiDebugString(), "Pitch: %lf° Yaw: %lf° SignalStrength %lf RelAng %lf, AxVec: %f %f %f", Pitch, Yaw, SignalStrength, relang*DEG, AxVec.x, AxVec.y, AxVec.z);
+	/*sprintf(oapiDebugString(), "A: %lf° B: %lf° C: %lf° PitchRes: %lf° YawRes: %lf°, SignalStrength %lf, RelAng %lf°, CSMrelang %lf°, Warn: %d, Limit: %d, Beam: %d, Auto: %d, Whiparound: %d",
+		Alpha*DEG, Beta*DEG, Gamma*DEG, PitchRes*DEG, YawRes*DEG, SignalStrength, relang*DEG, CSMrelang*DEG, scanlimitwarn, scanlimit, RcvBeamWidthMode, AutoTrackingMode, WhiparoundIsSet);*/
 }
 
 void HGA::ServoDrive(double &Angle, double AngleCmd, double RateLimit, double simdt)
 {
-	double dposcmd, poscmdsign, dpos;
+	double dposcmd, dpos;
 
 	dposcmd = AngleCmd - Angle;
 
-	poscmdsign = abs(AngleCmd - Angle) / (AngleCmd - Angle);
-
 	if (abs(dposcmd)>RateLimit*simdt)
 	{
-		dpos = poscmdsign*RateLimit*simdt;
+		dpos = sign(AngleCmd - Angle)*RateLimit*simdt;
 	}
 	else
 	{
@@ -635,43 +1174,820 @@ void HGA::ServoDrive(double &Angle, double AngleCmd, double RateLimit, double si
 
 }
 
+VECTOR3 HGA::PitchYawToBodyVector(double pit, double ya)
+{
+	return _V(cos(ya)*cos(pit), sin(ya)*cos(pit), -sin(pit));
+}
+
+void HGA::BodyVectorToPitchYaw(VECTOR3 U_R, double &pitch, double &yaw)
+{
+	VECTOR3 RP, U_RP, U_X, U_Y, U_Z;
+	double x;
+
+	U_X = _V(1, 0, 0);
+	U_Y = _V(0, 1, 0);
+	U_Z = _V(0, 0, 1);
+
+	RP = U_R - U_Z * dotp(U_R, U_Z);
+	U_RP = unit(RP);
+	yaw = acos(dotp(U_RP, U_X));
+	x = dotp(U_RP, U_Y);
+	if (x < 0)
+	{
+		yaw = PI2 - yaw;
+	}
+	pitch = acos(dotp(U_R, U_Z)) - PI05;
+}
+
+void HGA::BodyToAC(VECTOR3 U_R, double &alpha, double &gamma)
+{
+	MATRIX3 MB_apo, MC_apo;
+	VECTOR3 U_R3;
+	double theta;
+
+	theta = -52.25*RAD;
+
+	MB_apo = _M(cos(theta), 0.0, -sin(theta), 0.0, 1.0, 0.0, sin(theta), 0.0, cos(theta));
+	MC_apo = _M(0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+
+	U_R3 = mul(MB_apo, mul(MC_apo, U_R));
+	alpha = atan2(U_R3.z, U_R3.y);
+	gamma = acos(U_R3.x);
+}
+
+VECTOR3 HGA::ABCAndVectorToBody(double alpha, double beta, double gamma, VECTOR3 U_R)
+{
+	MATRIX3 M1, M2, M3, MB, MC;
+	double theta;
+
+	theta = -52.25*RAD;
+
+	M3 = _M(cos(gamma), -sin(gamma), 0.0, sin(gamma), cos(gamma), 0.0, 0.0, 0.0, 1.0);
+	M2 = _M(cos(beta), 0.0, sin(beta), 0.0, 1.0, 0.0, -sin(beta), 0.0, cos(beta));
+	M1 = _M(1.0, 0.0, 0.0, 0.0, cos(alpha), -sin(alpha), 0.0, sin(alpha), cos(alpha));
+	MB = _M(cos(theta), 0.0, sin(theta), 0.0, 1.0, 0.0, -sin(theta), 0.0, cos(theta));
+MC = _M(0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+return mul(MC, mul(MB, mul(M1, mul(M2, mul(M3, U_R)))));
+}
+
 bool HGA::ScanLimitWarning()
 {
 	return scanlimitwarn;
 }
 
+void HGA::clbkPostCreation()
+{
+	if (!sat->pMission->CSMHasHGA()) return;
+	if (sat->GetStage() != CSM_LEM_STAGE) return;
+
+	// Get current HGA state for animation
+	hga_proc[0] = Alpha / PI2;
+	if (hga_proc[0] < 0) hga_proc[0] += 1.0;
+	hga_proc[1] = Beta / PI2;
+	if (hga_proc[1] < 0) hga_proc[1] += 1.0;
+	hga_proc[2] = (Gamma - PI05) / PI2;
+	if (hga_proc[2] < 0) hga_proc[2] += 1.0;
+	sat->SetAnimation(anim_HGAalpha, hga_proc[0]);
+	sat->SetAnimation(anim_HGAbeta, hga_proc[1]);
+	sat->SetAnimation(anim_HGAgamma, hga_proc[2]);
+	hga_proc_last[0] = hga_proc[0];
+	hga_proc_last[1] = hga_proc[1];
+	hga_proc_last[2] = hga_proc[2];
+}
+
+
 // Load
 void HGA::LoadState(char *line) {
-	sscanf(line + 15, "%lf %lf", &Pitch, &Yaw);
+	sscanf(line + 15, "%lf %lf %lf %lf %lf %lf %lf", &Alpha, &Beta, &Gamma, &AAxisCmd, &BAxisCmd, &CAxisCmd, &SignalStrength);
 }
 
 // Save
 void HGA::SaveState(FILEHANDLE scn) {
 	char buffer[256];
 
-	sprintf(buffer, "%lf %lf", Pitch, Yaw);
+	sprintf(buffer, "%lf %lf %lf %lf %lf %lf %lf", Alpha, Beta, Gamma, AAxisCmd, BAxisCmd, CAxisCmd, SignalStrength);
 
 	oapiWriteScenario_string(scn, "HIGHGAINANTENNA", buffer);
 }
 
-// Socket registration method (registers sockets to be deinitialized
-bool PCM::registerSocket(SOCKET sock)
+OMNI::OMNI(VECTOR3 dir)
 {
-	HMODULE hpac = GetModuleHandle("modules\\startup\\ProjectApolloConfigurator.dll");
-	if (hpac) {
-		bool (__cdecl *regSocket1)(SOCKET);
-		regSocket1 = (bool (__cdecl *)(SOCKET)) GetProcAddress(hpac,"pacDefineSocket");
-		if (regSocket1)	{
-			if (!regSocket1(sock))
-				return false;
-		} else {
-			return false;
+	direction = unit(dir);
+	hpbw_factor = 0.0;
+}
+
+void OMNI::Init(Saturn *vessel) {
+	sat = vessel;
+
+	SignalStrength = 0;
+
+	double beamwidth = 45*RAD;
+	OMNI_Gain = pow(10, (-3 / 10));
+
+	hpbw_factor = acos(sqrt(sqrt(0.5))) / (beamwidth / 2.0); //Scaling for beamwidth
+
+	OMNIFrequency = 2119; //MHz. Should this get set somewhere else?
+	OMNIWavelength = C0 / (OMNIFrequency * 1000000); //meters	
+}
+
+void OMNI::TimeStep()
+{
+	VECTOR3 pos, U_R;
+	MATRIX3 Rot;
+	double relang;
+	double RecvdOMNIPower, RecvdOMNIPower_dBm, SignalStrengthScaleFactor;
+
+	double EarthSignalDist;
+
+	//Global position of Earth and spacecraft, spacecraft rotation matrix from local to global
+	sat->GetGlobalPos(pos);
+	sat->GetRotationMatrix(Rot);
+
+	OBJHANDLE MCCV = oapiGetVesselByName("MCC");
+	//Get the gain, power and global position of the transmitter
+	GroundTransmitterRFProperties.GlobalPosition = _V(0, 0, 0);
+	if (MCCV) {
+		VESSEL4* MCCVessel = (VESSEL4*)oapiGetVesselInterface(MCCV); ;
+		MCCVessel->clbkGeneric(paCBGmessageID::messageID::RF_PROPERTIES, paCBGmessageID::parameterID::GetCM, &GroundTransmitterRFProperties);
+	}
+
+	//Calculate antenna pointing vector in global frame
+	U_R = mul(Rot, direction);
+	//relative angle between antenna pointing vector and direction of Earth
+	relang = acos(dotp(U_R, unit(GroundTransmitterRFProperties.GlobalPosition - pos)));
+
+	EarthSignalDist = length(pos - GroundTransmitterRFProperties.GlobalPosition); //distance from earth's surface in meters
+
+	RecvdOMNIPower = GroundTransmitterRFProperties.Power * GroundTransmitterRFProperties.Gain * OMNI_Gain * pow(OMNIWavelength / (4 * PI*EarthSignalDist), 2); //maximum recieved power to the HGA on axis in watts
+	RecvdOMNIPower_dBm = RFCALC_W2dBm(RecvdOMNIPower);
+	SignalStrengthScaleFactor = SBandAntenna::dBm2SignalStrength(RecvdOMNIPower_dBm);
+
+	if (relang < 160*RAD)
+	{
+		//very rough approximation of radiation pattern
+		//https://www.wolframalpha.com/input/?i=polar+plot+sin%5E2%28%28acos%28sqrt%28sqrt%280.5%29%29%29+%2F+%2845deg+%2F+2.0%29%29*theta%2F%281.309-e%5E-theta%5E2%29%29+from+-160deg+to+160deg
+		SignalStrength = sin(hpbw_factor*relang / ((75 * RAD) - exp(-(relang*relang))))*sin(hpbw_factor*relang / ((75 * RAD) - exp(-(relang*relang))))*SignalStrengthScaleFactor;
+	}
+	else
+	{
+		SignalStrength = 0.0;
+	}
+}
+
+VHFAntenna::VHFAntenna(VECTOR3 dir)
+{
+	pointingVector = dir;
+}
+
+VHFAntenna::~VHFAntenna()
+{
+
+}
+
+double VHFAntenna::getPolarGain(VECTOR3 target)
+{
+	double theta = 0.0;
+	double gain = 0.0;
+
+	const double scaleGain = 9.0; //dBi
+
+	theta = acos(dotp(target,unit(pointingVector)));
+
+	gain = pow(sin(1.4562266550955*theta / ((75 * RAD) - exp(-(theta*theta)))),2); //0--1 scaled polar pattern
+	gain = (gain - 1.0)*scaleGain; //scale to appropriate values. roughly approximates figures 4.7-26 -- 4.7-33 of CSM/LM SPACECRAFT Operational Data Book Volume I CSM Data Book Part I Constraints and Performance Rev 3.
+
+	if (theta > 160.0*RAD)
+	{
+		return -scaleGain;
+	}
+
+	return gain;
+}
+
+VHFAMTransceiver::VHFAMTransceiver()
+{
+	vhfASwitch = NULL;
+	vhfBSwitch = NULL;
+	rcvSwitch = NULL;
+	ctrPowerCB = NULL;
+	K1 = false;
+	K2 = false;
+	receiveA = false;
+	receiveB = false;
+	transmitA = false;
+	transmitB = false;
+
+	leftAntenna = NULL;
+	rightAntenna = NULL;
+	activeAntenna = NULL;
+
+
+
+	lem = NULL;
+}
+
+void VHFAMTransceiver::Init(Saturn *vessel, ThreePosSwitch *vhfASw, ThreePosSwitch *vhfBSw, ThreePosSwitch *rcvSw, CircuitBrakerSwitch *ctrpowcb, RotationalSwitch *antSelSw, VHFAntenna *lAnt, VHFAntenna *rAnt)
+{
+	sat = vessel;
+	vhfASwitch = vhfASw;
+	vhfBSwitch = vhfBSw;
+	rcvSwitch = rcvSw;
+	ctrPowerCB = ctrpowcb;
+	antSelectorSw = antSelSw;
+	leftAntenna = lAnt;
+	rightAntenna = rAnt;
+
+	RCVDfreqRCVR_A = 0.0;
+	RCVDpowRCVR_A = 0.0;
+	RCVDgainRCVR_A = 0.0;
+	RCVDPhaseRCVR_A = 0.0;
+
+	RCVDfreqRCVR_B = 0.0;
+	RCVDpowRCVR_B = 0.0;
+	RCVDgainRCVR_B = 0.0;
+	RCVDPhaseRCVR_B = 0.0;
+
+	RCVDinputPowRCVR_A = 0.0;
+	RCVDinputPowRCVR_B = 0.0;
+
+	RCVDRangeTone = false;
+	XMITRangeTone = false;
+
+	if (!lem) {
+		VESSEL *lem = sat->agc.GetLM(); // Replace me with multi-lem code
+		if (lem) {
+			sat->csm_vhfto_lm_vhfconnector.ConnectTo(GetVesselConnector(lem, VIRTUAL_CONNECTOR_PORT, VHF_RNG));
 		}
 	}
-	return true;
 }
+
+void VHFAMTransceiver::Timestep()
+{
+	if (lem)
+	{
+		//this block of code checks to see if the LEM has somehow been deleted mid scenerio, and sets the lem pointer to null
+		bool isLem = false;
+
+		for (unsigned int i = 0; i < oapiGetVesselCount(); i++)
+		{
+			OBJHANDLE hVessel = oapiGetVesselByIndex(i);
+			VESSEL* pVessel = oapiGetVesselInterface(hVessel);
+			if (lem == pVessel)
+			{
+				isLem = true;
+			}
+		}
+
+		if (!isLem)
+		{
+			lem = NULL;
+			sat->csm_vhfto_lm_vhfconnector.Disconnect();
+		}
+	}
+	else
+	{
+		lem = sat->agc.GetLM(); //############################ FIXME ################################
+	}
+
+	if (!sat->csm_vhfto_lm_vhfconnector.connectedTo && lem)
+	{
+		sat->csm_vhfto_lm_vhfconnector.ConnectTo(GetVesselConnector(lem, VIRTUAL_CONNECTOR_PORT, VHF_RNG));
+	}
+
+	if (antSelectorSw->GetState() == 0)
+	{
+		//recovery antenna goes here...
+		activeAntenna = NULL;
+	}
+	else if (antSelectorSw->GetState() == 1)
+	{
+		if(sat->stage <= CSM_LEM_STAGE)
+		{
+			activeAntenna = leftAntenna;
+		}
+		else
+		{
+			activeAntenna = NULL;
+		}
+	}
+	else
+	{
+		if (sat->stage <= CSM_LEM_STAGE)
+		{
+			activeAntenna = rightAntenna;
+		}
+		else
+		{
+			activeAntenna = NULL;
+		}
+	}
+
+	//sprintf(oapiDebugString(), "%d", antSelectorSw->GetState());
+
+	if (vhfASwitch->GetState() != THREEPOSSWITCH_CENTER && ctrPowerCB->IsPowered())
+	{
+		K1 = true;
+	}
+	else
+	{
+		K1 = false;
+	}
+
+	if (vhfBSwitch->GetState() != THREEPOSSWITCH_CENTER && ctrPowerCB->IsPowered())
+	{
+		K2 = true;
+	}
+	else
+	{
+		K2 = false;
+	}
+
+	if (K1 && vhfASwitch->GetState() != THREEPOSSWITCH_CENTER && ctrPowerCB->IsPowered())
+	{
+		transmitA = true;
+	}
+	else
+	{
+		transmitA = false;
+	}
+
+	if (K2 && vhfBSwitch->GetState() != THREEPOSSWITCH_CENTER && ctrPowerCB->IsPowered())
+	{
+		transmitB = true;
+	}
+	else
+	{
+		transmitB = false;
+	}
+
+	if ((vhfASwitch->IsDown() || vhfBSwitch->IsUp() || rcvSwitch->IsDown()) && ctrPowerCB->IsPowered())
+	{
+		receiveA = true;
+	}
+	else
+	{
+		receiveA = false;
+	}
+
+	if ((vhfBSwitch->IsDown() || vhfASwitch->IsUp() || rcvSwitch->IsUp()) && ctrPowerCB->IsPowered())
+	{
+		receiveB = true;
+	}
+	else
+	{
+		receiveB = false;
+	}
+
+	VECTOR3 R; //vector from the LEM to the CSM
+	VECTOR3 U_R; //unit vector from the LEM to the CSM
+	MATRIX3 Rot; //rotational matrix for transforming from local to global coordinate systems
+	VECTOR3 U_R_LOCAL; //unit vector in the local coordinate system, pointing to the other vessel
+
+	if (lem)
+	{
+		oapiGetRelativePos(lem->GetHandle(), sat->GetHandle(), &R); //vector to the LM
+		U_R = unit(R); //normalize it
+		sat->GetRotationMatrix(Rot);
+		U_R_LOCAL = tmul(Rot, U_R); // rotate U_R into the global coordinate system
+	}
+
+	//sprintf(oapiDebugString(), "Distance from CSM to LM: %lf m", length(R));
+
+	//if we're connected, have a pointer to the LEM, and have a non NULL antenna selected, receive RF power.
+	if ((sat->csm_vhfto_lm_vhfconnector.connectedTo) && lem && activeAntenna)
+	{
+		if (receiveA)
+		{
+			RCVDinputPowRCVR_A = RFCALC_rcvdPower(RCVDpowRCVR_A, RCVDgainRCVR_A, activeAntenna->getPolarGain(U_R_LOCAL), RCVDfreqRCVR_A, length(R));
+		}
+		else
+		{
+			RCVDinputPowRCVR_A = RF_ZERO_POWER_DBM;
+		}
+
+		if (receiveB)
+		{
+			RCVDinputPowRCVR_B = RFCALC_rcvdPower(RCVDpowRCVR_B, RCVDgainRCVR_B, activeAntenna->getPolarGain(U_R_LOCAL), RCVDfreqRCVR_B, length(R));
+		}
+		else
+		{
+			RCVDinputPowRCVR_B = RF_ZERO_POWER_DBM;
+		}
+	}
+
+	//sprintf(oapiDebugString(), "RCVR A: %lf dbm     RCVR B: %lf dBm", RCVDinputPowRCVR_A, RCVDinputPowRCVR_B);
+
+	//send RF properties to the connector
+	if (lem && activeAntenna)
+	{
+		if (transmitA)
+		{
+			sat->csm_vhfto_lm_vhfconnector.SendRF(freqXCVR_A, xmitPower, activeAntenna->getPolarGain(U_R_LOCAL), 0.0, false); //XCVR A
+		}
+		else
+		{
+			sat->csm_vhfto_lm_vhfconnector.SendRF(freqXCVR_B, 0.0, 0.0, 0.0, false);
+		}
+
+		if (transmitB)
+		{
+			sat->csm_vhfto_lm_vhfconnector.SendRF(freqXCVR_B, xmitPower, activeAntenna->getPolarGain(U_R_LOCAL), 0.0, XMITRangeTone); //XCVR B
+		}
+		else
+		{
+			sat->csm_vhfto_lm_vhfconnector.SendRF(freqXCVR_B, 0.0, 0.0, 0.0, false);
+		}
+
+		//sprintf(oapiDebugString(), "VHF ANTENNA GAIN = %lf dBi", activeAntenna->getPolarGain(U_R_LOCAL));
+	}
+
+	XMITRangeTone = false;
+	//sprintf(oapiDebugString(), "%d %d %d %d %d %d", K1, K2, transmitA, transmitB, receiveA, receiveB);
+}
+
+void VHFAMTransceiver::sendRanging()
+{
+	XMITRangeTone = true;
+}
+
+// Load
+void VHFAMTransceiver::LoadState(char *line) {
+	int one, two, three, four, five, six;
+	
+	sscanf(line + 14, "%d %d %d %d %d %d", &one, &two, &three, &four, &five, &six);
+	K1 = (one != 0);
+	K2 = (two != 0);
+	transmitA = (three != 0);
+	transmitB = (four != 0);
+	receiveA = (five != 0);
+	receiveB = (six != 0);
+}
+
+// Save
+void VHFAMTransceiver::SaveState(FILEHANDLE scn) {
+	char buffer[256];
+
+	sprintf(buffer, "%d %d %d %d %d %d", K1, K2, transmitA, transmitB, receiveA, receiveB);
+
+	oapiWriteScenario_string(scn, "VHFTRANSCEIVER", buffer);
+}
+
+VHFRangingSystem::VHFRangingSystem()
+{
+	sat = NULL;
+	powercb = NULL;
+	powerswitch = NULL;
+	resetswitch = NULL;
+	dataGood = false;
+	range = 0.0;
+	isRanging = false;
+	lem = NULL;
+	phaseLockTimer = 0.0;
+	hasLock = 0;
+
+	rangeTone = false;
+}
+
+void VHFRangingSystem::Init(Saturn *vessel, CircuitBrakerSwitch *cb, ToggleSwitch *powersw, ToggleSwitch *resetsw, VHFAMTransceiver *transc)
+{
+	sat = vessel;
+	powercb = cb;
+	powerswitch = powersw;
+	resetswitch = resetsw;
+	transceiver =  transc;
+}
+
+void VHFRangingSystem::RangingReturnSignal()
+{
+	hasLock = 3;
+}
+
+void VHFRangingSystem::GetRangeCMC()
+{
+	if (IsPowered())
+	{
+		sat->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)fmod(range / 18.52, 32768.0);
+	}
+}
+
+void VHFRangingSystem::TimeStep(double simdt)
+{
+	ChannelValue val33;
+
+	val33 = sat->agc.GetInputChannel(033);
+
+	dataGood = false;
+	range = 0.0;
+
+	if (!IsPowered())
+	{
+		val33[RangeUnitDataGood] = 0;
+		sat->agc.SetInputChannel(033, val33);
+		hasLock = 0;
+		isRanging = false;
+		return;
+	}
+
+	if (lem)
+	{
+		//this block of code checks to see if the LEM has somehow been deleted mid scenerio, and sets the lem pointer to null
+		bool isLem = false;
+
+		for (unsigned int i = 0; i < oapiGetVesselCount(); i++)
+		{
+			OBJHANDLE hVessel = oapiGetVesselByIndex(i);
+			VESSEL* pVessel = oapiGetVesselInterface(hVessel);
+			if (lem == pVessel)
+			{
+				isLem = true;
+			}
+		}
+
+		if (!isLem)
+		{
+			lem = NULL;
+		}
+	}
+	else
+	{
+		lem = sat->agc.GetLM(); //############################ FIXME ################################
+	}
+
+	if (resetswitch->IsUp())
+	{
+		isRanging = true;
+	}
+
+	if (isRanging && transceiver->IsVHFRangingConfig())
+	{
+		if (lem)
+		{
+			transceiver->sendRanging(); //turn transcever range tone on
+
+			VECTOR3 R;
+			double newrange;
+
+			oapiGetRelativePos(sat->GetHandle(), lem->GetHandle(), &R);
+			newrange = length(R);
+
+			if (abs(internalrange - newrange) < 1800.0*0.3048*simdt)
+			{
+				//Specification is 200NM range, but during the flights up to 320NM was achieved
+				if (newrange > 500.0*0.3048)
+				{		
+					if(transceiver->RCVDinputPowRCVR_A > -122.0 && transceiver->GetActiveAntenna() && transceiver->RCVDRangeTone)
+					{
+						RangingReturnSignal();
+					}
+				}
+			}
+
+			internalrange = newrange;
+
+			if (hasLock)
+			{
+				if (phaseLockTimer < 13.0)
+				{
+					phaseLockTimer += simdt;
+				}
+			}
+			else
+			{
+				phaseLockTimer = 0.0;
+			}
+
+			if (phaseLockTimer > 13.0)
+			{
+				range = internalrange;
+				dataGood = true;
+			}
+		}
+	}
+
+	if (dataGood == 1 && val33[RangeUnitDataGood] == 0) { val33[RangeUnitDataGood] = 1; sat->agc.SetInputChannel(033, val33); }
+	if (dataGood == 0 && val33[RangeUnitDataGood] == 1) { val33[RangeUnitDataGood] = 0; sat->agc.SetInputChannel(033, val33); }
+
+	//sprintf(oapiDebugString(), "%d %d %d %f %f %o", isRanging, hasLock, dataGood, range, phaseLockTimer, sat->agc.vagc.Erasable[0][RegRNRAD]);
+
+	//Reset after the timestep
+	if (hasLock) hasLock--;
+}
+
+void VHFRangingSystem::SystemTimestep(double simdt)
+{
+	if (IsPowered())
+	{
+		powercb->DrawPower(10.0);
+	}
+}
+
+bool VHFRangingSystem::IsPowered()
+{
+	// Do we have a VHF Ranging System?
+	if (!sat->pMission->CSMHasVHFRanging()) return false;
+
+	if (powercb && powercb->IsPowered() && RangingOffLogic() == false)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool VHFRangingSystem::RangingOffLogic()
+{
+	if (sat->udl.GetRangingSignal1()) return true;
+	if (powerswitch->IsDown() && !sat->udl.GetRangingSignal1() && !sat->udl.GetRangingSignal2()) return true;
+	return false;
+}
+
+// Load
+void VHFRangingSystem::LoadState(char *line) {
+	int one, two;
+
+	sscanf(line + 10, "%d %d %d %lf %lf %lf", &one, &two, &hasLock, &internalrange, &range, &phaseLockTimer);
+	dataGood = (one != 0);
+	isRanging = (two != 0);
+}
+
+// Save
+void VHFRangingSystem::SaveState(FILEHANDLE scn) {
+	char buffer[256];
+
+	sprintf(buffer, "%d %d %d %lf %lf %lf", dataGood, isRanging, hasLock, internalrange, range, phaseLockTimer);
+
+	oapiWriteScenario_string(scn, "VHFRANGING", buffer);
+}
+
+// UP DATA LINK EQUIPMENT
+
+UDL::UDL()
+{
+	for (int i = 0;i < 32;i++)
+	{
+		Relays[i] = false;
+	}
+}
+
+void UDL::Init(Saturn *v)
+{
+	vessel = v;
+}
+
+void UDL::Timestep()
+{
+	if (vessel->UPTLMSwitch2.IsUp() && vessel->UDLCB.IsPowered())
+	{
+		OverrideReset();
+	}
+
+	//sprintf(oapiDebugString(), "K1 %d K17 %d K2 %d K18 %d", Relays[0], Relays[16], Relays[1], Relays[17]);
+}
+
+bool UDL::IsPowered()
+{
+	return (vessel->UDLCB.IsPowered() && vessel->UPTLMSwitch2.IsCenter());
+}
+
+void UDL::Decoder(int uplink_state, int data)
+{
+	//Convert to bitset
+	IntBits = data;
+	//Convert to lines
+	settemp[0] = IntBits[0];
+	settemp[1] = IntBits[1];
+	linestemp[0] = IntBits[2];
+	linestemp[1] = IntBits[3];
+	linestemp[2] = IntBits[4];
+	linestemp[3] = IntBits[5];
+
+	lines[0] = (settemp[1] == false && settemp[0]);
+	lines[1] = (settemp[1] && settemp[0]);
+	lines[2] = (settemp[1] == false && settemp[0] == false);
+	lines[3] = (settemp[1] && settemp[0] == false);
+
+	select.reset();
+	if (uplink_state == 40)
+	{
+		//Salvo reset
+		//What is the actual logic that decides here?
+		if (linestemp[0] == false && linestemp[1] && linestemp[2])
+		{
+			if (linestemp[3] == false)
+			{
+				for (unsigned i = 0;i < 8;i++)
+				{
+					select[i] = true;
+				}
+			}
+			else
+			{
+				for (unsigned i = 8;i < 16;i++)
+				{
+					select[i] = true;
+				}
+			}
+		}
+	}
+	else if (uplink_state == 50)
+	{
+		//Command
+		select.set(linestemp.to_ulong());
+	}
+	EvaluateState();
+	//Reset lines
+	lines.reset();
+	select.reset();
+}
+
+void UDL::EvaluateState()
+{
+	for (unsigned int i = 0;i < 16;i++)
+	{
+		if (select[i] == true)
+		{
+			//Set 1
+			if (lines[0])
+			{
+				SetRelayState(i, 1, true);
+			}
+			//Set 2
+			else if (lines[1])
+			{
+				SetRelayState(i, 2, true);
+			}
+			//Reset 1
+			else if (lines[2])
+			{
+				SetRelayState(i, 1, false);
+			}
+			//Reset 2
+			else if (lines[3])
+			{
+				SetRelayState(i, 2, false);
+			}
+		}
+	}
+}
+
+void UDL::SetRelayState(unsigned int sel, int sys, bool set)
+{
+	if (sys == 1)
+	{
+		if (BankNum1[0][sel] >= 0)
+		{
+			Relays[BankNum1[0][sel]] = set;
+		}
+		if (BankNum1[1][sel] >= 0)
+		{
+			Relays[BankNum1[1][sel]] = set;
+		}
+	}
+	else if (sys == 2)
+	{
+		if (BankNum2[0][sel] >= 0)
+		{
+			Relays[BankNum2[0][sel]] = set;
+		}
+		if (BankNum2[1][sel] >= 0)
+		{
+			Relays[BankNum2[1][sel]] = set;
+		}
+	}
+}
+
+void UDL::OverrideReset()
+{
+	for (int i = 5;i < 32;i++)
+	{
+		Relays[i] = false;
+	}
+}
+
+void UDL::SaveState(FILEHANDLE scn)
+{
+	oapiWriteLine(scn, UDL_START_STRING);
+	papiWriteScenario_boolarr(scn, "BANK1", Relays, 16);
+	papiWriteScenario_boolarr(scn, "BANK2", Relays + 16, 16);
+	oapiWriteLine(scn, UDL_END_STRING);
+}
+
+void UDL::LoadState(FILEHANDLE scn)
+{
+	char *line;
+
+	while (oapiReadScenario_nextline(scn, line)) {
+		if (!strnicmp(line, UDL_END_STRING, sizeof(UDL_END_STRING)))
+			return;
+
+		papiReadScenario_boolarr(line, "BANK1", Relays, 16);
+		papiReadScenario_boolarr(line, "BANK2", Relays + 16, 16);
+	}
+}
+
 // PCM SYSTEM
-PCM::PCM(){
+PCM::PCM()
+{
 	sat = NULL;
 	conn_state = 0;
 	uplink_state = 0; rx_offset = 0; 
@@ -679,7 +1995,17 @@ PCM::PCM(){
 	wsk_error = 0;
 	last_update = 0;
 	last_rx = 0;
-	pcm_rate_override = 0;
+	frame_addr = 0;
+	frame_count = 0;
+	m_socket = INVALID_SOCKET;
+}
+
+PCM::~PCM()
+{
+	if (m_socket != INVALID_SOCKET) {
+		shutdown(m_socket, 2); // Shutdown both streams
+		closesocket(m_socket);
+	}
 }
 
 void PCM::Init(Saturn *vessel){
@@ -689,9 +2015,8 @@ void PCM::Init(Saturn *vessel){
 	mcc_size = 0; mcc_offset = 0;
 	wsk_error = 0;
 	last_update = 0;
-	last_rx = 0;
+	last_rx = MINUS_INFINITY;
 	word_addr = 0;
-	pcm_rate_override = 0;
 	int iResult = WSAStartup( MAKEWORD(2,2), &wsaData );
 	if ( iResult != NO_ERROR ){
 		sprintf(wsk_emsg,"TELECOM: Error at WSAStartup()");
@@ -721,7 +2046,7 @@ void PCM::Init(Saturn *vessel){
 	service.sin_port = htons( 14242 );
 
 	if ( ::bind( m_socket, (SOCKADDR*) &service, sizeof(service) ) == SOCKET_ERROR ) {
-		sprintf(wsk_emsg,"TELECOM: bind() failed: %ld", WSAGetLastError());
+		sprintf(wsk_emsg,"Failed to start CSM telemetry. Please completely exit Orbiter and restart. Please file a bug report if this message persists.");
 		wsk_error = 1;
 		closesocket(m_socket);
 		WSACleanup();
@@ -734,11 +2059,7 @@ void PCM::Init(Saturn *vessel){
 		WSACleanup();
 		return;
 	}
-	if(!registerSocket(m_socket))
-	{
-		sprintf(wsk_emsg,"TELECOM: Failed to register socket %i for cleanup",m_socket);
-		wsk_error = 1;
-	}
+
 	conn_state = 1; // INITIALIZED, LISTENING
 	uplink_state = 0; rx_offset = 0;
 }
@@ -778,6 +2099,13 @@ void PCM::SystemTimestep(double simdt) {
 	return;
 }
 
+bool PCM::LowBitrateLogic()
+{
+	if (sat->udl.GetBitrateLogic1()) return true;
+	if (sat->PCMBitRateSwitch.IsDown() && !sat->udl.GetBitrateLogic1() && !sat->udl.GetBitrateLogic2()) return true;
+	return false;
+}
+
 void PCM::TimeStep(double simt){
 	// This stuff has to happen every timestep, regardless of system status.
 	if(wsk_error != 0){
@@ -797,7 +2125,7 @@ void PCM::TimeStep(double simt){
 	*/
 
 	// Generate PCM datastream
-	if(pcm_rate_override == 1 || (pcm_rate_override == 0 && sat->PCMBitRateSwitch.GetState() == TOGGLESWITCH_DOWN)){
+	if(LowBitrateLogic()){
 		tx_size = (int)((simt - last_update) / 0.005);
 		// sprintf(oapiDebugString(),"Need to send %d bytes",tx_size);
 		if(tx_size > 0){
@@ -813,7 +2141,7 @@ void PCM::TimeStep(double simt){
 		}
 		return; // Don't waste time checking for HBR
 	}
-	if(pcm_rate_override == 2 || (pcm_rate_override == 0 && sat->PCMBitRateSwitch.GetState() == TOGGLESWITCH_UP)){
+	else{
 		tx_size = (int)((simt - last_update) / 0.00015625);
 		// sprintf(oapiDebugString(),"Need to send %d bytes",tx_size);
 		if(tx_size > 0){
@@ -834,37 +2162,27 @@ void PCM::TimeStep(double simt){
 // This function will be called lots of times inside a timestep, so it should go
 // as fast as possible!
 
-unsigned char PCM::scale_data(double data, double low, double high){
-	double step = 0;
-	
+unsigned char PCM::scale_data(double data, double low, double high)
+{
 	// First eliminate cases outside of the scales
 	if(data >= high){ return 0xFF; }
 	if(data <= low){  return 0; }
 	
 	// Now figure step value
-	step = ( ( high - low ) / 256.0);
+	double step = ( ( high - low ) / 253.0);
 	// and return result
-	return static_cast<unsigned char>( ( ( data - low ) / step ) + 0.5 );
+	return static_cast<unsigned char>( ( ( data - low ) / step ) + 1.5 );
 }
 
 // Fetch a telemetry data item from its channel code
 unsigned char PCM::measure(int channel, int type, int ccode){
-	// Status structures.
-	AtmosStatus atm;
-	ECSWaterStatus ws;
-	PrimECSCoolingStatus pcs;
-	SecECSCoolingStatus scs;
-	TankPressures smTankPress;
-	TankQuantities tankQuantities;
-	ACBusStatus acStat;
-	MainBusStatus mainBusStatus;
-	BatteryBusStatus batBusStat;
-	BatteryStatus batteryStatus;
 	SPSStatus spsStatus;
 	FuelCellStatus fcStatus;
 	PyroStatus pyroStatus;
 	SECSStatus secsStatus;
 	RCSStatus rcsStatus;
+
+	unsigned char data = 0;
 
 	switch(type){
 		case TLM_A:  // ANALOG
@@ -876,39 +2194,32 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 2:			// UNKNOWN - HBR ONLY
 							return(0);
 						case 3:			// CO2 PARTIAL PRESS
-							sat->GetAtmosStatus(atm);
-							return(scale_data(atm.CabinCO2MMHG,0,30));
+							return(scale_data(sat->CO2PartPressSensor.Voltage(), 0.0, 5.0));
 						case 4:			// GLY EVAP BACK PRESS
-							return(scale_data(0,0.05,0.25));
+							return(scale_data(sat->GlyEvapBackPressSensor.Voltage(), 0.0, 5.0));
 						case 5:			// UNKNOWN - HBR ONLY
 							return(0);
 						case 6:			// CABIN PRESS
-							sat->GetAtmosStatus(atm);
-							return(scale_data(atm.CabinPressurePSI,0,17));
+							return(scale_data(sat->CabinPressSensor.Voltage(), 0.0, 5.0));
 						case 7:			// UNKNOWN - HBR ONLY
 							return(0);
 						case 8:			// SEC EVAP OUT STEAM PRESS
-							sat->GetSecECSCoolingStatus(scs);
-							return(scale_data(scs.EvaporatorSteamPressurePSI,0.05,0.25));
+							return(scale_data(sat->SecEvapOutSteamPressSensor.Voltage(), 0.0, 5.0));
 						case 9:			// WASTE H20 QTY
-							sat->GetECSWaterStatus(ws);
-							return(scale_data(ws.WasteH2oTankQuantityPercent,0,100)); 
-
+							return(scale_data(sat->WasteH2OQtySensor.Voltage(), 0.0, 5.0));
 						case 10:		// SPS VLV ACT PRESS PRI
 							return(scale_data(0,0,5000));
 						case 11:		// SPS VLV ACT PRESS SEC
 							return(scale_data(0,0,5000));
 						case 12:		// GLY EVAP OUT TEMP
-							sat->GetPrimECSCoolingStatus(pcs);
-							return(scale_data(pcs.EvaporatorOutletTempF,25,75));
+							return(scale_data(sat->GlyEvapOutTempSensor.Voltage(), 0.0, 5.0));
 						case 13:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 14:		// ENG CHAMBER PRESS
 							sat->GetSPSStatus( spsStatus );
 							return(scale_data(spsStatus.chamberPressurePSI, 0, 150));
 						case 15:		// ECS RAD OUT TEMP
-							sat->GetPrimECSCoolingStatus(pcs);
-							return(scale_data(pcs.RadiatorOutletTempF,-50,100));
+							return(scale_data(sat->ECSRadOutTempSensor.Voltage(), 0.0, 5.0));
 						case 16:		// HE TK TEMP
 							return(scale_data(0,-100,200));
 						case 17:		// SM ENG PKG B TEMP
@@ -920,22 +2231,19 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 19:		// SM ENG PKG C TEMP
 							sat->GetRCSStatus( RCS_SM_QUAD_C, rcsStatus );
 							return(scale_data(rcsStatus.PackageTempF, 0, 300));
-
 						case 20:		// SM ENG PKG D TEMP
 							sat->GetRCSStatus( RCS_SM_QUAD_D, rcsStatus );
 							return(scale_data(rcsStatus.PackageTempF, 0, 300));
 						case 21:		// CM HE TK B PRESS
 							sat->GetRCSStatus( RCS_CM_RING_2, rcsStatus );
 							return(scale_data(rcsStatus.HeliumPressurePSI, 0, 5000));
-
 						case 22:		// DOCKING PROBE TEMP
-							return(scale_data(0,-100,300));
+							return(scale_data(sat->DockProbeTempSensor.Voltage(), 0.0, 5.0));
 						case 23:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 24:		// SM HE TK A PRESS
 							sat->GetRCSStatus( RCS_SM_QUAD_A, rcsStatus );
 							return(scale_data(rcsStatus.HeliumPressurePSI, 0, 5000));
-
 						case 25:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 26:		// OX TK 1 QTY -TOTAL AUX
@@ -943,16 +2251,13 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 27:		// SM HE TK B PRESS
 							sat->GetRCSStatus( RCS_SM_QUAD_B, rcsStatus );
 							return(scale_data(rcsStatus.HeliumPressurePSI, 0, 5000));
-
 						case 28:		// OX TK 2 QTY
 							return(scale_data(0,0,60));
 						case 29:		// FU TK 1 QTY -TOTAL AUX
 							return(scale_data(0,0,50));
-
 						case 30:		// SM HE TK C PRESS
 							sat->GetRCSStatus( RCS_SM_QUAD_C, rcsStatus );
 							return(scale_data(rcsStatus.HeliumPressurePSI, 0, 5000));
-
 						case 31:		// FU TK 2 QTY
 							return(scale_data(0,0,60));
 						case 32:		// UNKNOWN - HBR ONLY
@@ -960,140 +2265,121 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 33:		// SM HE TK D PRESS
 							sat->GetRCSStatus( RCS_SM_QUAD_D, rcsStatus );
 							return(scale_data(rcsStatus.HeliumPressurePSI, 0, 5000));
-
 						case 34:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 35:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 36:		// H2 TK 1 PRESS
-							sat->GetTankPressures( smTankPress );
-							return(scale_data(smTankPress.H2Tank1PressurePSI, 0, 350));
+							return(scale_data(sat->H2Tank1PressSensor.Voltage(), 0.0, 5.0));
 						case 37:		// SPS VLV BODY TEMP
-							return(scale_data(0,0,200));
+							return(scale_data(sat->SPSEngVlvTempSensor.Voltage(), 0.0, 5.0));
 						case 38:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 39:		// H2 TK 2 PRESS
-							sat->GetTankPressures( smTankPress );
-							return(scale_data(smTankPress.H2Tank2PressurePSI, 0, 350));
-
+							return(scale_data(sat->H2Tank2PressSensor.Voltage(), 0.0, 5.0));
 						case 40:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 41:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 42:		// O2 TK 2 QTY
-							sat->GetTankQuantities( tankQuantities );
-							return(scale_data(tankQuantities.O2Tank2Quantity * 100.0, 0, 100));
+							return(scale_data(sat->O2Tank2QuantitySensor.Voltage(), 0.0, 5.0));
 						case 43:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 44:		// OX LINE 1 TEMP
-							return(scale_data(0,0,200));
+							return(scale_data(sat->SPSOxidizerLineTempSensor.Voltage(), 0.0, 5.0));
 						case 45:		// SUIT AIR HX OUT TEMP
-							sat->GetAtmosStatus( atm );
-							return(scale_data(atm.SuitTempF, 20, 95));
+							return(scale_data(sat->SuitTempSensor.Voltage(), 0.0, 5.0));
 						case 46:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 47:		// SPS INJECTOR FLANGE TEMP 1
-							return(scale_data(0,0,600));
+							return(scale_data(sat->sce.GetVoltage(2, 9), 0.0, 5.0));
 						case 48:		// PRI RAD IN TEMP
-							return(scale_data(0,55,120));
+							return(scale_data(sat->PriRadInTempSensor.Voltage(), 0.0, 5.0));
 						case 49:		// SPS INJECTOR FLANGE TEMP 2
-							return(scale_data(0,0,600));
-
+							return(scale_data(sat->sce.GetVoltage(2, 10), 0.0, 5.0));
 						case 50:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 51:		// FC 1 COND EXH TEMP
-							sat->GetFuelCellStatus( 1, fcStatus );
-							return(scale_data( fcStatus.CondenserTempF, 145, 250));
+							return(scale_data(sat->sce.GetVoltage(2, 3), 0.0, 5.0));
 						case 52:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 53:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 54:		// O2 TK 1 TEMP
-							return(scale_data(0,-325,80));
+							return(scale_data(sat->O2Tank1TempSensor.Voltage(), 0.0, 5.0));
 						case 55:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 56:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 57:		// O2 TK 2 TEMP
-							return(scale_data(0,-325,80));
+							return(scale_data(sat->O2Tank2TempSensor.Voltage(), 0.0, 5.0));
 						case 58:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 59:		// FU LINE 1 TEMP
-							return(scale_data(0,0,200));
-
+							return(scale_data(sat->SPSFuelLineTempSensor.Voltage(), 0.0, 5.0));
 						case 60:		// H2 TK 1 TEMP
-							return(scale_data(0,-425,-200));
+							return(scale_data(sat->H2Tank1TempSensor.Voltage(), 0.0, 5.0));
 						case 61:		// NUCLEAR PARTICLE DETECTOR TEMP
 							return(scale_data(0,-109,140));
 						case 62:		// NUCLEAR PARTICLE ANALYZER TEMP
 							return(scale_data(0,-109,140));
 						case 63:		// H2 TK 2 TEMP
-							return(scale_data(0,-425,-200));
+							return(scale_data(sat->H2Tank2TempSensor.Voltage(), 0.0, 5.0));
 						case 64:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 65:		// SIDE HS BOND LOC 1 TEMP
 							return(scale_data(0,-260,600));
 						case 66:		// O2 TK 2 PRESS
-							sat->GetTankPressures( smTankPress );
-							return(scale_data(smTankPress.O2Tank2PressurePSI, 50, 1050));
+							return(scale_data(sat->O2Tank2PressSensor.Voltage(), 0, 5));
 						case 67:		// FC 3 RAD IN TEMP
-							return(scale_data(0,-50,300));
+							sat->GetFuelCellStatus(3, fcStatus);
+							return(scale_data(fcStatus.RadiatorTempInF, -50, 300));
 						case 68:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 69:		// FC 3 COND EXH TEMP
-							sat->GetFuelCellStatus( 3, fcStatus );
-							return(scale_data(fcStatus.CondenserTempF, 145, 250));
-
+							return(scale_data(sat->sce.GetVoltage(2, 5), 0.0, 5.0));
 						case 70:		// SIDE HS BOND LOC 2 TEMP
 							return(scale_data(0,-260,600));
 						case 71:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 72:		// FC 1 SKIN TEMP
-							sat->GetFuelCellStatus( 1, fcStatus );
-							return(scale_data(fcStatus.TempF, 80, 550));
+							return(scale_data(sat->sce.GetVoltage(2, 6), 0.0, 5.0));
 						case 73:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 74:		// SIDE HS BOND LOC 3 TEMP
 							return(scale_data(0,-260,600));
 						case 75:		// FC 2 SKIN TEMP
-							sat->GetFuelCellStatus( 2, fcStatus );
-							return(scale_data(fcStatus.TempF, 80, 550));
+							return(scale_data(sat->sce.GetVoltage(2, 7), 0.0, 5.0));
 						case 76:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 77:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 78:		// FC 3 SKIN TEMP
-							sat->GetFuelCellStatus( 3, fcStatus );
-							return(scale_data(fcStatus.TempF, 80, 550));
+							return(scale_data(sat->sce.GetVoltage(2, 8), 0.0, 5.0));
 						case 79:		// SIDE HS BOND LOC 4 TEMP
 							return(scale_data(0,-260,600));
-
 						case 80:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 81:		// POTABLE H20 QTY
-							return(scale_data(0,0,100));
+							return(scale_data(sat->PotH2OQtySensor.Voltage(), 0.0, 5.0));
 						case 82:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 83:		// PIPA +120 VDC
 							return(scale_data(0,85,135));
 						case 84:		// CABIN TEMP
-							sat->GetAtmosStatus(atm);
-							return(scale_data(atm.CabinTempF, 40, 125));
+							return(scale_data(sat->CabinTempSensor.Voltage(), 0.0, 5.0));
 						case 85:		// 3.2 KHz 28V SUPPLY
 							return(scale_data(0,0,31.1));
 						case 86:		// INVERTER 1 TEMP
-							return(scale_data(0,32,248));
+							return(scale_data(sat->sce.GetVoltage(2, 0), 0.0, 5.0));
 						case 87:		// SEC RAD IN TEMP
-							sat->GetSecECSCoolingStatus(scs);
-							return(scale_data(scs.RadiatorInletTempF, 55, 120));
+							return(scale_data(sat->SecRadInTempSensor.Voltage(), 0.0, 5.0));
 						case 88:		// INVERTER 2 TEMP
-							return(scale_data(0,32,248));
+							return(scale_data(sat->sce.GetVoltage(2, 1), 0.0, 5.0));
 						case 89:		// INVERTER 3 TEMP
-							return(scale_data(0,32,248));
-
+							return(scale_data(sat->sce.GetVoltage(2, 2), 0.0, 5.0));
 						case 90:		// SEC RAD OUT TEMP
-							sat->GetSecECSCoolingStatus(scs);
-							return(scale_data(scs.RadiatorOutletTempF, 30, 70));
+							return(scale_data(sat->SecRadOutTempSensor.Voltage(), 0.0, 5.0));
 						case 91:		// IMU 28 VAC 800Hz
 							return(scale_data(0,0,31.1));
 						case 92:		// UNKNOWN - HBR ONLY
@@ -1112,9 +2398,8 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(0);
 						case 99:		// SM HE PRESS/TEMP RATIO B
 							return(scale_data(0,0,100));
-
 						case 100:		// PRI EVAP INLET TEMP
-							return(scale_data(0,35,100));
+							return(scale_data(sat->PriEvapInletTempSensor.Voltage(), 0.0, 5.0));
 						case 101:		// H2O TANK - GLY RES PRESS
 							return(scale_data(0,0,50));
 						case 102:		// SM HE PRESS/TEMP RATIO C
@@ -1133,7 +2418,6 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(scale_data(0,0,100));
 						case 109:		// SCI EXP #6
 							return(scale_data(0,0,100));
-
 						case 110:		// SCI EXP #7
 							return(scale_data(0,0,100));
 						case 111:		// SCI EXP #2
@@ -1143,28 +2427,25 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 113:		// SCI EXP #9
 							return(scale_data(0,0,100));
 						case 114:		// H2O DUMP TEMP
-							return(scale_data(0,0,100));
+							return(scale_data(sat->WasteH2ODumpTempSensor.Voltage(), 0.0, 5.0));
 						case 115:		// SCI EXP #10
 							return(scale_data(0,0,100));
 						case 116:		// SCI EXP #11
 							return(scale_data(0,0,100));
 						case 117:		// SPS FU FEED LINE TEMP
-							sat->GetSPSStatus(spsStatus);
-							return(scale_data(spsStatus.PropellantLineTempF,0,200));
+							return(scale_data(sat->SPSFuelFeedTempSensor.Voltage(), 0.0, 5.0));
 						case 118:		// SCI EXP #12
 							return(scale_data(0,0,100));
 						case 119:		// SCI EXP #13
 							return(scale_data(0,0,100));
-
 						case 120:		// SPS OX FEED LINE TEMP
-							sat->GetSPSStatus(spsStatus);
-							return(scale_data(spsStatus.OxidizerLineTempF,0,200));
+							return(scale_data(sat->SPSOxidizerFeedTempSensor.Voltage(), 0.0, 5.0));
 						case 121:		// SCI EXP #14
 							return(scale_data(0,0,100));
 						case 122:		// SCI EXP #15
 							return(scale_data(0,0,100));
 						case 123:		// FC 2 COND EXH TEMP
-							return(scale_data(0,145,250));
+							return(scale_data(sat->sce.GetVoltage(2, 4), 0.0, 5.0));
 						case 124:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 125:		// UNKNOWN - HBR ONLY
@@ -1179,61 +2460,52 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 129:		// FC 2 RAD OUT TEMP
 							sat->GetFuelCellStatus( 2, fcStatus );
 							return(scale_data(fcStatus.RadiatorTempOutF, -50, 300));
-
 						case 130:		// FC 1 RAD IN TEMP
 							sat->GetFuelCellStatus( 1, fcStatus );
 							return(scale_data(fcStatus.RadiatorTempInF, -50, 300));
-						case 131:		// FC 1 RAD IN TEMP
-							sat->GetFuelCellStatus( 1, fcStatus );
+						case 131:		// FC 2 RAD IN TEMP
+							sat->GetFuelCellStatus( 2, fcStatus );
 							return(scale_data(fcStatus.RadiatorTempInF, -50, 300));
 						case 132:		// FC 3 RAD OUT TEMP
 							sat->GetFuelCellStatus( 3, fcStatus );
 							return(scale_data(fcStatus.RadiatorTempOutF, -50, 300));
 						case 133:		// GLY EVAP OUT STEAM TEMP
-							sat->GetPrimECSCoolingStatus(pcs);
-							return(scale_data(pcs.EvaporatorOutletTempF,20,95));
+							return(scale_data(sat->GlyEvapOutSteamTempSensor.Voltage(), 0.0, 5.0));
 						case 134:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 135:		// URINE DUMP NOZZLE TEMP
-							return(scale_data(0,0,100));
+							return(scale_data(sat->UrineDumpTempSensor.Voltage(), 0.0, 5.0));
 						case 136:		// SM ENG PKG A TEMP
 							sat->GetRCSStatus( RCS_SM_QUAD_A, rcsStatus );
 							return(scale_data(rcsStatus.PackageTempF, 0, 300));
-
 						case 137:		// BAY 3 OX TK SURFACE TEMP
 							return(scale_data(0,-100,200));
 						case 138:		// TM BIAS 2.5 VDC
 							return(scale_data(0,0,5));
 						case 139:		// BAY 5 FU TK SURFACE TEMP
 							return(scale_data(0,-100,200));
-
 						case 140:		// BAY 6 FU TK SURFACE TEMP
 							return(scale_data(0,-100,200));
 						case 141:		// H2 TK 1 QTY
-							return(scale_data(0,0,100));
+							return(scale_data(sat->H2Tank1QuantitySensor.Voltage(), 0.0, 5.0));
 						case 142:		// BAY 2 OX TK SURFACE TEMP
 							return(scale_data(0,-100,200));
 						case 143:		// OX LINE ENTRY SUMP TK TEMP
 							return(scale_data(0,-100,200));
 						case 144:		// H2 TK 2 QTY
-							sat->GetTankQuantities( tankQuantities );
-							return(scale_data(tankQuantities.H2Tank2Quantity * 100.0, 0, 100));
+							return(scale_data(sat->H2Tank2QuantitySensor.Voltage(), 0.0, 5.0));
 						case 145:		// FU LINE ENTRY SUMP TK TEMP
 							return(scale_data(0,-100,200));
 						case 146:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 147:		// O2 TK 1 QTY
-							sat->GetTankQuantities( tankQuantities );
-							return(scale_data(tankQuantities.O2Tank1Quantity * 100.0, 0, 100));
+							return(scale_data(sat->O2Tank1QuantitySensor.Voltage(), 0.0, 5.0));
 						case 148:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 149:		// DOSIMETER RATE
 							return(scale_data(0,0,5));
-
 						case 150:		// O2 TK 1 PRESS
-							sat->GetTankPressures( smTankPress );
-							return(scale_data(smTankPress.O2Tank1PressurePSI, 50, 1050));
-
+							return(scale_data(sat->O2Tank1PressSensor.Voltage(), 0, 5));
 						default:
 							sprintf(sat->debugString(),"MEASURE: UNKNOWN 10-A-%d",ccode);
 							break;
@@ -1242,17 +2514,13 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 				case 11: // S11A
 					switch(ccode){
 						case 1:			// SUIT MANF ABS PRESS
-							sat->GetAtmosStatus(atm);
-							return(scale_data(atm.SuitPressurePSI, 0, 17));
+							return(scale_data(sat->SuitPressSensor.Voltage(), 0.0, 5.0));
 						case 2:			// SUIT COMP DELTA P
-							sat->GetAtmosStatus(atm);
-							// Suit compressor pressure difference
-							return(scale_data(atm.SuitPressurePSI - atm.SuitReturnPressurePSI, 0, 1));
+							return(scale_data(sat->SuitComprDeltaPMeter.Voltage(), 0.0, 5.0));
 						case 3:			// GLY PUMP OUT PRESS
-							return(scale_data(0,0,60));
+							return(scale_data(sat->GlycolPumpOutPressSensor.Voltage(), 0.0, 5.0));
 						case 4:			// ECS SURGE TANK PRESS
-							sat->GetTankPressures( smTankPress );
-							return(scale_data(smTankPress.O2SurgeTankPressurePSI, 50, 1050));
+							return(scale_data(sat->O2SurgeTankPressSensor.Voltage(), 0.0, 5.0));
 						case 5:			// PYRO BUS B VOLTS
 							sat->GetPyroStatus( pyroStatus );
 							return(scale_data(pyroStatus.BusBVoltage, 0, 40 ));
@@ -1263,11 +2531,10 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(0);
 						case 8:			// LES LOGIC BUS A VOLTS
 							sat->GetSECSStatus( secsStatus );
-							return(scale_data( secsStatus.BusBVoltage, 0, 40 ));
-						case 9:			// PYRO BUS A VOLTS
-							sat->GetSECSStatus( secsStatus );
 							return(scale_data( secsStatus.BusAVoltage, 0, 40 ));
-
+						case 9:			// PYRO BUS A VOLTS
+							sat->GetPyroStatus(pyroStatus);
+							return(scale_data(pyroStatus.BusAVoltage, 0, 40 ));
 						case 10:		// SPS HE TK PRESS
 							return(scale_data(sat->GetSPSPropellant()->GetHeliumPressurePSI(), 0, 5000));
 						case 11:		// SPS OX TK PRESS
@@ -1275,9 +2542,9 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 12:		// SPS FU TK PRESS
 							return(scale_data(sat->GetSPSPropellant()->GetPropellantPressurePSI(), 0, 250));
 						case 13:		// GLY ACCUM QTY
-							return(scale_data(0,0,100));
+							return(scale_data(sat->GlycolAccumQtySensor.Voltage(), 0.0, 5.0));
 						case 14:		// ECS O2 FLOW O2 SUPPLY MANF
-							return(scale_data(0,0.2,1));
+							return(scale_data(sat->ECSO2FlowO2SupplyManifoldSensor.Voltage(), 0.0, 5.0));
 						case 15:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 16:		// DOSIMETER 2 RADIATION
@@ -1288,7 +2555,6 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(scale_data(0,0.1,10000));
 						case 19:		// PROTON CT RATE CHAN 3
 							return(scale_data(0,0.1,10000));
-
 						case 20:		// PROTON CT RATE CHAN 4
 							return(scale_data(0,0.1,10000));
 						case 21:		// CM HE MANIF 1 PRESS
@@ -1312,30 +2578,27 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							sat->GetRCSStatus( RCS_SM_QUAD_D, rcsStatus );
 							return(scale_data(rcsStatus.PropellantPressurePSI, 0, 300));
 						case 29:		// FC 1 N2 PRESS
-							return(scale_data(0,0,75));
-
+							return(scale_data(sat->FCN2PressureSensor1.Voltage(), 0.0, 5.0));
 						case 30:		// FC 2 N2 PRESS
-							return(scale_data(0,0,75));
+							return(scale_data(sat->FCN2PressureSensor2.Voltage(), 0.0, 5.0));
 						case 31:		// FU/OX VLV 1 POS
-							return(scale_data(0,0,90));
+							return(scale_data(sat->SPSEngine.GetInjectorValvePosition(1), 0.0, 90.0));
 						case 32:		// FU/OX VLV 2 POS
-							return(scale_data(0,0,90));
+							return(scale_data(sat->SPSEngine.GetInjectorValvePosition(2), 0.0, 90.0));
 						case 33:		// FU/OX VLV 3 POS
-							return(scale_data(0,0,90));
+							return(scale_data(sat->SPSEngine.GetInjectorValvePosition(3), 0.0, 90.0));
 						case 34:		// FU/OX VLV 4 POS
-							return(scale_data(0,0,90));
+							return(scale_data(sat->SPSEngine.GetInjectorValvePosition(4), 0.0, 90.0));
 						case 35:		// FC 3 N2 PRESS
-							return(scale_data(0,0,75));
+							return(scale_data(sat->FCN2PressureSensor3.Voltage(), 0.0, 5.0));
 						case 36:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 37:		// SUIT-CABIN DELTA PRESS
-							sat->GetAtmosStatus( atm );
-							return(scale_data((atm.SuitPressureMMHG - atm.CabinPressureMMHG) / 25.4, -5, 5));
+							return(scale_data(sat->SuitCabinDeltaPressSensor.Voltage(), 0.0, 5.0));
 						case 38:		// ALPHA CT RATE CHAN 1
 							return(scale_data(0,0.1,10000));
 						case 39:		// SM HE MANF A PRESS
 							return(scale_data(0,0,400));
-
 						case 40:		// SM HE MANF B PRESS
 							return(scale_data(0,0,400));
 						case 41:		// ALPHA CT RATE CHAN 2
@@ -1351,12 +2614,11 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 46:		// SM HE MANF C PRESS
 							return(scale_data(0,0,400));
 						case 47:		// LM HEATER CURRENT
-							return(scale_data(0,0,10));
+							return(scale_data(sat->sce.GetVoltage(1, 7), 0.0, 5.0));
 						case 48:		// PCM HI LEVEL 85 PCT REF
 							return(scale_data(0,0,5));
 						case 49:		// PCM LO LEVEL 15 PCT REF
 							return(scale_data(0,0,1));
-
 						case 50:		// USB RCVR PHASE ERR
 							return(scale_data(0,-90000,90000));
 						case 51:		// ANGLE OF ATTACK
@@ -1366,29 +2628,25 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 53:		// TRUNNION CDU DAC OUT
 							return(scale_data(0,-10,10));
 						case 54:		// IG 1X RSVR OUT SIN
-							return(scale_data(0,-50,50));
+							return(scale_data(sat->imu.getResolverSineGimbal().y, 0.0, 5.0));
 						case 55:		// O2 SUPPLY MANF PRESS
-							return(scale_data(0,0,150));
+							return(scale_data(sat->O2SupplyManifPressSensor.Voltage(), 0.0, 5.0));
 						case 56:		// AC BUS 2 PH A VOLTS
-							sat->GetACBusStatus( acStat, 2 );
-							return(scale_data(acStat.Phase1Voltage, 0, 150));
+							return(scale_data(sat->sce.GetVoltage(3, 1), 0.0, 5.0));
 						case 57:		// MAIN BUS A VOLTS
-							sat->GetMainBusStatus( mainBusStatus );
-							return(scale_data(mainBusStatus.MainBusAVoltage, 0, 45));
+							return scale_data(sat->sce.GetVoltage(0, 0), 0.0, 5.0);
 						case 58:		// MAIN BUS B VOLTS
-							sat->GetMainBusStatus( mainBusStatus );
-							return(scale_data(mainBusStatus.MainBusBVoltage, 0, 45));
+							return scale_data(sat->sce.GetVoltage(0, 1), 0.0, 5.0);
 						case 59:		// IG 1X RSVR OUT COS
-							return(scale_data(0,130,50));
-
+							return(scale_data(sat->imu.getResolverCosineGimbal().y, 0.0, 5.0));
 						case 60:		// MG 1X RSVR OUT SIN
-							return(scale_data(0,-50,50));
+							return(scale_data(sat->imu.getResolverSineGimbal().z, 0.0, 5.0));
 						case 61:		// MG 1X RSVR OUT COS
-							return(scale_data(0,130,50));
+							return(scale_data(sat->imu.getResolverCosineGimbal().z, 0.0, 5.0));
 						case 62:		// OG 1X RSVR OUT SIN
-							return(scale_data(0,-50,50));
+							return(scale_data(sat->imu.getResolverSineGimbal().x, 0.0, 5.0));
 						case 63:		// OG 1X RSVR OUT COS
-							return(scale_data(0,130,50));
+							return(scale_data(sat->imu.getResolverCosineGimbal().x, 0.0, 5.0));
 						case 64:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 65:		// UNKNOWN - HBR ONLY
@@ -1396,63 +2654,43 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 66:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 67:		// FC 1 O2 PRESS
-							sat->GetFuelCellStatus( 1, fcStatus );
-							return(scale_data(fcStatus.O2PressurePSI, 0, 75));
+							return scale_data(sat->FCO2PressureSensor1.Voltage(), 0.0, 5.0);
 						case 68:		// FC 2 O2 PRESS
-							sat->GetFuelCellStatus( 2, fcStatus );
-							return(scale_data(fcStatus.O2PressurePSI, 0, 75));
+							return scale_data(sat->FCO2PressureSensor2.Voltage(), 0.0, 5.0);
 						case 69:		// FC 3 O2 PRESS
-							sat->GetFuelCellStatus( 3, fcStatus );
-							return(scale_data(fcStatus.O2PressurePSI, 0, 75));
-
+							return scale_data(sat->FCO2PressureSensor3.Voltage(), 0.0, 5.0);
 						case 70:		// FC 1 H2 PRESS
-							sat->GetFuelCellStatus( 1, fcStatus );
-							return(scale_data(fcStatus.H2PressurePSI, 0, 75));
+							return scale_data(sat->FCH2PressureSensor1.Voltage(), 0.0, 5.0);
 						case 71:		// FC 2 H2 PRESS
-							sat->GetFuelCellStatus( 2, fcStatus );
-							return(scale_data(fcStatus.H2PressurePSI, 0, 75));
+							return scale_data(sat->FCH2PressureSensor2.Voltage(), 0.0, 5.0);
 						case 72:		// FC 3 H2 PRESS
-							sat->GetFuelCellStatus( 3, fcStatus );
-							return(scale_data(fcStatus.H2PressurePSI, 0, 75));
+							return scale_data(sat->FCH2PressureSensor3.Voltage(), 0.0, 5.0);
 						case 73:		// BAT CHARGER AMPS
-							sat->GetBatteryStatus( batteryStatus );
-							return(scale_data(batteryStatus.BatteryChargerCurrent, 0, 5));
+							return scale_data(sat->sce.GetVoltage(1, 0), 0.0, 5.0);
 						case 74:		// BAT A CUR
-							sat->GetBatteryStatus( batteryStatus );
-							return(scale_data( batteryStatus.BatteryACurrent, 0, 100));
+							return scale_data(sat->sce.GetVoltage(1, 1), 0.0, 5.0);
 						case 75:		// BAT RELAY BUS VOLTS
-							sat->GetBatteryBusStatus(batBusStat);
-							return(scale_data(batBusStat.BatteryRelayBusVoltage,0,45));
+							return scale_data(sat->sce.GetVoltage(0, 4), 0.0, 5.0);
 						case 76:		// FC 1 CUR
-							sat->GetFuelCellStatus( 1, fcStatus );
-							return(scale_data(fcStatus.Current, 0, 100));
+							return scale_data(sat->sce.GetVoltage(1, 4), 0.0, 5.0);
 						case 77:		// FC 1 H2 FLOW
-							sat->GetFuelCellStatus( 1, fcStatus );
-							return(scale_data(fcStatus.H2FlowLBH, 0, 0.2));
+							return scale_data(sat->FCH2FlowSensor1.Voltage(), 0, 5.0);
 						case 78:		// FC 2 H2 FLOW
-							sat->GetFuelCellStatus( 2, fcStatus );
-							return(scale_data(fcStatus.H2FlowLBH, 0, 0.2));
+							return scale_data(sat->FCH2FlowSensor2.Voltage(), 0, 5.0);
 						case 79:		// FC 3 H2 FLOW
-							sat->GetFuelCellStatus( 3, fcStatus );
-							return(scale_data(fcStatus.H2FlowLBH, 0, 0.2));
-
+							return scale_data(sat->FCH2FlowSensor3.Voltage(), 0, 5.0);
 						case 80:		// FC 1 O2 FLOW
-							sat->GetFuelCellStatus( 1, fcStatus );
-							return(scale_data(fcStatus.O2FlowLBH, 0, 1.6));
+							return scale_data(sat->FCO2FlowSensor1.Voltage(), 0, 5.0);
 						case 81:		// FC 2 O2 FLOW
-							sat->GetFuelCellStatus( 2, fcStatus );
-							return(scale_data(fcStatus.O2FlowLBH, 0, 1.6));
+							return scale_data(sat->FCO2FlowSensor2.Voltage(), 0, 5.0);
 						case 82:		// FC 3 O2 FLOW
-							sat->GetFuelCellStatus( 3, fcStatus );
-							return(scale_data(fcStatus.O2FlowLBH, 0, 1.6));
+							return scale_data(sat->FCO2FlowSensor3.Voltage(), 0, 5.0);
 						case 83:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 84:		// FC 2 CUR
-							sat->GetFuelCellStatus( 2, fcStatus );
-							return(scale_data(fcStatus.Current, 0, 100));
+							return scale_data(sat->sce.GetVoltage(1, 5), 0.0, 5.0);
 						case 85:		// FC 3 CUR
-							sat->GetFuelCellStatus( 3, fcStatus );
-							return(scale_data(fcStatus.Current, 0, 100));
+							return scale_data(sat->sce.GetVoltage(1, 6), 0.0, 5.0);
 						case 86:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 87:		// PRI GLY FLOW RATE
@@ -1461,17 +2699,14 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(0);
 						case 89:		// UNKNOWN - HBR ONLY
 							return(0);
-
 						case 90:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 91:		// BAT BUS A VOLTS
-							sat->GetBatteryBusStatus( batBusStat );
-							return(scale_data(batBusStat.BatBusAVoltage, 0, 45));
+							return scale_data(sat->sce.GetVoltage(0, 2), 0.0, 5.0);
 						case 92:		// SM FU MANF A PRESS
 							return(scale_data(0,0,400));
 						case 93:		// BAT BUS B VOLTS
-							sat->GetBatteryBusStatus( batBusStat );
-							return(scale_data(batBusStat.BatBusBVoltage, 0, 45));
+							return scale_data(sat->sce.GetVoltage(0, 3), 0.0, 5.0);
 						case 94:		// SM FU MANF B PRESS
 							return(scale_data(0,0,400));
 						case 95:		// UNKNOWN - HBR ONLY
@@ -1484,7 +2719,6 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(0);
 						case 99:		// UNKNOWN - HBR ONLY
 							return(0);
-
 						case 100:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 101:		// UNKNOWN - HBR ONLY
@@ -1504,12 +2738,9 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 108:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 109:		// BAT B CUR
-							sat->GetBatteryStatus( batteryStatus );
-							return(scale_data(batteryStatus.BatteryBCurrent, 0, 100));
-
+							return scale_data(sat->sce.GetVoltage(1, 2), 0.0, 5.0);
 						case 110:		// BAT C CUR
-							sat->GetBatteryStatus( batteryStatus );
-							return(scale_data(batteryStatus.BatteryCCurrent, 0, 100));
+							return scale_data(sat->sce.GetVoltage(1, 3), 0.0, 5.0);
 						case 111:		// SM FU MANF C PRESS
 							return(scale_data(0,0,400));
 						case 112:		// SM FU MANF D PRESS
@@ -1525,15 +2756,13 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 117:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 118:		// SEC EVAP OUT LIQ TEMP
-							sat->GetSecECSCoolingStatus(scs);
-							return(scale_data(scs.EvaporatorOutletTempF, 25, 75));
+							return(scale_data(sat->SecEvapOutLiqTempSensor.Voltage(), 0.0, 5.0));
 						case 119:		// SENSOR EXCITATION 5V
 							return(scale_data(0,0,9));
-
 						case 120:		// SENSOR EXCITATION 10V
 							return(scale_data(0,0,15));
 						case 121:		// USB RCVR AGC VOLTAGE
-							return(scale_data(0,-130,-50));
+							return(scale_data(sat->usb.rcvr_agc_voltage, 0, 100)); //this should be changed to a 0-5V range not %
 						case 122:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 123:		// UNKNOWN - HBR ONLY
@@ -1549,9 +2778,7 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 128:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 129:		// SEC GLY ACCUM QTY
-							sat->GetSecECSCoolingStatus(scs);
-							return(scale_data(scs.AccumulatorQuantityPercent, 0, 100));
-
+							return(scale_data(sat->SecGlycolAccumQtySensor.Voltage(), 0.0, 5.0));
 						case 130:		// SM HE MANF D PRESS
 							return(scale_data(0,0,400));
 						case 131:		// UNKNOWN - HBR ONLY
@@ -1572,7 +2799,6 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(0);
 						case 139:		// UNKNOWN - HBR ONLY
 							return(0);
-
 						case 140:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 141:		// UNKNOWN - HBR ONLY
@@ -1588,13 +2814,11 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 146:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 147:		// AC BUS 1 PH A VOLTS
-							sat->GetACBusStatus( acStat, 1 );
-							return(scale_data(acStat.Phase1Voltage, 0, 150));
+							return(scale_data(sat->sce.GetVoltage(3, 0), 0.0, 5.0));
 						case 148:		// SCE POS SUPPLY VOLTS
 							return(scale_data(0,0,30));
 						case 149:		// UNKNOWN - HBR ONLY
 							return(0);
-
 						case 150:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 151:		// UNKNOWN - HBR ONLY
@@ -1608,18 +2832,15 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 155:		// CM HE TK A TEMP
 							sat->GetRCSStatus( RCS_CM_RING_1, rcsStatus );
 							return(scale_data(rcsStatus.HeliumTempF, 0, 300));
-
 						case 156:		// CM HE TK B TEMP
 							sat->GetRCSStatus( RCS_CM_RING_2, rcsStatus );
 							return(scale_data(rcsStatus.HeliumTempF, 0, 300));
-
 						case 157:		// SEC GLY PUMP OUT PRESS
-							return(scale_data(0,0,60));
+							return(scale_data(sat->SecGlyPumpOutPressSensor.Voltage(), 0.0, 5.0));
 						case 158:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 159:		// UNKNOWN - HBR ONLY
 							return(0);
-
 						case 160:		// UNKNOWN - HBR ONLY
 							return(0);
 						case 161:		// OX SM/ENG INTERFACE P
@@ -1644,7 +2865,6 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							return(0);
 						case 169:		// DOSIMETER 1 RADIATION
 							return(scale_data(0,0,1000));
-
 						case 170:		// UNKNOWN - HBR ONLY
 						case 171:		// UNKNOWN - HBR ONLY
 						case 172:		// UNKNOWN - HBR ONLY
@@ -1655,7 +2875,6 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 177:		// UNKNOWN - HBR ONLY
 						case 178:		// UNKNOWN - HBR ONLY
 						case 179:		// UNKNOWN - HBR ONLY
-
 						case 180:		// UNKNOWN - HBR ONLY
 							return(0);
 
@@ -1667,19 +2886,19 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 				case 12: // S12A
 					switch(ccode){
 						case 1:			// MGA SERVO ERR IN PHASE
-							return(scale_data(0,-2.5,2.5));
+							return(scale_data(sat->imu.getResolverPhaseError().x,-2.5,2.5));
 						case 2:			// IGA SERVO ERR IN PHASE
-							return(scale_data(0,-2.5,2.5));
+							return(scale_data(sat->imu.getResolverPhaseError().y,-2.5,2.5));
 						case 3:			// OGA SERVO ERR IN PHASE
-							return(scale_data(0,-2.5,2.5));
+							return(scale_data(sat->imu.getResolverPhaseError().z,-2.5,2.5));
 						case 4:			// ROLL ATT ERR
-							return(scale_data(0,-50,50));
+							return(scale_data(sat->eda.GetConditionedRollAttErr(), 0.0, 5.0));
 						case 5:			// SCS PITCH BODY RATE
-							return(scale_data(0,-10,10));
+							return(scale_data(sat->eda.GetInstPitchAttRate(), 0.0, 5.0));
 						case 6:			// SCS YAW BODY RATE
-							return(scale_data(0,-10,10));
+							return(scale_data(sat->eda.GetInstYawAttRate(), 0.0, 5.0));
 						case 7:			// SCS ROLL BODY RATE
-							return(scale_data(0,-50,50));
+							return(scale_data(sat->eda.GetInstRollAttRate(), 0.0, 5.0));
 						case 8:			// PITCH GIMBL POS 1 OR 2
 							return(scale_data(0,-5,5));
 						case 9:			// CM X-AXIS ACCEL
@@ -1727,9 +2946,9 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 4:			// UNKNOWN - HBR ONLY
 							return(0);
 						case 5:			// PITCH ATT ERR
-							return(scale_data(0,-15,15));
+							return(scale_data(sat->eda.GetConditionedPitchAttErr(), 0.0, 5.0));
 						case 6:			// YAW ATT ERR
-							return(scale_data(0,-15,15));
+							return(scale_data(sat->eda.GetConditionedYawAttErr(), 0.0, 5.0));
 						case 7:			// ASTRO 1 RESPIR
 							return(scale_data(0,-5,5));
 						case 8:			// ASTRO 2 RESPIR
@@ -1786,7 +3005,12 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							   6 = MASTER CAUTION WARNING ON
 							   8 = RAD FLOW CONT SYS 1 OR 2
 								*/
-							return(0);
+							data |= ((sat->sce.GetVoltage(0, 13) > 2.5) << 2);
+							data |= ((sat->sce.GetVoltage(0, 12) > 2.5) << 4);
+							data |= ((sat->sce.GetVoltage(0, 14) > 2.5) << 5);
+							data |= ((sat->sce.GetVoltage(0, 5) > 2.5) << 7);
+
+							return data;
 						case 5:			// SCI EXP #18
 							return(0);
 						case 6:			// SCI EXP #19
@@ -1820,14 +3044,26 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							   6 = CREW ABORT B
 							   7 = EDS ABORT A
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.CrewAbortA << 2);
+							data |= (secsStatus.EDSAbortLogicOutputB << 3);
+							data |= (secsStatus.CrewAbortB << 5);
+							data |= (secsStatus.EDSAbortLogicOutputA << 6);
+							return data;
 						case 14:
 							/* 1 = EDS ABORT VOTE 1
 							   2 = EDS ABORT VOTE 2
 							   4 = EDS ABORT VOTE 3
 							   5 = DSE TAPE MOTION
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.EDSAbortLogicInput1 << 0);
+							data |= (secsStatus.EDSAbortLogicInput2 << 1);
+							data |= (secsStatus.EDSAbortLogicInput3 << 3);
+							data |= (sat->dataRecorder.TapeMotion() << 4);
+							return data;
 						case 15:
 							/*	2 = IMU HTR +28 VDC
 							    3 = CMC OPERATE +28 VDC
@@ -1835,7 +3071,11 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							    6 = CSM-LM LOCK RING SEP RELAY A
 								7 = CSM-LM LOCK RING SEP RELAY B
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.CSMLEMLockRingSepRelaySignalA << 5);
+							data |= (secsStatus.CSMLEMLockRingSepRelaySignalB << 6);
+							return data;
 						case 16:		// SCI EXP #16
 							return(0);
 						case 17:		// SCI EXP #24
@@ -1858,7 +3098,13 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							   7 = CM RCS PRESS SIG A
 							   8 = TRANS CTL +Y CMD
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.CMSMSepRelayCloseA << 0);
+							data |= (secsStatus.RCSActivateSignalA << 2);
+							data |= (secsStatus.SLASepRelayA << 4);
+							data |= (secsStatus.CMRCSPressureSignalA << 6);
+							return data;
 						case 23:
 							/* 1 = CM-SM SEP RELAY B
 							   3 = SCS CHANNEL ENABLE RCS B
@@ -1866,15 +3112,24 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							   6 = TRANS CTL -Y CMD
 							   7 = SLA SEP RELAY B
 							   8 = TRANS CTL +Z CMD
-								*/
-							return(0);
+								*/;
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.CMSMSepRelayCloseB << 0);
+							data |= (secsStatus.RCSActivateSignalB << 2);
+							data |= (secsStatus.CMRCSPressureSignalB << 4);
+							data |= (secsStatus.SLASepRelayB << 6);
+							return data;
 						case 24:
 							/* 1 = FWD HS JET A
 							   2 = TRANS CTL -Z CMD
 							   3 = DIRECT RCS #1
 							   4 = DIRECT RCS #2
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.FwdHeatshieldJettA << 0);
+							return data;
 						case 25:
 							/* 1 = LIMIT CYCLE
 							   3 = MANUAL ATT PITCH ACCEL CMD
@@ -1888,7 +3143,10 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 						case 26:
 							/* 5 = FWD HS JET B
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.FwdHeatshieldJettB << 4);
+							return data;
 						case 27: // ZEROES
 							return(0);
 						case 28:
@@ -1902,13 +3160,23 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							   5 = MAIN CHUTE DISC RELAY A
 							   8 = MAIN DEPLOY RELAY A
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.DrogueSepRelayA << 0);
+							data |= (secsStatus.MainChuteDiscRelayA << 4);
+							data |= (secsStatus.MainDeployRelayA << 7);
+							return data;
 						case 30:
 							/* 3 = MAIN DEPLOY RELAY B
 							   6 = DROGUE SEP RELAY B
 							   8 = MAIN CHUTE DISC RELAY B
 								*/
-							return(0);
+							sat->GetSECSStatus(secsStatus);
+
+							data |= (secsStatus.MainDeployRelayB << 2);
+							data |= (secsStatus.DrogueSepRelayB << 5);
+							data |= (secsStatus.MainChuteDiscRelayB << 7);
+							return data;
 						case 31: // ZEROES
 							return(0);
 						case 32:
@@ -1923,7 +3191,13 @@ unsigned char PCM::measure(int channel, int type, int ccode){
 							   5 = BMAG MODE SW-YAW ATT 1 RT 2
 							   6 = BMAG MODE SW-YAW RATE 2
 								*/
-							return(0);
+							data |= ((sat->sce.GetVoltage(0, 6) > 2.5) << 0);
+							data |= ((sat->sce.GetVoltage(0, 7) > 2.5) << 1);
+							data |= ((sat->sce.GetVoltage(0, 8) > 2.5) << 2);
+							data |= ((sat->sce.GetVoltage(0, 9) > 2.5) << 3);
+							data |= ((sat->sce.GetVoltage(0, 10) > 2.5) << 4);
+							data |= ((sat->sce.GetVoltage(0, 11) > 2.5) << 5);
+							return data;
 						default:
 							sprintf(sat->debugString(),"MEASURE: UNKNOWN 11-E-%d",ccode);
 							break;
@@ -2035,7 +3309,7 @@ void PCM::generate_stream_lbr(){
 	switch(word_addr){
 		case 0: // SYNC 1
 			// Trigger telemetry END PULSE
-			sat->agc.GenerateDownrupt();
+			sat->agc.RaiseInterrupt(ApolloGuidance::Interrupt::DOWNRUPT);
 			// And continue
 			tx_data[tx_offset] = 05;
 			break;
@@ -2281,7 +3555,7 @@ void PCM::generate_stream_lbr(){
 			break;
 		case 20:
 			// Trigger telemetry END PULSE
-			sat->agc.GenerateDownrupt();
+			sat->agc.RaiseInterrupt(ApolloGuidance::Interrupt::DOWNRUPT);
 			// and continue
 			switch(frame_count){
 				case 0: // 10DP1 
@@ -2557,11 +3831,11 @@ void PCM::generate_stream_lbr(){
 	if(word_addr > 39){
 		word_addr = 0;
 		frame_addr++;
-		if(frame_addr > 4){
+		if(frame_addr > 49){
 			frame_addr = 0;
 		}
 		frame_count++;
-		if(frame_count > 5){
+		if(frame_count > 4){
 			frame_count = 0;
 		}
 	}
@@ -2877,7 +4151,7 @@ void PCM::generate_stream_hbr(){
 			data = (sat->agc.GetOutputChannel(034)&077400)>>8;
 			tx_data[tx_offset] = data; 
 			// Trigger telemetry END PULSE
-			sat->agc.GenerateDownrupt();			
+			sat->agc.RaiseInterrupt(ApolloGuidance::Interrupt::DOWNRUPT);
 			break;
 		case 40:
 			switch(frame_count){
@@ -3668,8 +4942,7 @@ void PCM::perform_io(double simt){
 			if (mcc_size > 0) {
 				// sprintf(oapiDebugString(), "MCCSIZE %d LRX %f LRXINT %f", mcc_size, last_rx, ((simt - last_rx) / 0.005));
 				// Should we recieve?
-				// (Using 0.005 went too fast?)
-				if ((fabs(simt - last_rx) / 0.05) < 1 || sat->agc.IsUpruptActive()) {
+				if ((fabs(simt - last_rx) / 0.1) < 1 || sat->agc.InterruptPending(ApolloGuidance::Interrupt::UPRUPT)) {
 					return; // No
 				}
 				last_rx = simt;
@@ -3726,7 +4999,7 @@ void PCM::perform_io(double simt){
 				}
 			}
 			// Should we recieve?
-			if ((fabs(simt - last_rx) / 0.005) < 1 || sat->agc.IsUpruptActive()) {			
+			if ((fabs(simt - last_rx) / 0.005) < 1 || sat->agc.InterruptPending(ApolloGuidance::Interrupt::UPRUPT)) {
 				return; // No
 			}
 			last_rx = simt;
@@ -3845,13 +5118,11 @@ void PCM::handle_uplink() {
 			sat->UPTLMSwitch.GetState() == TOGGLESWITCH_DOWN) {
 			rx_offset = 0; uplink_state = 0; break;
 		}
-		// Must be in vAGC mode
-		if (sat->agc.Yaagc) {
-			// Move to INLINK
-			sat->agc.vagc.Erasable[0][045] = cmc_uplink_wd;
-			// Cause UPRUPT
-			sat->agc.GenerateUprupt();
-		}
+		// Move to INLINK
+		sat->agc.vagc.Erasable[0][045] = cmc_uplink_wd;
+		// Cause UPRUPT
+		sat->agc.RaiseInterrupt(ApolloGuidance::Interrupt::UPRUPT);
+
 		//sprintf(oapiDebugString(),"CMC UPLINK DATA %05o",cmc_uplink_wd);
 		rx_offset = 0; uplink_state = 0;
 	}
@@ -3859,142 +5130,11 @@ void PCM::handle_uplink() {
 
 	case 30: // CTE UPDATE CMD
 		rx_offset = 0; uplink_state = 0; break;
-
 	case 40: // RTC SALVO CMD
-		switch (rx_data[rx_offset]) {
-		case 030: // LATCH RELAYS FOR RESET 1
-			rx_offset = 0; uplink_state = 0; break;
-		case 032: // RESET SALVO 1
-				  // SENDS RTC-COMMANDS
-				  // 00 04 20 10 14 02,16 06 12 22,26 32,36
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 070: // LATCH RELAYS FOR RESET 2
-			rx_offset = 0; uplink_state = 0; break;
-		case 072: // RESET SALVO 2
-				  // SENDS SENDS RTC-COMMANDS
-				  // 40,50 44,54,60 64,70 74 42,46 52,56 62,66 72,76
-			rx_offset = 0; uplink_state = 0; break;
-
-		default:
-			sprintf(sat->debugString(), "UNKNOWN RTC SALVO CMD %o", rx_data[rx_offset]);
-			rx_offset = 0; uplink_state = 0;
-			break;
-		}
-		break;
-
 	case 50: // RTC CMD
-		switch (rx_data[rx_offset]) {
-		case 00: // ABORT LT A OFF
-		{
-			sat->cws.UplinkTestState &= 012;
-			rx_offset = 0; uplink_state = 0;
-		}
-		break;
-		case 01: // ABORT LT A ON
-		{
-			sat->cws.UplinkTestState |= 001;
-			rx_offset = 0; uplink_state = 0;
-		}
-		break;
-		case 04: // CREW ALERT OFF
-		{
-			sat->cws.UplinkTestState &= 003;
 
-			rx_offset = 0; uplink_state = 0;
-		}
-		break;
-		case 05: // CREW ALERT ON
-		{
-			sat->cws.UplinkTestState |= 010;
-			rx_offset = 0; uplink_state = 0;
-		}
-		break;
-		case 06: // ABORT LT B OFF
-		{
-			sat->cws.UplinkTestState &= 011;
-			rx_offset = 0; uplink_state = 0;
-		}
-		break;
-		case 07: // ABORT LT B ON
-		{
-			sat->cws.UplinkTestState |= 002;
-			rx_offset = 0; uplink_state = 0;
-		}
-		break;
-
-		case 010: // ACE CMC ZERO DISABLE
-		case 011: // ACE CMC ZERO ENABLE
-		case 014: // ACE CMC ONE DISABLE
-		case 015: // ACE CMC ONE ENABLE
-				  // Ignore these
-			rx_offset = 0; uplink_state = 0;
-			break;
-
-		case 022: // LATCH RELAYS FOR VHF RANGING CONTROL
-		case 023: // RANGING DISABLE
-		case 026: // RANGING RESET
-		case 027: // RANGING ENABLE
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 032: // LATCH RELAYS FOR R/T PCM CONTROL
-		case 033: // SAME
-		case 036: // R/T PCM RESET
-		case 037: // R/T PCM 1024 ON (IF 32 LATCHED) or R/T PCM OFF (IF 33 LATCHED)
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 040: // LATCH RELAYS FOR UNIFIED S-BAND SYSTEM CONTROL
-		case 041: // SAME
-		case 042: // SAME
-		case 043: // SAME
-		case 044: // FM OFF, TAPE OFF
-		case 045: // FM ON, TAPE ON
-		case 046: // POWER AMP RESET (IF 42 LATCHED), POWER AMP OFF (IF 43 LATCHED)
-		case 047: // POWER AMP HIGH (IF 42 LATCHED), POWER AMP LOW (IF 43 LATCHED)
-		case 050: // USB MODE RESET 
-		case 051: // BACKUP VOICE FM OFF
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 052: // LATCH RELAYS FOR DSE PLAYBACK MODE CONTROL
-		case 053: // SELECT LM PLAYBACK DATA
-		case 056: // PLAYBACK MODE RESET
-		case 057: // SELECT CSM PLAYBACK DATA
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 062: // LATCH RELAYS FOR DSE CONTROL
-		case 063: // SAME
-		case 064: // LATCH RELAYS FOR PCM DOWNTELEMETRY RATE CONTROL
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 065: // DOWNTLM MODE LBR
-			pcm_rate_override = 1;
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 066: // DSE RESET (IF 62 LATCHED), DSE OFF (IF 63 LATCHED)
-		case 067: // DSE RECORD (IF 62 LATCHED), DSE PLAYBACK (IF 63 LATCHED)
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 070: // DOWNTLM MODE RESET
-			pcm_rate_override = 0;
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 071: // DOWNTLM MODE HBR
-			pcm_rate_override = 2;
-			rx_offset = 0; uplink_state = 0; break;
-
-		case 072: // LATCH RELAYS FOR DSE TAPE CONTROL
-		case 073: // SAME
-		case 074: // ANTENNA SELECT RESET
-		case 075: // ANTENNA SELECT OMNI "D" 
-		case 076: // DSE TAPE RESET (IF 72 LATCHED), DSE TAPE STOP (IF 73 LATCHED)
-		case 077: // DSE TAPE FORWARD (IF 72 LATCHED), DSE TAPE REWIND (IF 73 LATCHED)
-			rx_offset = 0; uplink_state = 0; break;
-
-		default:
-			sprintf(sat->debugString(), "UNKNOWN RTC COMMAND %o", rx_data[rx_offset]);
-			rx_offset = 0; uplink_state = 0;
-			break;
-		}
+		sat->udl.Decoder(uplink_state, rx_data[rx_offset]);
+		rx_offset = 0; uplink_state = 0;
 		break;
 	}
 }
@@ -4057,173 +5197,848 @@ void DSEChunk::Erase( const DSEChunkType dataType )
 	chunkValidBytes = 0;
 }
 
-DSE::DSE() :
-	tapeSpeedInchesPerSecond( 0.0 ),
-	desiredTapeSpeed( 0.0 ),
-	tapeMotion( 0.0 ),
-	state( STOPPED )
+DSE::DSE()
 {
-	lastEventTime = 0;
+	sat = NULL;
+	ACbreaker = NULL;
+	DCbreaker = NULL;
+
+	tapeSpeed = 0.0;
+	tapePosition = 0.0;
+	desiredTapeSpeed = 0.0;
+	motorDirection = 0.0;
+
+	K1 = false;
+	K2 = false;
+	K3 = false;
+	K4 = false;
+	K5 = false;
+	K6 = false;
+	K7 = false;
+	slowClutch = false;
+	fastClutch = false;
+
+	FWD = false;
+	REW = false;
+	RCD = false;
+	PLAY = false;
+	CSMPCM = false;
+	LMPCM = false;
+	LBR = false;
+	HBR = false;
+
+	record = false;
+	playback = false;
 }
 
 DSE::~DSE()
 {
 }
 
-void DSE::Init(Saturn *vessel)
+void DSE::Init(Saturn *vessel, CircuitBrakerSwitch *accb, CircuitBrakerSwitch *dccb)
 {
 	sat = vessel;
+	ACbreaker = accb;
+	DCbreaker = dccb;
 }
+
+bool DSE::IsACPowered()
+{
+	if (ACbreaker->Voltage() > SP_MIN_ACVOLTAGE)
+	{
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool DSE::IsDCPowered()
+{
+	if (DCbreaker->IsPowered())
+	{
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+const double tapeLength = 27144.0; //inches, 2262 ft
+const double tapeAccel = 30.0;
 
 bool DSE::TapeMotion()
 {
-	switch (state)
+	if (tapeSpeed != 0.0)
 	{
-	case STOPPED:
-	case STARTING_PLAY:
-	case STARTING_RECORD:
-		return false;
-
-	default:
 		return true;
 	}
+	return false;
 }
 
-const double playSpeed = 120.0;
-const double hbrRecord = 15.0;
-const double lbrRecord = 3.75;
-
-void DSE::Play()
+bool DSE::EndOfTapeREW()
 {
-	if ( state != PLAYING || desiredTapeSpeed < playSpeed  )
+	if (tapePosition <= 0.0 && K1)
 	{
-		desiredTapeSpeed = playSpeed;
-		state = STARTING_PLAY;
-	} else
-		state = PLAYING;
+		return true;
+	}
+	return false;
 }
 
-void DSE::Stop()
+bool DSE::EndOfTapeFWD()
 {
-	if ( state != STOPPED || desiredTapeSpeed > 0.0  )
+	if (tapePosition >= tapeLength && !K1)
 	{
-		desiredTapeSpeed = 0.0;
-		state = STOPPING;
-	} else
-		state = STOPPED;
+		return true;
+	}
+	return false;
 }
 
-void DSE::Record( bool hbr )
+void DSE::SwitchLogic()
 {
-	double tapeSpeed = hbr ? hbrRecord : lbrRecord;
-	if ( state != RECORDING || tapeSpeedInchesPerSecond != tapeSpeed )
+	//Input logic
+
+	//Forward switch
+	if (!IsDCPowered())
 	{
-		desiredTapeSpeed = tapeSpeed;
-		
-		if ( desiredTapeSpeed > tapeSpeedInchesPerSecond )
+		FWD = false;
+		REW = false;
+	}
+	else if (!sat->udl.GetTapeRecorderFWDLogic1() && !sat->udl.GetTapeRecorderFWDLogic2()) //Reset (Reset/Reset)
+	{
+		if (sat->TapeRecorderForwardSwitch.GetState() == 2)
 		{
-			state = STARTING_RECORD;
+			FWD = true;
+			REW = false;
 		}
-		else if ( desiredTapeSpeed < tapeSpeedInchesPerSecond )
+		else if (sat->TapeRecorderForwardSwitch.GetState() == 0)
 		{
-			state = SLOWING_RECORD;
+			FWD = false;
+			REW = true;
 		}
 		else
 		{
-			state = RECORDING;
+			FWD = false;
+			REW = false;
 		}
-	} else
-		state = RECORDING;
+	}
+	else if (!sat->udl.GetTapeRecorderFWDLogic1() && sat->udl.GetTapeRecorderFWDLogic2()) //Forward (Reset/Set)
+	{
+		FWD = true;
+		REW = false;
+	}
+	else if (sat->udl.GetTapeRecorderFWDLogic1() && sat->udl.GetTapeRecorderFWDLogic2()) //Rewind (Set/Set)
+	{
+		FWD = false;
+		REW = true;
+	}
+	else //Stop (Set/Reset)
+	{
+		FWD = false;
+		REW = false;
+	}
+
+	//Record switch
+	if (!FWD)
+	{
+		RCD = false;
+		PLAY = false;
+	}
+	else if (!sat->udl.GetTapeRecorderRCDLogic1() && !sat->udl.GetTapeRecorderRCDLogic2()) //(Reset (Reset/Reset)
+	{
+		if (sat->TapeRecorderRecordSwitch.GetState() == 2)
+		{
+			RCD = true;
+			PLAY = false;
+		}
+		else if (sat->TapeRecorderRecordSwitch.GetState() == 0)
+		{
+			RCD = false;
+			PLAY = true;
+		}
+		else
+		{
+			RCD = false;
+			PLAY = false;
+		}
+	}
+	else if (!sat->udl.GetTapeRecorderRCDLogic1() && sat->udl.GetTapeRecorderRCDLogic2()) //Record (Reset/Set)
+	{
+		RCD = true;
+		PLAY = false;
+	}
+	else if (sat->udl.GetTapeRecorderRCDLogic1() && sat->udl.GetTapeRecorderRCDLogic2()) //Playback (Set/Set)
+	{
+		RCD = false;
+		PLAY = true;
+	}
+	else //Off (Set/Reset)
+	{
+		RCD = false;
+		PLAY = false;
+	}
+
+	//PCM switch
+	if (!PLAY)
+	{
+		CSMPCM = false;
+		LMPCM = false;
+	}
+	else if (!sat->udl.GetTapeRecorderPCMLogic1() && !sat->udl.GetTapeRecorderPCMLogic2()) //Reset (Reset/Reset)
+	{
+		if (sat->TapeRecorderPCMSwitch.IsDown())
+		{
+			CSMPCM = false;
+			LMPCM = true; //Forces 60/120 ips playback
+		}
+		else
+		{
+			CSMPCM = true; //Allows playback based on recorded bitrate (not implemented yet)
+			LMPCM = false;
+		}
+	}
+	else if (!sat->udl.GetTapeRecorderPCMLogic1() && sat->udl.GetTapeRecorderPCMLogic2()) //PCM/ANLG (Reset/Set)
+	{
+		CSMPCM = true; //Allows playback based on recorded bitrate (not implemented yet)
+		LMPCM = false;
+	}
+	else //LM PCM (Set/XX)
+	{
+		CSMPCM = false;
+		LMPCM = true; //Forces 60/120 ips playback
+	}
+
+	//LBR switch
+	if (!RCD)
+	{
+		LBR = false;
+		HBR = false;
+	}
+	else if (!sat->udl.GetBitrateLogic1() && !sat->udl.GetBitrateLogic2()) //Reset (Reset/Reset)
+	{
+		if (sat->PCMBitRateSwitch.IsDown())
+		{
+			LBR = true;
+			HBR = false;
+		}
+		else
+		{
+			LBR = false;
+			HBR = true;
+		}
+	}
+	else if (!sat->udl.GetBitrateLogic1() && sat->udl.GetBitrateLogic2()) //HBR (Reset/Set)
+	{
+		LBR = false;
+		HBR = true;
+	}
+	else //LBR (Set/XX)
+	{
+		LBR = true;
+		HBR = false;
+	}
 }
 
-const double tapeAccel = 30.0;
-
-void DSE::TimeStep( double simt, double simdt )
+void DSE::RelayLogic()
 {
-	/// \todo forward/backward motion
-	/// \todo high/low bitrate
+	//Relay logic
 
-	switch ( state )
+	//Rew/Fwd Relay
+	if (REW)
 	{
-	case STOPPED:
-		if (!sat->TapeRecorderForwardSwitch.IsCenter()) {
-			if (sat->TapeRecorderRecordSwitch.IsUp()) {
-				Record(true);
-			} else if (sat->TapeRecorderRecordSwitch.IsDown()) {
-				Play();
+		K1 = true;
+	}
+	else if (FWD)
+	{
+		K1 = false;
+	}
+
+	//Power Relay
+	if (EndOfTapeREW() || EndOfTapeFWD())
+	{
+		K7 = false;
+	}
+	else if (FWD || REW)
+	{
+		K7 = true;
+	}
+
+	//Electronics Relay
+	if (K7 && (RCD || PLAY))
+	{
+		K3 = true;
+	}
+	else if (!K7 || (!RCD && !PLAY))
+	{
+		K3 = false;
+	}
+
+	//Play/Record Relays
+	if (PLAY)
+	{
+		K4 = true;
+		K5 = true;
+	}
+	else if (RCD)
+	{
+		K4 = false;
+		K5 = false;
+	}
+
+	if (CSMPCM)
+	{
+		K6 = false;
+	}
+	else if (LMPCM)
+	{
+		K6 = true;
+	}
+
+	if (K3 && K4 && !K6)
+	{
+		K2 = true;
+	}
+	else if (K3 && K4 && K6)
+	{
+		K2 = false;
+	}
+}
+
+void DSE::ClutchLogic()
+{
+	if (K7 && !K1) //Tape is moving forward
+	{
+		if (!K3) //Not playing or recording
+		{
+			fastClutch = true;
+			slowClutch = false;
+		}
+		else if (K3 && !K4) //Record
+		{
+			if (LBR)
+			{
+				fastClutch = false;
+				slowClutch = false;
+			}
+			else if (HBR)
+			{
+				fastClutch = false;
+				slowClutch = true;
 			}
 		}
-		break;
-
-	case PLAYING:
-		if (sat->TapeRecorderForwardSwitch.IsCenter() || sat->TapeRecorderRecordSwitch.IsCenter()) {
-			Stop();
-		} else if (sat->TapeRecorderRecordSwitch.IsUp()) {
-			Record(true);
-		}
-		break;
-
-	case RECORDING:
-		if (sat->TapeRecorderForwardSwitch.IsCenter() || sat->TapeRecorderRecordSwitch.IsCenter()) {
-			Stop();
-		} else if (sat->TapeRecorderRecordSwitch.IsDown()) {
-			Play();
-		}
-		break;
-
-	case STARTING_PLAY:
-		tapeSpeedInchesPerSecond += tapeAccel * simdt;
-		if ( tapeSpeedInchesPerSecond >= desiredTapeSpeed )
+		else if (K3 && K4) //Playback
 		{
-			tapeSpeedInchesPerSecond = desiredTapeSpeed;
-			state = PLAYING;
+			if (K6) //LM PCM
+			{
+				fastClutch = true;
+				slowClutch = false;
+			}
+			else if (!K6) //PCM/ANLG (Set to fast clutch for now, this would normally depend on recorded bitrate)
+			{
+				fastClutch = true;
+				slowClutch = false;
+			}
 		}
-		break;
-
-	case STARTING_RECORD:
-		tapeSpeedInchesPerSecond += tapeAccel * simdt;
-		if ( tapeSpeedInchesPerSecond >= desiredTapeSpeed )
-		{
-			tapeSpeedInchesPerSecond = desiredTapeSpeed;
-			state = RECORDING;
-		}
-		break;
-
-	case SLOWING_RECORD:
-		tapeSpeedInchesPerSecond -= tapeAccel * simdt;
-		if ( tapeSpeedInchesPerSecond <= desiredTapeSpeed )
-		{
-			tapeSpeedInchesPerSecond = desiredTapeSpeed;
-			state = RECORDING;
-		}
-		break;
-
-	case STOPPING:
-		tapeSpeedInchesPerSecond -= tapeAccel * simdt;
-		if ( tapeSpeedInchesPerSecond <= 0.0 )
-		{
-			tapeSpeedInchesPerSecond = 0.0;
-			state = STOPPED;
-		}
-		break;
-
-	default:
-		break;
 	}
-	lastEventTime = simt;
-	//sprintf(oapiDebugString(), "DSE tapeSpeedips %lf desired %lf tapeMotion %lf state %i", tapeSpeedInchesPerSecond, desiredTapeSpeed, tapeMotion, state);
+	else if (K7 && K1) //Tape is moving in reverse
+	{
+		fastClutch = true;
+		slowClutch = false;
+	}
+}
+
+void DSE::TimeStep(double simdt)
+{
+	//Switch logic
+	SwitchLogic();
+
+	//Relay logic
+	RelayLogic();
+
+	//Clutch logic
+	ClutchLogic();
+
+	//Tape motion logic
+	if (IsACPowered() && K7)
+	{
+		if (FWD)
+		{
+			motorDirection = 1.0;
+		}
+		else if (REW)
+		{
+			motorDirection = -1.0;
+		}
+		else
+		{
+			motorDirection = 0.0;
+		}
+	}
+	else
+	{
+		motorDirection = 0.0;
+	}
+
+	//Tape speed logic
+	double commandedSpeed{}, cmd, pos;
+
+	if (!FWD && !REW)
+	{
+		commandedSpeed = 0.0;
+	}
+	else if (!fastClutch && !slowClutch)
+	{
+		commandedSpeed = 3.75;
+	}
+	else if (fastClutch && !slowClutch)
+	{
+		commandedSpeed = 120.0;
+	}
+	else if (!fastClutch && slowClutch)
+	{
+		commandedSpeed = 15.0;
+	}
+
+	//Mission check
+	if (sat->pMission->IsJMission())
+	{
+		commandedSpeed = commandedSpeed / 2.0;
+	}
+
+	//Head logic
+	if (K3)
+	{
+		if (K4)
+		{
+			playback = true;
+			record = false;
+		}
+		else
+		{
+			playback = false;
+			record = true;
+		}
+	}
+
+	desiredTapeSpeed = commandedSpeed * motorDirection;
+
+	//Tape acceleration logic
+	cmd = desiredTapeSpeed - tapeSpeed;
+	if (abs(cmd) > tapeAccel * simdt)
+	{
+		pos = sign(desiredTapeSpeed - tapeSpeed) * tapeAccel * simdt;
+	}
+	else
+	{
+		pos = cmd;
+	}
+
+	tapeSpeed += pos;
+
+	tapePosition += tapeSpeed * simdt;
+
+	if (tapePosition <= 0.0)
+	{
+		tapePosition = 0.0;
+		tapeSpeed = 0.0;
+	}
+	else if (tapePosition >= tapeLength)
+	{
+		tapePosition = tapeLength;
+		tapeSpeed = 0.0;
+	}
+
+	//sprintf(oapiDebugString(), "K1 %i K2 %i K3 %i K4 %i K5 %i K6 %i K7 %i", K1, K2, K3, K4, K5, K6, K7);
+	//sprintf(oapiDebugString(), "tapeSpeed %lf desired %lf position %lf motor %lf tapeMotion %i EndREW %i K1 %i K3 %i K4 %i K5 %i K7 %i PCM %i LBR %i FWD %i REW %i RCD %i PLAY %i fastclutch %i slowclutch %i", tapeSpeed, desiredTapeSpeed, tapePosition, motorDirection, TapeMotion(), EndOfTapeREW(), K1, K3, K4, K5, K7, CSMPCM, LBR, FWD, REW, RCD, PLAY, fastClutch, slowClutch);
+}
+
+void DSE::SystemTimestep(double simdt)
+{
+	if (IsDCPowered())
+	{
+		DCbreaker->DrawPower(3.1);
+	}
+
+	if (IsACPowered() && tapeSpeed != 0.0)
+	{
+		if (tapeSpeed != desiredTapeSpeed)
+		{
+			ACbreaker->DrawPower(70.0); //Increased load when accelerating
+		}
+		else
+		{
+			ACbreaker->DrawPower(30.0); //Steady state load
+		}
+	}
 }
 
 void DSE::LoadState(char *line) {
-	
+
 	/// \todo DSE Chunks
 
-	sscanf(line + 12, "%lf %lf %lf %i %lf", &tapeSpeedInchesPerSecond, &desiredTapeSpeed, &tapeMotion, &state, &lastEventTime);
+	int inttemp[9];
+	sscanf(line + 12, "%lf %lf %d %d %d %d %d %d %d %d %d", &tapeSpeed, &tapePosition, &inttemp[0], &inttemp[1], &inttemp[2], &inttemp[3], &inttemp[4], &inttemp[5], &inttemp[6], &inttemp[7], &inttemp[8]);
+	K1 = (inttemp[0] != 0);
+	K2 = (inttemp[1] != 0);
+	K3 = (inttemp[2] != 0);
+	K4 = (inttemp[3] != 0);
+	K5 = (inttemp[4] != 0);
+	K6 = (inttemp[5] != 0);
+	K7 = (inttemp[6] != 0);
+	fastClutch = (inttemp[7] != 0);
+	slowClutch = (inttemp[8] != 0);
 }
 
 void DSE::SaveState(FILEHANDLE scn) {
 	char buffer[256];
 
-	sprintf(buffer, "%lf %lf %lf %i %lf", tapeSpeedInchesPerSecond, desiredTapeSpeed, tapeMotion, state, lastEventTime); 
+	sprintf(buffer, "%lf %lf %d %d %d %d %d %d %d %d %d", tapeSpeed, tapePosition, K1, K2, K3, K4, K5, K6, K7, fastClutch, slowClutch);
 	oapiWriteScenario_string(scn, "DATARECORDER", buffer);
+}
+
+// Rendezvous Radar Transponder System
+// there is a connector, CSM_RRTto_LM_RRConnector, which is a member of the saturn class, that is recieving the radar RF properties from the LEM which is doing the sending.
+
+RNDZXPDRSystem::RNDZXPDRSystem()
+{
+	sat = NULL;
+	lem = NULL;
+	TestOperateSwitch = NULL;
+	HeaterPowerSwitch = NULL;
+	RRT_LeftSystemTestRotarySwitch = NULL;
+	RRT_RightSystemTestRotarySwitch = NULL;
+	RRT_FLTBusCB = NULL;
+}
+
+RNDZXPDRSystem::~RNDZXPDRSystem()
+{
+	sat->CSM_RRTto_LM_RRConnector.Disconnect();
+}
+
+void RNDZXPDRSystem::Init(Saturn *vessel, CircuitBrakerSwitch *PowerCB, ToggleSwitch *RNDZXPDRSwitch, ThreePosSwitch *Panel100RNDZXPDRSwitch, RotationalSwitch *LeftSystemTestRotarySwitch, RotationalSwitch *RightSystemTestRotarySwitch)
+{
+	sat = vessel;
+	if (!lem){
+		VESSEL *lm = sat->agc.GetLM();
+		if (lm) {
+			lem = (static_cast<LEM*>(lm));
+		}
+	}
+
+	TestOperateSwitch = RNDZXPDRSwitch;
+	HeaterPowerSwitch = Panel100RNDZXPDRSwitch;
+	RRT_LeftSystemTestRotarySwitch = LeftSystemTestRotarySwitch;
+	RRT_RightSystemTestRotarySwitch = LeftSystemTestRotarySwitch;
+	RRT_FLTBusCB = PowerCB;
+
+	RCVDfreq = 0.0;
+	RCVDpow = 0.0;
+	RCVDgain = 0.0;
+	RCVDPhase = 0.0;
+
+	XPDRon = false;
+	XPDRheaterOn = false;
+
+	RadarDist = 0.0;
+
+	RCVDPowerdB = 0.0;
+	XMITpower = 0.240; //watts
+
+	if (!(sat->CSM_RRTto_LM_RRConnector.connectedTo))
+	{
+		sat->CSM_RRTto_LM_RRConnector.ConnectTo(GetVesselConnector(lem, VIRTUAL_CONNECTOR_PORT, RADAR_RF_SIGNAL));
+	}
+}
+
+unsigned char RNDZXPDRSystem::GetScaledRFPower()
+{
+	const double min_value = 0;
+	const double max_value = 0.250;
+	
+	if(XPDRon)
+	{ 
+		return static_cast<unsigned char>(((XMITpower - min_value) / (max_value - min_value) * 148) + 107); //2.1 to 5.0V, scaled to 0x00 to 0xFF range
+	}
+	else
+	{
+		return NULL;
+	}	
+}
+
+unsigned char RNDZXPDRSystem::GetScaledAGCPower()
+{
+	const double min_value = 18.0;
+	const double max_value = 122.0;
+
+	if (XPDRon && (haslock == LOCKED))
+	{
+		return static_cast<unsigned char>((abs(RCVDPowerdB)-min_value)/(max_value - min_value)*229); //0.0 to 4.5V, scaled to 0x00 to 0xFF range
+	}
+	else
+	{
+		return NULL;
+	}
+}
+
+unsigned char RNDZXPDRSystem::GetScaledFreqLock()
+{
+	if (XPDRon && (haslock == LOCKED))
+	{
+		return static_cast<unsigned char>((lockTimer/1.3)*229); //0.0 to 4.5V, scaled to 0x00 to 0xFF range
+	}
+	else if (XPDRon && (haslock == UNLOCKED))
+	{
+		return static_cast<unsigned char>(20.0); //Signal Search Mode.
+	}
+	else
+	{
+		return NULL;
+	}
+}
+
+double RNDZXPDRSystem::GetCSMGain(double theta, double phi)
+{
+
+	//values from AOH LM volume 2
+
+	const double gainMin = -32.0;
+	const double gainMax = 6.0;
+
+	const double ThetaXPDR = 85.0*RAD; //15 deg forward
+	const double PhiXPDR = 141.8*RAD; //
+
+	double gain;
+
+	double AngleMap = sqrt(((theta - ThetaXPDR)*(theta - ThetaXPDR)) + ((phi - PhiXPDR)*(phi - PhiXPDR))); 
+	
+	gain = cos(AngleMap/2*RAD)*cos(AngleMap / 2 * RAD); //close enough
+
+	gain = gain * (gainMax - gainMin) + gainMin;
+
+
+
+
+	return gain;
+}
+
+void RNDZXPDRSystem::SendRF()
+{
+	if (XPDRon && !XPDRtest && (haslock == LOCKED))//act like a transponder
+	{
+		sat->CSM_RRTto_LM_RRConnector.SendRF(RCVDfreq*(240.0 / 241.0), XMITpower, RNDZXPDRGain, 0.0);
+	}
+	else //act like a radar reflector, this is also a function of orientation and skin temperature of the CSM, but this should work.
+	{
+		sat->CSM_RRTto_LM_RRConnector.SendRF(RCVDfreq, (pow(10.0, RCVDPowerdB / 10.0) / 1000)*0.85*((sin(theta*RAD) + 1) / 2), 12.0, 0.0); //should give a radar cross section of ~5m^2 side on, ~=5kM range
+	}
+}
+
+void RNDZXPDRSystem::TimeStep(double simdt)
+{
+	//this block of code checks to see if the LEM has somehow been deleted mid sceneriao, and sets the lem pointer to null
+	bool isLem = false;
+
+	for (unsigned int i = 0; i < oapiGetVesselCount(); i++)
+	{
+		OBJHANDLE hVessel = oapiGetVesselByIndex(i);
+		VESSEL* pVessel = oapiGetVesselInterface(hVessel);
+		if (utils::IsVessel(pVessel, utils::LEM))
+		{
+			isLem = true;
+		}
+	}
+
+	if (!isLem)
+	{
+		lem = NULL;
+		haslock = UNLOCKED;
+		sat->CSM_RRTto_LM_RRConnector.Disconnect();
+	}
+	//
+
+	//get a pointer to the lem
+	if (!lem){
+		VESSEL *lm = sat->agc.GetLM();
+		if (lm) {
+			lem = (static_cast<LEM*>(lm));
+		}
+	}
+
+	///
+	/// TODO: make heater heat, should be on for 15min before switching RRT on.
+	///
+
+	//make sure the power's on to the heater and the transponder
+	if (RRT_FLTBusCB->Voltage() > 25.0) //spec minimum for the RRT system
+	{
+		if ((HeaterPowerSwitch->GetState() == THREEPOSSWITCH_CENTER))
+		{
+		XPDRon = false;
+		XPDRheaterOn = false;
+		XPDRtest = false;
+		}
+		else if ((HeaterPowerSwitch->GetState() == THREEPOSSWITCH_UP) && (TestOperateSwitch->GetState() == TOGGLESWITCH_DOWN)) 
+		{
+			XPDRon = true;
+			XPDRheaterOn = true;
+			XPDRtest = false;
+		}
+		else if ((HeaterPowerSwitch->GetState() == THREEPOSSWITCH_UP) && (TestOperateSwitch->GetState() == TOGGLESWITCH_UP))
+		{
+			XPDRon = true;
+			XPDRheaterOn = true;
+			XPDRtest = true;
+		}
+		else if (HeaterPowerSwitch->GetState() == THREEPOSSWITCH_DOWN)
+		{
+			XPDRon = false;
+			XPDRheaterOn = true;
+			XPDRtest = false;
+		}
+	}
+	else
+	{
+		XPDRon = false;
+		XPDRheaterOn = false;
+		XPDRtest = false;
+	}
+
+	if (!XPDRon)
+	{
+		haslock = UNLOCKED;
+		lockTimer = 0.0;
+	}
+
+	//sprintf(oapiDebugString(), "RRT_FLTBusCB Current = %lf A; Voltage = %lf V", RRT_FLTBusCB->Current(), RRT_FLTBusCB->Voltage());
+
+	if (lem) //do transpondery things
+	{
+		if (!(sat->CSM_RRTto_LM_RRConnector.connectedTo))
+		{
+			sat->CSM_RRTto_LM_RRConnector.ConnectTo(GetVesselConnector(lem, VIRTUAL_CONNECTOR_PORT, RADAR_RF_SIGNAL));
+		}
+
+		//sprintf(oapiDebugString(),"Frequency Received: %lf MHz", RCVDfreq);
+		//sprintf(oapiDebugString(), "LEM RR Gain Received: %lf", RCVDgain);
+
+		sat->GetGlobalPos(csmPos);
+		sat->GetRotationMatrix(CSMRot);
+		lem->GetGlobalPos(lemPos);
+
+		R = csmPos - lemPos;
+		U_R = unit(R);
+
+		U_R_RR = unit(tmul(CSMRot, -U_R)); // calculate the pointing vector from the CSM to the LM in the CSM's local frame
+		U_R_RR = _V(U_R_RR.z, U_R_RR.x, -U_R_RR.y); //swap out Orbiter's axes for the Apollo CSM's
+
+		theta = acos(U_R_RR.x); //calculate the azmuth about the csm local frame
+		phi = atan2(U_R_RR.y, -U_R_RR.z); //calculate the elevation about the csm local frame
+
+		if (phi < 0)
+		{
+			phi += RAD * 360;
+		}
+		//sprintf(oapiDebugString(), "Theta: %lf, Phi: %lf", theta*DEG, phi*DEG);
+
+		RadarDist = length(R);
+		//sprintf(oapiDebugString(), "LEM-CSM Distance: %lfm", RadarDist);
+
+		RNDZXPDRGain = RNDZXPDRSystem::GetCSMGain(theta, phi);
+		//sprintf(oapiDebugString(), "RNDZXPDRGain = %lf dBi", RNDZXPDRGain);
+
+		RNDZXPDRGain = pow(10, (RNDZXPDRGain / 10)); //convert to ratio from dB
+
+		if (RadarDist > 80.0*0.3048)
+		{
+			RCVDPowerdB = RCVDgain * RNDZXPDRGain * RCVDpow*pow((C0 / (RCVDfreq * 1000000)) / (4 * PI*RadarDist), 2); //watts
+			RCVDPowerdB = RFCALC_W2dBm(RCVDPowerdB); //convert to dBm
+		}
+		else
+		{
+			RCVDPowerdB = -130; //technicially dB should decrease linearly with decreasing log(distance) as we enter the Rayleigh Region, but this works maybe simulate this better later
+		}
+
+		if ((RCVDPowerdB > -122.0) && XPDRon)
+		{
+			if (lockTimer < 1.3)
+			{
+				lockTimer += simdt;
+			}
+			else
+			{
+				haslock = LOCKED;
+			}
+		}
+		else
+		{
+			haslock = UNLOCKED;
+			lockTimer = 0.0;
+		}
+
+		if (XPDRtest)
+		{
+			haslock = LOCKED;
+			lockTimer = 0.0;
+			RCVDPowerdB = -103; //simulated 200nm range for self-test
+		}
+
+		//sprintf(oapiDebugString(), "Power Receved: %lfdB ,Lock Timer: %lfsec", RCVDPowerdB, lockTimer);
+
+		RNDZXPDRSystem::SendRF();
+	}
+}
+
+void RNDZXPDRSystem::SystemTimestep(double simdt)
+{
+	double XPDRpowerDraw = 70.5; //watts
+	double heater = 14.0; //watts
+
+	if (RRT_FLTBusCB->Voltage() > 25.0) //spec minimum for the RRT system
+	{
+		if (HeaterPowerSwitch->GetState() == THREEPOSSWITCH_UP)
+		{
+			RRT_FLTBusCB->DrawPower(XPDRpowerDraw + heater);
+		}
+		else if (HeaterPowerSwitch->GetState() == THREEPOSSWITCH_DOWN)
+		{
+			RRT_FLTBusCB->DrawPower(heater);
+		}
+
+		//if (haslock == LOCKED)
+		//{
+			//send voltages to proper gauges.
+		//}
+	}
+}
+
+void RNDZXPDRSystem::LoadState(char *line)
+{
+	sscanf(line + 14, "%i %lf %lf %lf %lf %lf", &haslock, &lockTimer, &RCVDfreq, &RCVDpow, &RCVDgain, &RCVDPhase);
+}
+
+void RNDZXPDRSystem::SaveState(FILEHANDLE scn)
+{
+	char buffer[256];
+
+	sprintf(buffer, "%i %lf %lf %lf %lf %lf", haslock, lockTimer, RCVDfreq, RCVDpow, RCVDgain, RCVDPhase);
+
+	oapiWriteScenario_string(scn, "RNDZXPDRSystem", buffer);
+}
+
+void CTE::Init(CircuitBrakerSwitch* mna, CircuitBrakerSwitch* mnb)
+{
+	cte_mna = mna;
+	cte_mnb = mnb;
+}
+
+bool CTE::IsPowered()
+{
+	return cte_mna->Voltage() > SP_MIN_DCVOLTAGE || cte_mnb->Voltage() > SP_MIN_DCVOLTAGE;
+}
+
+bool CTE::TimingSignal()
+{
+	return IsPowered();
 }

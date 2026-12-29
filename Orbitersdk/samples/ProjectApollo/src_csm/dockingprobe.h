@@ -61,15 +61,15 @@ public:
 		         Sound &undocksound, Sound &dockfailedsound, PanelSDK &p);
 	virtual ~DockingProbe();
 
+	void Init(Saturn *s);
 	double GetStatus() { return Status; }
 	bool IsDocked() { return Docked; }
+	bool InCabin();
 	bool IsHardDocked();
 	bool IsExtended() { return (Status == DOCKINGPROBE_STATUS_EXTENDED); };
 	bool IsRetracted() { return (Status == DOCKINGPROBE_STATUS_RETRACTED); };
 	void SetEnabled(bool e) { Enabled = e; }
 	bool IsEnabled() { return Enabled; };
-	void SetIgnoreNextDockEvent() { IgnoreNextDockEvent = 1; };
-	void SetIgnoreNextDockEvents(int n) { IgnoreNextDockEvent = n; };
 	void DockEvent(int dock, OBJHANDLE connected);
 	void TimeStep(double simt, double simdt);
 	void SystemTimestep(double simdt);
@@ -77,7 +77,6 @@ public:
 	void SaveState(FILEHANDLE scn);
 	void LoadState(FILEHANDLE scn);
 	void WireTo(e_object *a, e_object *b) { DCPower.WireToBuses(a, b); };
-	void SetRealism(int r) { Realism = r; };
 
 protected:
 	void DoFirstTimeStep();
@@ -87,7 +86,7 @@ protected:
 	double CollisionDetection(VECTOR3 prbP, VECTOR3 prbD, VECTOR3 drgV, VECTOR3 drgA);
 	bool IsPowered() { return DCPower.Voltage() > SP_MIN_DCVOLTAGE; };
 
-	int Realism;
+	Saturn *saturn;
 	bool Enabled;
 	double Status;
 	int ExtendingRetracting;
@@ -100,6 +99,9 @@ protected:
 	Saturn *OurVessel;
 	bool FirstTimeStepDone;
 	bool UndockNextTimestep;
+
+	h_Radiator *DockProbe;
+	h_HeatExchanger *DockProbeHX;
 
 	///
 	/// Number of docking events to ignore. This is required in special cases, such as LEM creation, and

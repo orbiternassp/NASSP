@@ -24,7 +24,7 @@
 
 #define IMUMATH_C
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <math.h>
@@ -57,6 +57,15 @@ double IMU::gyroPulsesToRad(int pulses) {
 
 int IMU::radToGyroPulses(double angle) {
 	return (int)((angle * 2097152.0) / TWO_PI);
+}
+
+void IMU::clampTo2pi(double angle) {
+	if (angle >= TWO_PI) {
+		angle -= TWO_PI;
+	}
+	if (angle < 0.0) {
+		angle += TWO_PI;
+	}
 }
 
 MATRIX3 IMU::getRotationMatrixX(double angle) {

@@ -23,7 +23,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -35,12 +35,12 @@
 #include "toggleswitch.h"
 #include "apolloguidance.h"
 #include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
+#include "CSMcomputer.h"
+#include "iu.h"
 #include "saturn.h"
 #include "ioChannels.h"
 #include "tracer.h"
+#include "Mission.h"
 
 //FILE *PanelsdkLogFile;
 
@@ -126,35 +126,102 @@ void Saturn::SystemsInit() {
 	FuelCellHeaters[1] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2HEATER");
 	FuelCellHeaters[2] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3HEATER");
 
-	SetPipeMaxFlow("HYDRAULIC:O2FUELCELLINLET1", 10. / LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2FUELCELLINLET2", 10. / LBH);
+	FuelCellO2Manifold[0] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD");
+	FuelCellO2Manifold[1] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD");
+	FuelCellO2Manifold[2] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3MANIFOLD");
 
-	SetPipeMaxFlow("HYDRAULIC:H2FUELCELLINLET1", 1. / LBH);
-	SetPipeMaxFlow("HYDRAULIC:H2FUELCELLINLET2", 1. / LBH);
+	FuelCellH2Manifold[0] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1MANIFOLD");
+	FuelCellH2Manifold[1] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD");
+	FuelCellH2Manifold[2] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3MANIFOLD");
 
-	//
-	// O2 tanks.
-	//
-
-	O2Tanks[0] = (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1");
-	O2Tanks[1] = (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2");
-
-	O2TanksHeaters[0] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:O2TANK1HEATER");
-	O2TanksHeaters[1] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:O2TANK2HEATER");
-	O2TanksFans[0] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:O2TANK1FAN");
-	O2TanksFans[1] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:O2TANK2FAN");
+	FuelCellN2Blanket[0] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL1BLANKET");
+	FuelCellN2Blanket[1] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL2BLANKET");
+	FuelCellN2Blanket[2] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL3BLANKET");
 
 	//
-	// H2 tanks.
+	// Exterior Lights
 	//
 
-	H2Tanks[0] = (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1");
-	H2Tanks[1] = (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2");
+	SpotLight = (ElectricLight *)Panelsdk.GetPointerByString("ELECTRIC:SPOTLIGHT");
+	RndzLight = (ElectricLight *)Panelsdk.GetPointerByString("ELECTRIC:RNDZLIGHT");
+	EVALight = (ElectricLight*)Panelsdk.GetPointerByString("ELECTRIC:EVALIGHT");
 
-	H2TanksHeaters[0] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:H2TANK1HEATER");
-	H2TanksHeaters[1] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:H2TANK2HEATER");
-	H2TanksFans[0] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:H2TANK1FAN");
-	H2TanksFans[1] = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:H2TANK2FAN");
+	RunEVAFeeder.WireToBuses(&RunEVATRGTAC1CB, &RunEVATRGTAC2CB);
+	EVALight->WireTo(&RunEVAFeeder);
+
+	ExteriorLighting.Init(this, &LightingRndzMNBCB, &RndzLightSwitch, &RunEVAFeeder, &RunEVALightSwitch, EVALight);
+
+	//
+	// Interior Lights
+	//
+
+	LeftFloodLights.Init(this, &LightingFloodMNACB, &FloodFixedSwitch, &FloodDimSwitch, &FloodRotarySwitch);
+	RightFloodLights.Init(this, &LightingFloodMNBCB, &InteriorLightsFloodFixedSwitch, &InteriorLightsFloodDimSwitch, &RightFloodRotarySwitch);
+	LEBFloodLights.Init(this, &LightingFloodMNACB, &Panel100FloodFixedSwitch, &Panel100FloodDimSwitch, &Panel100FloodRotarySwitch);
+
+	MNATunnelLights.Init(this, &LightingRndzMNACB, &TunnelLightSwitch);
+	MNBTunnelLights.Init(this, &LightingRndzMNBCB, &TunnelLightSwitch);
+
+	LeftIntegralLights.Init(this, &LightingNumIntLMDCCB, &IntegralRotarySwitch);
+	RightIntegralLights.Init(this, &LightingNumIntRMDCCB, &RightIntegralRotarySwitch);
+	LEBIntegralLights.Init(this, &LightingNumIntLEBCB, &Panel100IntegralRotarySwitch);
+
+	LeftNumericLights.Init(this, &LightingNumIntLMDCCB, &NumericRotarySwitch);
+	LEBNumericLights.Init(this, &LightingNumIntLEBCB, &Panel100NumericRotarySwitch);
+
+	//
+	// EPS/Cryo devices
+	//
+
+	CryoFanMotorsTank1Feeder.WireToBuses(&CryogenicFanMotorsAC1ACB, &CryogenicFanMotorsAC1BCB, &CryogenicFanMotorsAC1CCB);
+	CryoFanMotorsTank2Feeder.WireToBuses(&CryogenicFanMotorsAC2ACB, &CryogenicFanMotorsAC2BCB, &CryogenicFanMotorsAC2CCB);
+
+	// H2 Tanks
+
+	H2Tanks[0] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1");
+	H2Tanks[1] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2");
+	H2TankHeaters[0] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK1HEATER");
+	H2TankHeaters[0]->WireTo(&CryogenicH2HTR1CB);
+	H2TankHeaters[1] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK2HEATER");
+	H2TankHeaters[1]->WireTo(&CryogenicH2HTR2CB);
+	H2TankFans[0] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK1FAN");
+	H2TankFans[0]->WireTo(&CryoFanMotorsTank1Feeder);
+	H2TankFans[1] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK2FAN");
+	H2TankFans[1]->WireTo(&CryoFanMotorsTank2Feeder);
+
+	H2CryoPressureSwitch.Init(this, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK1HEATER"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK2HEATER"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK1FAN"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:H2TANK2FAN"),
+		&H2Heater1Switch, &H2Heater2Switch, &H2Fan1Switch, &H2Fan2Switch,
+		&MainBusAController, &MainBusBController,
+		225.0, 260.0);
+	
+	// O2 Tanks
+
+	O2Tanks[0] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1"); //Used by Apollo 13 accident code
+	O2Tanks[1] = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2"); //Used by Apollo 13 accident code
+	O2TankHeaters[0] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK1HEATER");
+	O2TankHeaters[0]->WireTo(&CryogenicO2HTR1CB);
+	O2TankHeaters[1] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK2HEATER");
+	O2TankHeaters[1]->WireTo(&CryogenicO2HTR2CB);
+	O2TankFans[0] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK1FAN");
+	O2TankFans[0]->WireTo(&CryoFanMotorsTank1Feeder);
+	O2TankFans[1] = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK2FAN");
+	O2TankFans[1]->WireTo(&CryoFanMotorsTank2Feeder);
+	
+	O2CryoPressureSwitch.Init(this, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK1HEATER"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK2HEATER"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK1FAN"),
+		(Boiler *)Panelsdk.GetPointerByString("ELECTRIC:O2TANK2FAN"),
+		&O2Heater1Switch, &O2Heater2Switch, &O2Fan1Switch, &O2Fan2Switch,
+		&MainBusAController, &MainBusBController,
+		865.0, 935.0);
+
 
 	//
 	// Entry and landing batteries.
@@ -163,6 +230,10 @@ void Saturn::SystemsInit() {
 	EntryBatteryA = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:BATTERY_A");
 	EntryBatteryB = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:BATTERY_B");
 	EntryBatteryC = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:BATTERY_C");
+
+	DiodeBatA = (Diode *)Panelsdk.GetPointerByString("ELECTRIC:DIODE_BAT_A");
+	DiodeBatB = (Diode *)Panelsdk.GetPointerByString("ELECTRIC:DIODE_BAT_B");
+	DiodeBatC = (Diode *)Panelsdk.GetPointerByString("ELECTRIC:DIODE_BAT_C");
 
 	//
 	// Wire battery buses to batteries.
@@ -187,7 +258,11 @@ void Saturn::SystemsInit() {
 	// Pyros
 	CMSMPyros.WireTo(&CMSMPyrosFeeder);  
 	CMDockingRingPyros.WireTo(&CMDockingRingPyrosFeeder);
-	CSMLVPyros.WireTo(&CSMLVPyrosFeeder);	 
+	CSMLVPyros.WireTo(&CSMLVPyrosFeeder);
+	ApexCoverPyros.WireTo(&ApexCoverPyrosFeeder);
+	DrogueChutesDeployPyros.WireTo(&DrogueChutesDeployPyrosFeeder);
+	MainChutesDeployPyros.WireTo(&MainChutesDeployPyrosFeeder);
+	MainChutesReleasePyros.WireTo(&MainChutesReleasePyrosFeeder);
 
 	//
 	// SECS Logic buses
@@ -214,11 +289,11 @@ void Saturn::SystemsInit() {
 	MainBusB->WireTo(MainBusBController.GetBusSource());
 
 	MainBusAController.Init(FuelCells[0], FuelCells[1], FuelCells[2],
-		                    &MainABatBusACircuitBraker, &MainABatCCircuitBraker, eo, &SIVBToCSMPowerSource,
+		                    &MainABatBusACircuitBraker, &MainABatCCircuitBraker, eo,
 							&FuelCell1BusContCB, &FuelCell2BusContCB, &FuelCell3BusContCB);	
 
 	MainBusBController.Init(FuelCells[0], FuelCells[1], FuelCells[2],
-		                    &MainBBatBusBCircuitBraker, &MainBBatCCircuitBraker, eo, &SIVBToCSMPowerSource,
+		                    &MainBBatBusBCircuitBraker, &MainBBatCCircuitBraker, eo,
 							&FuelCell1BusContCB, &FuelCell2BusContCB, &FuelCell3BusContCB);
 	
 	MainBusAController.ConnectFuelCell(2, true);	// Default state of MainBusASwitch2
@@ -230,6 +305,9 @@ void Saturn::SystemsInit() {
 	FlightBusFeeder.WireToBuses(&FLTBusMNACB, &FLTBusMNBCB);
 	FlightBus.WireTo(&FlightBusFeeder);
 	Panelsdk.AddElectrical(&FlightBus, false);
+
+	CMCDCBusFeeder.WireToBuses(&GNComputerMnACircuitBraker, &GNComputerMnBCircuitBraker);
+
 
 	// Feeder for LM umbilical
 	LMUmbilicalFeeder.WireToBuses(&MnbLMPWR1CircuitBraker,&MnbLMPWR2CircuitBraker);
@@ -252,11 +330,40 @@ void Saturn::SystemsInit() {
 
 	BatteryCharger.Init(EntryBatteryA, EntryBatteryB, EntryBatteryC,
 		                &BatteryChargerBatACircuitBraker, &BatteryChargerBatBCircuitBraker, &BatCCHRGCircuitBraker,
-						&BatteryChargerMnACircuitBraker, &BatteryChargerMnBCircuitBraker, &BatteryChargerAcPwrCircuitBraker);
+						&BatteryChargerMnACircuitBraker, &BatteryChargerMnBCircuitBraker, &BatteryChargerAcPwrCircuitBraker,
+						&BatCPWRCircuitBraker);
 
 	EntryBatteryA->WireTo(&BatteryChargerBatACircuitBraker);
 	EntryBatteryB->WireTo(&BatteryChargerBatBCircuitBraker);
-	EntryBatteryC->WireTo(&BatCCHRGCircuitBraker); 
+
+	BatCPWRCircuitBraker.WireTo(DiodeBatC);
+	BatCCHRGCircuitBraker.WireTo(&BatCPWRCircuitBraker);
+
+	//
+	// SCS Logic Buses
+	//
+
+	SCSLogicBus1Feeder.WireToBuses(&LogicBus12MnACircuitBraker, &LogicBus14MnBCircuitBraker);
+	SCSLogicBus2Feeder.WireToBuses(&LogicBus23MnBCircuitBraker, &LogicBus12MnACircuitBraker);
+	SCSLogicBus3Feeder.WireToBuses(&LogicBus23MnBCircuitBraker, &LogicBus34MnACircuitBraker);
+	SCSLogicBus4Feeder.WireToBuses(&LogicBus14MnBCircuitBraker, &LogicBus34MnACircuitBraker);
+	SCSLogicBus1.WireTo(&SCSLogicBus1Feeder);
+	SCSLogicBus4.WireTo(&SCSLogicBus4Feeder);
+	Panelsdk.AddElectrical(&SCSLogicBus1, false);
+	Panelsdk.AddElectrical(&SCSLogicBus2, false);
+	Panelsdk.AddElectrical(&SCSLogicBus3, false);
+	Panelsdk.AddElectrical(&SCSLogicBus4, false);
+
+	LogicPowerSwitch.WireSourcesToBuses(1, &SCSLogicBus2Feeder, &SCSLogicBus2);
+	LogicPowerSwitch.WireSourcesToBuses(2, &SCSLogicBus3Feeder, &SCSLogicBus3);
+
+	//
+	// Lighting
+	//
+
+	Panelsdk.AddElectrical(&dsky.Variable_250VAC_Output, false); //DSKY Segment Transformers
+	Panelsdk.AddElectrical(&dsky2.Variable_250VAC_Output, false);
+	Panelsdk.AddElectrical(&ems.Fixed_115_6VAC_Output, false); //EMS: RSI & Scroll Transformer
 
 	//
 	// Generic power source for switches, tied to both Bus A and
@@ -267,8 +374,21 @@ void Saturn::SystemsInit() {
 	GaugePower.WireToBuses(MainBusA, MainBusB);
 
 	//
+	// GSE devices
+	//
+
+	GSEGlycolPump = (Pump*)Panelsdk.GetPointerByString("ELECTRIC:GSEGLYCOLPUMP");
+	GSERadiator = (h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:GSERADIATOR");
+	GSECryoO2Dewar = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:GSECRYOO2DEWAR");
+	GSECryoH2Dewar = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:GSECRYOH2DEWAR");
+
+	//
 	// ECS devices
 	//
+
+	CSMCabin = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN");
+	CabinFan1Feeder.WireToBuses(&ECSCabinFanAC1ACircuitBraker, &ECSCabinFanAC1BCircuitBraker, &ECSCabinFanAC1CCircuitBraker);
+	CabinFan2Feeder.WireToBuses(&ECSCabinFanAC2ACircuitBraker, &ECSCabinFanAC2BCircuitBraker, &ECSCabinFanAC2CCircuitBraker);
 
 	PrimCabinHeatExchanger = (h_HeatExchanger *) Panelsdk.GetPointerByString("HYDRAULIC:PRIMCABINHEATEXCHANGER");
 	PrimSuitHeatExchanger = (h_HeatExchanger *) Panelsdk.GetPointerByString("HYDRAULIC:PRIMSUITHEATEXCHANGER");
@@ -281,18 +401,26 @@ void Saturn::SystemsInit() {
 	PrimEcsRadiatorExchanger2 = (h_HeatExchanger *) Panelsdk.GetPointerByString("HYDRAULIC:PRIMECSRADIATOREXCHANGER2");
 	SecEcsRadiatorExchanger1 = (h_HeatExchanger *) Panelsdk.GetPointerByString("HYDRAULIC:SECECSRADIATOREXCHANGER1");
 	SecEcsRadiatorExchanger2 = (h_HeatExchanger *) Panelsdk.GetPointerByString("HYDRAULIC:SECECSRADIATOREXCHANGER2");
+
+	PrimGlycolPump1 = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP1");
+	PrimGlycolPump2 = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP2");
+	GlycolPump1Feeder.WireToBuses(&ECSGlycolPumpsAc1ACircuitBraker, &ECSGlycolPumpsAc1BCircuitBraker, &ECSGlycolPumpsAc1CCircuitBraker);
+	GlycolPump2Feeder.WireToBuses(&ECSGlycolPumpsAc2ACircuitBraker, &ECSGlycolPumpsAc2BCircuitBraker, &ECSGlycolPumpsAc2CCircuitBraker);
 	
 	CabinHeater = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:CABINHEATER");
 	
 	PrimECSTestHeater = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:PRIMECSTESTHEATER");
 	SecECSTestHeater = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:SECECSTESTHEATER");
 	
-	Crew = (h_crew *) Panelsdk.GetPointerByString("HYDRAULIC:CREW");	 
+	Crew = (h_crew *) Panelsdk.GetPointerByString("HYDRAULIC:CREW");
 
 	SuitCompressor1 = (AtmRegen *) Panelsdk.GetPointerByString("ELECTRIC:SUITCOMPRESSORCO2ABSORBER1");
 	SuitCompressor1->WireTo(&SuitCompressor1Switch);
 	SuitCompressor2 = (AtmRegen *) Panelsdk.GetPointerByString("ELECTRIC:SUITCOMPRESSORCO2ABSORBER2");
 	SuitCompressor2->WireTo(&SuitCompressor2Switch);
+
+	SuitCompressor1Feeder.WireToBuses(&SuitCompressorsAc1ACircuitBraker, &SuitCompressorsAc1BCircuitBraker, &SuitCompressorsAc1CCircuitBraker);
+	SuitCompressor2Feeder.WireToBuses(&SuitCompressorsAc2ACircuitBraker, &SuitCompressorsAc2BCircuitBraker, &SuitCompressorsAc2CCircuitBraker);
 
 	eo = (e_object *) Panelsdk.GetPointerByString("ELECTRIC:SECGLYCOLPUMP");
 	eo->WireTo(&SecCoolantLoopPumpSwitch);
@@ -323,18 +451,18 @@ void Saturn::SystemsInit() {
 		            (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK"),(h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:O2REPRESSPACKAGE"), 
 					(h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:O2REPRESSPACKAGEOUTLET"), (h_Pipe *) Panelsdk.GetPointerByString("HYDRAULIC:O2REPRESSPACKAGEOUTLETPIPE3"),
 					&OxygenSMSupplyRotary, &OxygenSurgeTankRotary, &OxygenRepressPackageRotary, &O2MainRegulatorASwitch, &O2MainRegulatorBSwitch,
-					&HatchEmergencyO2ValveSwitch, &HatchRepressO2ValveSwitch);
+					&HatchEmergencyO2ValveSwitch, &HatchRepressO2ValveSwitch, &OxygenSurgeTankValveRotary);
 
-	SetPipeMaxFlow("HYDRAULIC:O2SMSUPPLYINLET1", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2SMSUPPLYINLET2", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2SURGETANKINLET1", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2SURGETANKINLET2", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2SURGETANKOUTLET", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEINLET1", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEINLET2", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEINLET3", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEOUTLETPIPE1", 100./ LBH);
-	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEOUTLETPIPE2", 500./ LBH);
+	CMTunnel = (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:CSMTUNNELUNDOCKED");
+
+	SetPipeMaxFlow("HYDRAULIC:CSMTUNNELUNDOCKED", 1000.0 / LBH);
+
+	SetPipeMaxFlow("HYDRAULIC:O2SMSUPPLYINLET1", 4.5 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:O2SMSUPPLYINLET2", 4.5 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEINLET2", 100 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEINLET3", 100. / LBH);
+	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEOUTLETPIPE1", 100. / LBH);
+	SetPipeMaxFlow("HYDRAULIC:O2REPRESSPACKAGEOUTLETPIPE2", 500. / LBH);
 
 	SetPipeMaxFlow("HYDRAULIC:POTABLEH2OINLETPIPE", 100./ LBH);
 	SetPipeMaxFlow("HYDRAULIC:POTABLEH2OINLETTOWASTEPIPE", 100./ LBH);
@@ -342,6 +470,9 @@ void Saturn::SystemsInit() {
 	SetPipeMaxFlow("HYDRAULIC:WASTEH2OINLETPIPE", 100./ LBH);
 	SetPipeMaxFlow("HYDRAULIC:WASTEH2OVENTPIPE", 150./ LBH);
 	SetPipeMaxFlow("HYDRAULIC:WASTEH2OINLETVENTPIPE", 100./ LBH);
+
+	SetPipeMaxFlow("HYDRAULIC:OVBDDUMPPIPE", 50./ LBH);
+	SetPipeMaxFlow("HYDRAULIC:HATCHDUMPPIPE", 50./ LBH);
 
 	CrewStatus.Init(this);
 
@@ -364,33 +495,152 @@ void Saturn::SystemsInit() {
 	eda.Init(this);
 	rjec.Init(this);
 	eca.Init(this);
-	ems.Init(this);
-	ordeal.Init(this);
+	tvsa.Init(this);
+	ems.Init(this, &EMSMnACircuitBraker, &EMSMnBCircuitBraker, &LeftNumericLights.Variable_0_115VAC_Num_Output, &LightingNumIntLEBCB);
+	ordeal.Init(&ORDEALEarthSwitch, &OrdealAc2CircuitBraker, &OrdealMnBCircuitBraker, &ORDEALAltSetRotary, &ORDEALModeSwitch, &ORDEALSlewSwitch, &ORDEALFDAI1Switch, &ORDEALFDAI2Switch, &ORDEALLightingSwitch);
+	mechanicalAccelerometer.Init(this);
+
+	qball.Init(this);
 
 	// Telecom initialization
 	pmp.Init(this);
 	usb.Init(this);
 	hga.Init(this);
-	dataRecorder.Init(this);
+	omnia.Init(this);
+	omnib.Init(this);
+	omnic.Init(this);
+	omnid.Init(this);
+	dataRecorder.Init(this, &SBandFMXMTRGroup1CB, &SBandFMXMTRFLTBusCB);
 	pcm.Init(this);
+	udl.Init(this);
+	vhfranging.Init(this, &VHFStationAudioRCB, &VHFRangingSwitch, &VHFRNGSwitch, &vhftransceiver);
+	vhftransceiver.Init(this, &VHFAMASwitch, &VHFAMBSwitch, &RCVOnlySwitch, &VHFStationAudioCTRCB, &VHFAntennaRotarySwitch, &vhfAntLeft, &vhfAntRight);
+	RRTsystem.Init(this, &RNDZXPNDRFLTBusCB, &RNDZXPDRSwitch, &Panel100RNDZXPDRSwitch, &LeftSystemTestRotarySwitch, &RightSystemTestRotarySwitch);
+	cte.Init(&CentralTimingEquipMNACB, &CentralTimingEquipMNBCB);
+
+	//Instrumentation
+	sce.Init(this);
+
+	InstrumentationPowerFeeder.WireToBuses(&InstrumentLightingESSMnACircuitBraker, &InstrumentLightingESSMnBCircuitBraker);
+	ECSPressGroups1Feeder.WireToBuses(&ECSTransducerPressGroup1MnACircuitBraker, &ECSTransducerPressGroup1MnBCircuitBraker);
+	ECSPressGroups2Feeder.WireToBuses(&ECSTransducerPressGroup2MnACircuitBraker, &ECSTransducerPressGroup2MnBCircuitBraker);
+	ECSTempTransducerFeeder.WireToBuses(&ECSTransducerTempMnACircuitBraker, &ECSTransducerTempMnBCircuitBraker);
+	ECSWastePotTransducerFeeder.WireToBuses(&ECSTransducerWastePOTH2OMnACircuitBraker, &ECSTransducerWastePOTH2OMnBCircuitBraker);
+	ECSSecTransducersFeeder.WireToBuses(&ECSSecCoolLoopXducersMnACircuitBraker, &ECSSecCoolLoopXducersMnBCircuitBraker);
+
+	H2Tank1TempSensor.Init(&CryogenicQTYAmpl1CB, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1"));
+	H2Tank2TempSensor.Init(&CryogenicQTYAmpl2CB, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2"));
+	O2Tank1TempSensor.Init(&CryogenicQTYAmpl1CB, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1"));
+	O2Tank2TempSensor.Init(&CryogenicQTYAmpl2CB, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2"));
+	H2Tank1PressSensor.Init(&Panel276CB4, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1"));
+	H2Tank2PressSensor.Init(&Panel276CB3, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2"));
+	O2Tank1PressSensor.Init(&Panel276CB4, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1"));
+	O2Tank2PressSensor.Init(&Panel276CB3, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2"));
+	FCO2PressureSensor1.Init(&Panel276CB4, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1CHAMBER"));
+	FCO2PressureSensor2.Init(&Panel276CB3, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2CHAMBER"));
+	FCO2PressureSensor3.Init(&Panel276CB3, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3CHAMBER"));
+	FCH2PressureSensor1.Init(&Panel276CB4, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1CHAMBER"));
+	FCH2PressureSensor2.Init(&Panel276CB3, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2CHAMBER"));
+	FCH2PressureSensor3.Init(&Panel276CB3, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3CHAMBER"));
+	FCO2FlowSensor1.Init(&Panel276CB4, (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLO2FEEDERLINE1"));
+	FCO2FlowSensor2.Init(&Panel276CB3, (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLO2FEEDERLINE2"));
+	FCO2FlowSensor3.Init(&Panel276CB3, (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLO2FEEDERLINE3"));
+	FCH2FlowSensor1.Init(&Panel276CB4, (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLH2FEEDERLINE1"));
+	FCH2FlowSensor2.Init(&Panel276CB3, (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLH2FEEDERLINE2"));
+	FCH2FlowSensor3.Init(&Panel276CB3, (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLH2FEEDERLINE3"));
+	H2Tank1QuantitySensor.Init(&CryogenicQTYAmpl1CB, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1")); //J Missions: CryogenicFanMotorsAC1CCB
+	H2Tank2QuantitySensor.Init(&CryogenicQTYAmpl2CB, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2")); //J Missions: CryogenicFanMotorsAC2CCB
+	O2Tank1QuantitySensor.Init(&CryogenicQTYAmpl1CB, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1")); //J Missions: CryogenicFanMotorsAC1CCB
+	O2Tank2QuantitySensor.Init(&CryogenicQTYAmpl2CB, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2")); //J Missions: CryogenicFanMotorsAC2CCB
+	FCN2PressureSensor1.Init(&Panel276CB4, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL1BLANKET"));
+	FCN2PressureSensor2.Init(&Panel276CB3, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL2BLANKET"));
+	FCN2PressureSensor3.Init(&Panel276CB3, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL3BLANKET"));
+
+	SPSFuelLineTempSensor.Init(&Panel276CB4, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SPSFUELLINE")); 
+	SPSOxidizerLineTempSensor.Init(&Panel276CB3, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SPSOXIDIZERLINE"));
+	SPSFuelFeedTempSensor.Init(&Panel276CB3, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SPSFUELFEEDLINE"));
+	SPSOxidizerFeedTempSensor.Init(&Panel276CB4, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SPSOXIDIZERFEEDLINE"));
+	SPSEngVlvTempSensor.Init(&Panel276CB4, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SPSEENGINEVALVE"));
+
+	CabinPressSensor.Init(&ECSPressGroups2Feeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:CABIN"));
+	CabinTempSensor.Init(&ECSTempTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:CABIN"));
+	SuitCabinDeltaPressSensor.Init(&Panel276CB2, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITRETURNVALVE"), (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:CABIN"));
+	CO2PartPressSensor.Init(&ECSPressGroups2Feeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUIT"));
+	O2SurgeTankPressSensor.Init(&Panel276CB2, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK"));
+	SuitTempSensor.Init(&ECSTempTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUIT"));
+	WasteH2OQtySensor.Init(&ECSWastePotTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OTANK"));
+	PotH2OQtySensor.Init(&ECSWastePotTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK"));
+	SuitPressSensor.Init(&ECSPressGroups1Feeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUIT"));
+	SuitCompressorDeltaPSensor.Init(&ECSPressGroups1Feeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUIT"), (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITRETURNVALVE"));
+	GlycolPumpOutPressSensor.Init(&ECSPressGroups1Feeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMRADIATORINLET"));
+	GlyEvapOutSteamTempSensor.Init(&ECSTempTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOROUTLET")); //Should be steam, not glycol temperature
+	GlyEvapOutTempSensor.Init(&ECSTempTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOROUTLET"));
+	GlycolAccumQtySensor.Init(&ECSPressGroups1Feeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATOR"));
+	ECSRadOutTempSensor.Init(&ECSTempTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMRADIATOROUTLET"));
+	GlyEvapBackPressSensor.Init(&ECSPressGroups2Feeder, (h_Evaporator *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOR"));
+	ECSO2FlowO2SupplyManifoldSensor.Init(&ECSPressGroups2Feeder, (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:O2MAINREGULATOROUTLET"));
+	O2SupplyManifPressSensor.Init(&ECSPressGroups2Feeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2SUPPLYMANIFOLD"));
+	SecGlyPumpOutPressSensor.Init(&ECSSecTransducersFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SECRADIATORINLET"));
+	SecEvapOutLiqTempSensor.Init(&ECSTempTransducerFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPORATOROUTLET"));
+	SecGlycolAccumQtySensor.Init(&ECSSecTransducersFeeder, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLACCUMULATOR"));
+	SecEvapOutSteamPressSensor.Init(&ECSSecTransducersFeeder, (h_Evaporator *)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPORATOR"));
+	PriEvapInletTempSensor.Init(&Panel276CB2, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATORINLET"));
+	PriRadInTempSensor.Init(&CONTHTRSMnBCircuitBraker, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMRADIATORINLET"));
+	SecRadInTempSensor.Init(&ECSSecCoolLoopRADHTRMnACircuitBraker, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SECRADIATORINLET"));
+	SecRadOutTempSensor.Init(&ECSSecCoolLoopRADHTRMnACircuitBraker, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SECRADIATOROUTLET"));
+	
+	CMRCSEngine12TempSensor.Init(&Panel276CB1, (h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLLJET12"));
+	CMRCSEngine14TempSensor.Init(&Panel276CB2, (h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCHJET14"));
+	CMRCSEngine16TempSensor.Init(&Panel276CB1, (h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAWJET16"));
+	CMRCSEngine21TempSensor.Init(&Panel276CB2, (h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLLJET21"));
+	CMRCSEngine24TempSensor.Init(&Panel276CB2, (h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCHJET24"));
+	CMRCSEngine25TempSensor.Init(&Panel276CB2, (h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAWJET25"));
+
+	BatteryManifoldPressureSensor.Init(&Panel276CB2, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:BATTERYMANIFOLD"));
+	WasteH2ODumpTempSensor.Init(&Panel276CB1, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:WATERDUMPNOZZLE"));
+	UrineDumpTempSensor.Init(&Panel276CB2, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:URINEDUMPNOZZLE"));
+
+	dockingprobe.Init(this);
+	DockProbeTempSensor.Init(&Panel276CB2, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:DOCKPROBE"));
 
 	// Optics initialization
 	optics.Init(this);
 
 	// SPS initialization
-	SPSPropellant.Init(&GaugingMnACircuitBraker, &GaugingMnBCircuitBraker, &SPSGaugingSwitch, 
-		               (h_Radiator *) Panelsdk.GetPointerByString("HYDRAULIC:SPSPROPELLANTLINE"));
-	SPSEngine.Init(this);
-	SPSEngine.pitchGimbalActuator.Init(this, &TVCGimbalDrivePitchSwitch, &Pitch1Switch, &Pitch2Switch,
-		                               MainBusA, &PitchBatACircuitBraker, MainBusB, &PitchBatBCircuitBraker,
-									   &SPSGimbalPitchThumbwheel, &SCSTvcPitchSwitch, &CGSwitch);
-	SPSEngine.yawGimbalActuator.Init(this, &TVCGimbalDriveYawSwitch, &Yaw1Switch, &Yaw2Switch,
-		                             MainBusA, &YawBatACircuitBraker, MainBusB, &YawBatBCircuitBraker,
-									 &SPSGimbalYawThumbwheel, &SCSTvcYawSwitch, &CGSwitch);
+	SPSPropellant.Init(&GaugingMnACircuitBraker, &GaugingMnBCircuitBraker, &SPSGaugingSwitch, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:SPSOXIDIZERINJECTORFLANGE"), (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:SPSFUELINJECTORFLANGE"));
+	SPSEngine.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:SPSTHRUSTHEAT"));
+	SPSEngine.pitchGimbalActuator.Init(this, tvsa.GetPitchServoAmp(), &Pitch1Switch, &Pitch2Switch,
+		                               MainBusA, &PitchBatACircuitBraker, MainBusB, &PitchBatBCircuitBraker);
+	SPSEngine.yawGimbalActuator.Init(this, tvsa.GetYawServoAmp(), &Yaw1Switch, &Yaw2Switch,
+		                             MainBusA, &YawBatACircuitBraker, MainBusB, &YawBatBCircuitBraker);
 
-	SPSPropellantLineHeaterA = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:SPSPROPELLANTLINEHEATERA");
-	SPSPropellantLineHeaterB = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:SPSPROPELLANTLINEHEATERB");
+	SPSFuelSumpTankHeaterA = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:SPSFUELSUMPTANKHEATERA");
+	SPSFuelSumpTankHeaterB = (Boiler *) Panelsdk.GetPointerByString("ELECTRIC:SPSFUELSUMPTANKHEATERB");
+	SPSFuelInterfaceFeedHeaterA = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSFUELINTERFACEFEEDHEATERA");
+	SPSFuelInterfaceFeedHeaterB = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSFUELINTERFACEFEEDHEATERB");
+	SPSFuelBallValveHeaterA = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSFUELBALLVALVEHEATERA");
+	SPSFuelBallValveHeaterB = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSFUELBALLVALVEHEATERB");
 
+	SPSOxSumpTankHeaterA = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXSUMPTANKHEATERA");
+	SPSOxSumpTankHeaterB = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXSUMPTANKHEATERB");
+	SPSOxInterfaceFeedHeaterA = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXINTERFACEFEEDHEATERA");
+	SPSOxInterfaceFeedHeaterB = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXINTERFACEFEEDHEATERB");
+	SPSOxBallValveHeaterA = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXBALLVALVEHEATERA");
+	SPSOxBallValveHeaterB = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXBALLVALVEHEATERB");
+
+	SPSFuelSumpTankHeaterA->WireTo(&SPSLineHtrsMnACircuitBraker);
+	SPSFuelSumpTankHeaterB->WireTo(&SPSLineHtrsMnBCircuitBraker);
+	SPSFuelInterfaceFeedHeaterA->WireTo(&SPSLineHtrsMnACircuitBraker);
+	SPSFuelInterfaceFeedHeaterB->WireTo(&SPSLineHtrsMnBCircuitBraker);
+	SPSFuelBallValveHeaterA->WireTo(&SPSLineHtrsMnACircuitBraker);
+	SPSFuelBallValveHeaterB->WireTo(&SPSLineHtrsMnBCircuitBraker);
+
+	SPSOxSumpTankHeaterA->WireTo(&SPSLineHtrsMnACircuitBraker);
+	SPSOxSumpTankHeaterB->WireTo(&SPSLineHtrsMnBCircuitBraker);
+	SPSOxInterfaceFeedHeaterA->WireTo(&SPSLineHtrsMnACircuitBraker);
+	SPSOxInterfaceFeedHeaterB->WireTo(&SPSLineHtrsMnBCircuitBraker);
+	SPSOxBallValveHeaterA->WireTo(&SPSLineHtrsMnACircuitBraker);
+	SPSOxBallValveHeaterB->WireTo(&SPSLineHtrsMnBCircuitBraker);
 
 	// SM RCS initialization
 	SMQuadARCS.Init(th_rcs_a, (h_Radiator *) Panelsdk.GetPointerByString("HYDRAULIC:SMRCSQUADA"));
@@ -444,8 +694,8 @@ void Saturn::SystemsInit() {
 	SMRCSHeaterDSwitch.WireTo(&SMHeatersDMnACircuitBraker);
 
 	// CM RCS initialization
-	CMRCS1.Init(th_att_cm_sys1, (h_Radiator *) Panelsdk.GetPointerByString("HYDRAULIC:CMRCSHELIUM1"), &CMRCS2, &RCSLogicMnACircuitBraker, &PyroBusA);    
-	CMRCS2.Init(th_att_cm_sys2, (h_Radiator *) Panelsdk.GetPointerByString("HYDRAULIC:CMRCSHELIUM2"), NULL,    &RCSLogicMnBCircuitBraker, &PyroBusB);    
+	CMRCS1.Init(th_att_cm_sys1, (h_Radiator *) Panelsdk.GetPointerByString("HYDRAULIC:CMRCSHELIUM1"), &CMRCS2, &RCSLogicMnACircuitBraker, &PyroBusA, &SMHeatersBMnACircuitBraker);
+	CMRCS2.Init(th_att_cm_sys2, (h_Radiator *) Panelsdk.GetPointerByString("HYDRAULIC:CMRCSHELIUM2"), NULL, &RCSLogicMnBCircuitBraker, &PyroBusB, &SMHeatersAMnBCircuitBraker);
 
 	CMRCSProp1Switch.WireTo(&PrplntIsolMnACircuitBraker);
 	CMRCSProp2Switch.WireTo(&PrplntIsolMnBCircuitBraker);
@@ -453,19 +703,73 @@ void Saturn::SystemsInit() {
 	CMRCSProp1Talkback.WireTo(&SMHeatersBMnACircuitBraker);
 	CMRCSProp2Talkback.WireTo(&SMHeatersAMnBCircuitBraker);
 
-	SideHatch.Init(this, &HatchGearBoxSelector, &HatchActuatorHandleSelector, &HatchActuatorHandleSelectorOpen, &HatchVentValveRotary);
+	CMRCSHeat[0] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCH13COIL");
+	CMRCSHeat[1] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCH23COIL");
+	CMRCSHeat[2] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCH14COIL");
+	CMRCSHeat[3] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCH24COIL");
+	CMRCSHeat[4] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAW15COIL");
+	CMRCSHeat[5] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAW25COIL");
+	CMRCSHeat[6] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAW26COIL");
+	CMRCSHeat[7] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAW16COIL");
+	CMRCSHeat[8] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLL11COIL");
+	CMRCSHeat[9] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLL21COIL");
+	CMRCSHeat[10] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLL22COIL");
+	CMRCSHeat[11] = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLL12COIL");
 
-	WaterController.Init(this, (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK"),
-		                 (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OTANK"),
-		                 (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OINLET"),
-						 (h_Tank *) Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OINLET"),
-						 (h_Pipe *) Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OVENTPIPE"),
-						 (h_Pipe *) Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OINLETVENTPIPE"));
+	SideHatch.Init(this, &HatchGearBoxSelector, &HatchActuatorHandleSelector, &HatchActuatorHandleSelectorOpen, &HatchVentValveRotary);
+	BPC.Init(this, &SideHatch);
+	ForwardHatch.Init(this, (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:FORWARDHATCHPIPE"), &PressEqualValve);
+
+	WaterController.Init(this, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK"),
+							(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OTANK"),
+							(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OINLET"),
+							(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OINLET"),
+							(h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OVENTPIPE"),
+							(h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OINLETVENTPIPE"),
+							(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:UCDTANK"),
+							(h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:OVBDDUMPPIPE"),
+							(h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:HATCHDUMPPIPE"));
 	
 	GlycolCoolingController.Init(this);
+	LMTunnelVent.Init((h_Valve *)Panelsdk.GetPointerByString("HYDRAULIC:CSMTUNNEL:OUT2"),
+					  (h_Valve *)Panelsdk.GetPointerByString("HYDRAULIC:LMTUNNELPRESSURIZATIONVALVE"),
+					  &LMTunnelVentValve);
+	PressureEqualizationValve.Init((h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:FORWARDHATCHPIPE"),
+					  &PressEqualValve, &ForwardHatch);
+	WasteStowageVentValve.Init((h_Valve*)Panelsdk.GetPointerByString("HYDRAULIC:WASTESTOWAGEVALVE"),
+		&WasteMGMTStoageVentRotary);
+	BatteryVent.Init(this, &WasteMGMTBatteryVentRotary, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:BATTERYMANIFOLD"));
 
-	// Ground Systems Init
-	mcc.Init(this);
+	SaturnSuitFlowValve300.Init((h_Valve*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITMANIFOLD:OUT2"),
+		&SuitCircuitFlow300Switch);
+	SaturnSuitFlowValve301.Init((h_Valve*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITMANIFOLD:LEAK"),
+		&SuitCircuitFlow301Switch);
+	SaturnSuitFlowValve302.Init((h_Valve*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFLOW302VALVE"),
+		&SuitCircuitFlow302Switch);
+
+	WasteH2ODumpHeater.Init(this,
+							(h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:WATERDUMPNOZZLE"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLEHEATERA"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLESTRIPHEATERA"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLEHEATERB"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLESTRIPHEATERB"),
+							&ECSWasteH2OUrineDumpHTRMnACircuitBraker,
+							&ECSWasteH2OUrineDumpHTRMnBCircuitBraker,
+							&WasteH2ODumpSwitch);
+	UrineDumpHeater.Init(this,
+							(h_Radiator*)Panelsdk.GetPointerByString("HYDRAULIC:URINEDUMPNOZZLE"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLEHEATERA"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLESTRIPHEATERA"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLEHEATERB"),
+							(Boiler*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLESTRIPHEATERB"),
+							&ECSWasteH2OUrineDumpHTRMnACircuitBraker,
+							&ECSWasteH2OUrineDumpHTRMnBCircuitBraker,
+							&UrineDumpSwitch);
+
+	SteamDuctHeaterA = (Boiler*)Panelsdk.GetPointerByString("ELECTRIC:STEAMDUCTHEATERA");
+	SteamDuctHeaterB = (Boiler*)Panelsdk.GetPointerByString("ELECTRIC:STEAMDUCTHEATERB");
+	SteamDuctHeaterA->WireTo(&ECSWasteH2OUrineDumpHTRMnACircuitBraker);
+	SteamDuctHeaterB->WireTo(&ECSWasteH2OUrineDumpHTRMnBCircuitBraker);
 
 	// Initialize joystick
 	RHCNormalPower.WireToBuses(&ContrAutoMnACircuitBraker, &ContrAutoMnBCircuitBraker);
@@ -506,7 +810,7 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 
 	if (stage == ONPAD_STAGE && MissionTime >= -10800) {	// 3h 00min before launch
 		// Slow down time acceleration
-		if (Realism && oapiGetTimeAcceleration() > 1.0)
+		if (oapiGetTimeAcceleration() > 1.0)
 			oapiSetTimeAcceleration(1.0);
 
 		stage = PRELAUNCH_STAGE;
@@ -523,54 +827,79 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 		// Do the "normal" Orbiter timestep, some devices are done in clbkPostStep
 		//
 
-		dsky.Timestep(MissionTime);
-		dsky2.Timestep(MissionTime);
-		agc.Timestep(MissionTime, simdt);
+		Failures.Timestep();
+		dsky.Timestep(simt);
+		dsky2.Timestep(simt);
+		agc.Timestep(SimulatedTime, simdt);
 		optics.TimeStep(simdt);
+
 
 		//
 		// If we've seperated from the SIVb, the IU is history.
 		//
 		if (stage < CSM_LEM_STAGE)
 		{
-			iu.Timestep(MissionTime, simdt, mjd);
-		}	
+			iu->Timestep(simt, simdt, mjd);
+		}
+		if (stage == LAUNCH_STAGE_SIVB || stage == STAGE_ORBIT_SIVB)
+		{
+			sivb->Timestep(simdt);
+		}
+
 		bmag1.Timestep(simdt);
 		bmag2.Timestep(simdt);
 		ascp.TimeStep(simdt);
 		gdc.Timestep(simdt);
 		eca.TimeStep(simdt);
 		rjec.TimeStep(simdt);
-		cws.TimeStep(MissionTime);
-		dockingprobe.TimeStep(MissionTime, simdt);
-		secs.Timestep(MissionTime, simdt);
-		els.Timestep(MissionTime, simdt);
+		tvsa.TimeStep(simdt);
+		eda.Timestep(simdt);
+		cws.TimeStep(SimulatedTime);
+		dockingprobe.TimeStep(simt, simdt);
+		secs.Timestep(simt, simdt);
+		els.Timestep(simt, simdt);
 		ordeal.Timestep(simdt);
-		fdaiLeft.Timestep(MissionTime, simdt);
-		fdaiRight.Timestep(MissionTime, simdt);
-		SPSPropellant.Timestep(MissionTime, simdt);
+		mechanicalAccelerometer.Timestep(simdt);
+		MissionTimerDisplay.Timestep(simt, simdt, false);
+		MissionTimer306Display.Timestep(simt, simdt, false);
+		EventTimerDisplay.Timestep(simt, simdt, true);
+		EventTimer306Display.Timestep(simt, simdt, true);
+		fdaiLeft.SetAttitude(eda.GetFDAI1Attitude());
+		fdaiLeft.Timestep(simt, simdt);
+		fdaiRight.SetAttitude(eda.GetFDAI2Attitude());
+		fdaiRight.Timestep(simt, simdt);
+		SPSPropellant.Timestep(simt, simdt);
 		JoystickTimestep();
 		EPSTimestep();
-		SMQuadARCS.Timestep(MissionTime, simdt);
-		SMQuadBRCS.Timestep(MissionTime, simdt);
-		SMQuadCRCS.Timestep(MissionTime, simdt);
-		SMQuadDRCS.Timestep(MissionTime, simdt);
-		CMRCS1.Timestep(MissionTime, simdt);	// Must be after JoystickTimestep
-		CMRCS2.Timestep(MissionTime, simdt);
+		SMQuadARCS.Timestep(simt, simdt);
+		SMQuadBRCS.Timestep(simt, simdt);
+		SMQuadCRCS.Timestep(simt, simdt);
+		SMQuadDRCS.Timestep(simt, simdt);
+		CMRCS1.Timestep(simt, simdt);	// Must be after JoystickTimestep
+		CMRCS2.Timestep(simt, simdt);
 		SideHatch.Timestep(simdt);
+		BPC.Timestep(simdt);
+		ForwardHatch.Timestep(simdt);
 
 		//Telecom update is last so telemetry reflects the current state
-		if (!agc.Yaagc) { 
-			// PCM update unless yaAGC did it earlier
-			pcm.TimeStep(MissionTime); 
-		} 
-		pmp.TimeStep(MissionTime);
-		usb.TimeStep(MissionTime);
-		hga.TimeStep(MissionTime, simdt);
-		dataRecorder.TimeStep( MissionTime, simdt );
+		udl.Timestep();
+		pmp.TimeStep(simt);
+		usb.TimeStep(SimulatedTime);
+		hga.TimeStep(SimulatedTime, simdt);
+		omnia.TimeStep();
+		omnib.TimeStep();
+		omnic.TimeStep();
+		omnid.TimeStep();
+		if (pMission->CSMHasVHFRanging()) vhfranging.TimeStep(simdt);
+		vhftransceiver.Timestep();
+		sce.Timestep();
+		dataRecorder.TimeStep(simdt);
+		RRTsystem.TimeStep(simdt);
 
-		// Update Ground Data
-		mcc.TimeStep(simdt);
+		//
+		// Switches MAYBE THIS SHOULD GO SOMEWHERE ELSE? They only need to be updated every timestep, not every substep
+		///
+		RndzLightSwitch.refresh(simdt);
 
 		//
 		// Systems state handling
@@ -625,7 +954,7 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 				CabinPressureRegulator.SetPressurePSI(14.7);
 				
 				// ECS radiators in prelaunch configuration
-				PrimEcsRadiatorExchanger1->SetLength(8.0);
+				PrimEcsRadiatorExchanger1->SetLength(8.0); //Why are these adjusted?
 				PrimEcsRadiatorExchanger2->SetLength(8.0);
 				SecEcsRadiatorExchanger1->SetLength(0);
 				SecEcsRadiatorExchanger2->SetLength(0);
@@ -634,16 +963,14 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 				MainBusAController.SetGSEState(1);
 				MainBusBController.SetGSEState(1);
 
+				// Enable GSE Glycol pump
+				GSEGlycolPump->SetPumpOn();
+
 				// Enable GSE SM RCS heaters
 				*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADAHEATER:PUMP") = SP_PUMP_AUTO;
 				*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADBHEATER:PUMP") = SP_PUMP_AUTO;
 				*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADCHEATER:PUMP") = SP_PUMP_AUTO;
 				*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADDHEATER:PUMP") = SP_PUMP_AUTO;
-
-				// Reduce fuel cell cooling power because of low fuel cell load
-				*(double *) Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR1:RAD") = 3.0;
-				*(double *) Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR2:RAD") = 3.0;
-				*(double *) Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR3:RAD") = 3.0;
 
 				// 
 				// Event handling.
@@ -656,6 +983,10 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 				break;
 
 			case SATSYSTEMS_PRELAUNCH:
+				//Switches off GSE Glycol pump when CSM pump enabled
+				if (PrimGlycolPump1->pumping || PrimGlycolPump2->pumping || MissionTime >= -900) {
+					GSEGlycolPump->SetPumpOff();
+				}
 				//	Should be triggered by the suit compressor, the Mission Time condition is just in case 
 				// the suit compressor isn't turned on until 15 min before launch
 				if ((SuitCompressor1->pumping || SuitCompressor2->pumping) || MissionTime >= -900) {
@@ -680,7 +1011,7 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 
 			case SATSYSTEMS_CREWINGRESS_1:
 				scdp = (atm.SuitReturnPressurePSI - atm.CabinPressurePSI) * (INH2O / PSI);
-				if ((scdp > 0.0 && MissionTime - lastSystemsMissionTime >= 50) || MissionTime >= -900) {	// Suit Cabin delta p is equalized
+				if ((scdp > 0.0 && MissionTime - lastSystemsMissionTime >= 50) || MissionTime >= -6000) {	// Suit Cabin delta p is equalized (changed to -6000 to allow next case to begin, needs to be looked at for correctness)
 
 					// Reset (i.e. close) suit relief valve again
 					O2DemandRegulator.ResetSuitReliefValve();
@@ -693,7 +1024,8 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 
 			case SATSYSTEMS_CREWINGRESS_2:
 				scdp = (atm.SuitReturnPressurePSI - atm.CabinPressurePSI) * (INH2O / PSI);
-				if ((scdp > 1.3 && MissionTime - lastSystemsMissionTime >= 10) || MissionTime >= -900) {	// Suit Cabin delta p is established
+				//if ((scdp > 1.3 && MissionTime - lastSystemsMissionTime >= 10) || MissionTime >= -900) {	// Suit Cabin delta p is established
+				if ((scdp > 1.3 && MissionTime - lastSystemsMissionTime >= 10) || MissionTime >= -6000) {	// Suit Cabin delta p is established (changed to -6000 to allow next case to begin, needs to be looked at for correctness)
 
 					// Reset (i.e. open) cabin pressure regulator again, max flow to 0.25 lb/h  
 					CabinPressureRegulator.SetMaxFlowLBH(0.25);
@@ -709,7 +1041,7 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 				break;
 
 			case SATSYSTEMS_CABINCLOSEOUT:
-				if (MissionTime >= -6000) {	// 1h 40min before launch
+				if (SideHatch.IsOpen() == false || MissionTime >= -900) {	// Should be triggered by side hatch closing 1h 40min before launch
 
 					if (SaturnType == SAT_SATURNV) {
 						// Play cabin closeout sound
@@ -717,9 +1049,27 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 						CabincloseoutS.done();
 					}
 
+					//Cabin Purge
+					// This really should be done with GSE oxygen and the purge valve, for now we will change the cabin atmosphere when we close the hatch
+
+						//CSMCabin->space.Void();
+
+						CSMCabin->space.composition[SUBSTANCE_O2].mass = 4928.3360738524;
+						CSMCabin->space.composition[SUBSTANCE_O2].vapor_mass = 4923.4077377785;
+						CSMCabin->space.composition[SUBSTANCE_O2].Q = 2411273.9307631600;
+
+						CSMCabin->space.composition[SUBSTANCE_N2].mass = 2876.3463998912;
+						CSMCabin->space.composition[SUBSTANCE_N2].vapor_mass = 2873.4700534913;
+						CSMCabin->space.composition[SUBSTANCE_N2].Q = 876928.9850132200;
+
+						//CSMCabin->space.ThermalComps(simdt);
+						CSMCabin->BoilAllAndSetTemp(293.15);
+						
+
+
 					// Next state
 					systemsState = SATSYSTEMS_GSECONNECTED_1;
-					lastSystemsMissionTime = MissionTime; 
+					lastSystemsMissionTime = MissionTime;
 				}
 				break;	
 
@@ -731,17 +1081,6 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 					MainBusAController.SetGSEState(0);
 					MainBusBController.SetGSEState(0);
 
-					// Disable GSE SM RCS heaters
-					*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADAHEATER:PUMP") = SP_PUMP_OFF;
-					*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADBHEATER:PUMP") = SP_PUMP_OFF;
-					*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADCHEATER:PUMP") = SP_PUMP_OFF;
-					*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADDHEATER:PUMP") = SP_PUMP_OFF;
-
-					// Set fuel cell cooling power to normal
-					*(double *) Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR1:RAD") = 6.8;
-					*(double *) Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR2:RAD") = 6.8;
-					*(double *) Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR3:RAD") = 6.8;
-
 					// Next state
 					systemsState = SATSYSTEMS_GSECONNECTED_2;
 					lastSystemsMissionTime = MissionTime; 
@@ -752,7 +1091,20 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 				if (MissionTime >= -135) {	// 2min 15sec before launch
 					// Disable GSE devices
 					*(int*) Panelsdk.GetPointerByString("HYDRAULIC:PRIMGSEHEATEXCHANGER:PUMP") = SP_PUMP_OFF;
+					*(int*) Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPGSEHEATEXCHANGER:PUMP") = SP_PUMP_OFF;
 					*(int*) Panelsdk.GetPointerByString("HYDRAULIC:SECGSEHEATEXCHANGER:PUMP") = SP_PUMP_OFF;
+					*(int*) Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPGSEHEATEXCHANGER:PUMP") = SP_PUMP_OFF;
+					*(int*) Panelsdk.GetPointerByString("ELECTRIC:GSECHILLER:PUMP") = SP_PUMP_OFF;
+
+					//Close GSE dewars
+					GSECryoO2Dewar->OUT_valve.Close();
+					GSECryoH2Dewar->OUT_valve.Close();
+
+					// Close Service Module GSE Cryogenic Valves
+					O2Tanks[0]->IN_valve.Close();
+					O2Tanks[1]->IN_valve.Close();
+					H2Tanks[0]->IN_valve.Close();
+					H2Tanks[1]->IN_valve.Close();
 
 					// Next state
 					systemsState = SATSYSTEMS_READYTOLAUNCH;
@@ -767,9 +1119,6 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 					CabinPressureRegulator.SetPressurePSI(4.7);
 					CabinPressureRegulator.ResetMaxFlow();
 
-					// Reset (i.e. open) O2 demand regulator
-					O2DemandRegulator.Reset();
-
 					// Cabin leak
 					CabinPressureReliefValve1.SetLeakSize(0.001);
 
@@ -783,6 +1132,12 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 					SecEcsRadiatorExchanger1->SetLength(10.0);
 					SecEcsRadiatorExchanger2->SetLength(10.0);
 
+					// Disable Dummy GSE SM RCS heaters
+					*(int*)Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADAHEATER:PUMP") = SP_PUMP_OFF;
+					*(int*)Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADBHEATER:PUMP") = SP_PUMP_OFF;
+					*(int*)Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADCHEATER:PUMP") = SP_PUMP_OFF;
+					*(int*)Panelsdk.GetPointerByString("ELECTRIC:GSESMRCSQUADDHEATER:PUMP") = SP_PUMP_OFF;
+
 					// Next state
 					systemsState = SATSYSTEMS_CABINVENTING;
 					lastSystemsMissionTime = MissionTime; 
@@ -792,6 +1147,9 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 			case SATSYSTEMS_CABINVENTING:
 
 				if (SuitCircuitReturnValve.IsOpen() && GetAtmPressure() < 3. / PSI) {
+					// Reset (i.e. open) O2 demand regulator
+					O2DemandRegulator.Reset();
+
 					// Cabin regulator and relief pressure to flight configuration
 					CabinPressureRegulator.SetPressurePSI(5.0);
 					CabinPressureReliefValve1.SetReliefPressurePSI(6.0); 
@@ -818,11 +1176,271 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 	}
 
 
+	//h_Tank* pO2Chamber1 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1CHAMBER");
+	//h_Tank* pO2Mainfold1 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD");
+	//h_Tank* pO2Chamber2 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2CHAMBER");
+	//h_Tank* pO2Mainfold2 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD");
+	//h_Tank* pO2Chamber3 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1CHAMBER");
+	//h_Tank* pO2Mainfold3 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD");
+	//h_Pipe* pO2Feed1 = (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLO2FEEDERLINE1");
+	//sprintf(oapiDebugString(), "1C: %lf 1M: %lf 2C: %lf 2M: %lf 3C: %lf 3M: %lf ... F1 %lf", pO2Chamber1->space.Press*PSI, pO2Mainfold1->space.Press* PSI, pO2Chamber2->space.Press* PSI, pO2Mainfold2->space.Press* PSI, pO2Chamber3->space.Press* PSI, pO2Mainfold3->space.Press* PSI, pO2Feed1->flow*LBH);
+
+	/*h_Tank* pH2Chamber1 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1CHAMBER");
+	h_Tank* pH2Mainfold1 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1MANIFOLD");
+	h_Tank* pH2Chamber2 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2CHAMBER");
+	h_Tank* pH2Mainfold2 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD");
+	h_Tank* pH2Chamber3 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1CHAMBER");
+	h_Tank* pH2Mainfold3 = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD");
+	h_Pipe* pH2Feed1 = (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLH2FEEDERLINE1");
+	sprintf(oapiDebugString(), "1C: %lf 1M: %lf 2C: %lf 2M: %lf 3C: %lf 3M: %lf ... F1 %lf", pH2Chamber1->space.Press* PSI, pH2Mainfold1->space.Press* PSI, pH2Chamber2->space.Press* PSI, pH2Mainfold2->space.Press* PSI, pH2Chamber3->space.Press* PSI, pH2Mainfold3->space.Press* PSI, pH2Feed1->flow* LBH);*/
+
+
+
 //------------------------------------------------------------------------------------
 // Various debug prints
 //------------------------------------------------------------------------------------
 
+//Lighting Debug Lines   
+	/*
+	//sprintf(oapiDebugString(), "LH Prim %.2f LH Sec %.2f RH Prim %.2f RH Sec %.2f LEB Prim %.2f LEB Sec %.2f", LeftFloodLights.GetPrimOutput(), LeftFloodLights.GetSecOutput(),
+		//RightFloodLights.GetPrimOutput(), RightFloodLights.GetSecOutput(), LEBFloodLights.GetPrimOutput(), LEBFloodLights.GetSecOutput());
+
+	//sprintf(oapiDebugString(), "LH Prim %.2f LH Sec %.2f RH Prim %.2f RH Sec %.2f LEB Prim %.2f LEB Sec %.2f", LeftFloodLights.GetPrimVoltage(), LeftFloodLights.GetSecVoltage(),
+		//RightFloodLights.GetPrimVoltage(), RightFloodLights.GetSecVoltage(), LEBFloodLights.GetPrimVoltage(), LEBFloodLights.GetSecVoltage());
+
+	//sprintf(oapiDebugString(), "LH %.2f RH %.2f LEB %.2f", LeftFloodLights.GetCombinedOutput(), RightFloodLights.GetCombinedOutput(), LEBFloodLights.GetCombinedOutput());
+	//sprintf(oapiDebugString(), "LH %.2f RH %.2f LEB %.2f PWR: LH %.2f RH %.2f LEB %.2f", LeftIntegralLights.GetOutput(), RightIntegralLights.GetOutput(), LEBIntegralLights.GetOutput(), LightingNumIntLMDCCB.PowerLoad(), LightingNumIntRMDCCB.PowerLoad(), LightingNumIntLEBCB.PowerLoad());
+
+	//sprintf(oapiDebugString(), "LH: NumOutput: %.4f NumPos: %.2f NumVolts: %.2f FloodOutput: %.2f FloodPos: %.2f IntOutput: %.4f IntPos: %.2f IntVolts: %.2f", NumericRotarySwitch.GetOutput(), NumericRotarySwitch.GetOutput() * 320.0, LeftNumericLights.Variable_115_5VAC_Output.Voltage(), FloodRotarySwitch.GetOutput(), FloodRotarySwitch.GetOutput() * 320.0, LeftIntegralLights.GetOutput(), IntegralRotarySwitch.GetOutput() * 320.0, LeftIntegralLights.Variable_0_115VAC_Int_Output.Voltage());
+	//sprintf(oapiDebugString(), "RH: FloodOutput: %.2f FloodPos: %.2f IntOutput: %.4f IntPos: %.2f IntVolts: %.2f", RightFloodRotarySwitch.GetOutput(), RightFloodRotarySwitch.GetOutput() * 300.0, RightIntegralRotarySwitch.GetOutput(), RightIntegralRotarySwitch.GetOutput() * 300.0, RightIntegralLights.Variable_0_115VAC_Int_Output.Voltage());
+	//sprintf(oapiDebugString(), "LEB: NumOutput: %.4f NumPos: %.2f NumVolts: %.2f FloodOutput: %.2f FloodPos: %.2f IntOutput: %.4f IntPos: %.2f IntVolts: %.2f", Panel100NumericRotarySwitch.GetOutput(), Panel100NumericRotarySwitch.GetOutput() * 320.0, LEBNumericLights.Variable_115_5VAC_Output.Voltage(), Panel100FloodRotarySwitch.GetOutput(), Panel100FloodRotarySwitch.GetOutput() * 320.0, Panel100IntegralRotarySwitch.GetOutput(), Panel100IntegralRotarySwitch.GetOutput() * 320.0, LEBIntegralLights.Variable_0_115VAC_Int_Output.Voltage());
+
+	//sprintf(oapiDebugString(), "DSKY1 VAC: %lf NUM: %lf DSKY2 VAC %lf", dsky.Variable_250VAC_Output.Voltage(), LeftNumericLights.GetOutput(), dsky2.Variable_250VAC_Output.Voltage());
+	*/
+
+//Scaling Debug Lines
+	/*
+	//double *pressCO2 = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SUIT:CO2_PPRESS");
+
+	//sprintf(oapiDebugString(), "Value %.3f Volts: %.3f SCE Volts %.3f TempF: %.3f", FuelCellCondenserTempMeter.QueryValue() ,FuelCells[0]->GetCondTempVoltage(), GetSCE()->GetVoltage(2, 3), KelvinToFahrenheit(FuelCells[0]->condenserTemp));
+	//sprintf(oapiDebugString(), "Volts: %.2f mmHg: %.3f", CO2PartPressSensor.Voltage(), (*pressCO2 *MMHG));
+	//sprintf(oapiDebugString(), "Pixel %.2f MeterValue: %.2f XducerV %.2f", (129 - (O2Pressure1Meter.QueryValue()) * 20.6), O2Pressure1Meter.QueryValue(), O2Tank1PressSensor.Voltage());
+	*/
+
+// Structure Temperature Debug Lines
+	/*
+	h_Radiator *DockProbe = (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:DOCKPROBE");
+	double *DockProbeTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:DOCKPROBE:TEMP");
+	double *DockProbeRad = (double *)Panelsdk.GetPointerByString("HYDRAULIC:DOCKPROBE:RAD");
+	int *DockProbeHX = (int *)Panelsdk.GetPointerByString("HYDRAULIC:DOCKPROBEINCABIN:PUMP");
+
+	sprintf(oapiDebugString(), "Volts: %.2f Temp: %.4f Rad %.5f Isolation %.5f In Cabin: %d HX: %d", DockProbeTempSensor.Voltage(), KelvinToFahrenheit(*DockProbeTemp), *DockProbeRad, DockProbe->isolation, dockingprobe.InCabin(), *DockProbeHX);
+	*/
+
+// GSE Cryo Debug Lines
+	/*
+	double *GSEO2CryoPress = (double *)Panelsdk.GetPointerByString("HYDRAULIC:GSECRYOO2DEWAR:PRESS");
+	double *GSEO2CryoTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:GSECRYOO2DEWAR:TEMP");
+	double *O2Tank1Temp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:TEMP");
+	double *O2Tank2Temp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:TEMP");
+	double *GSEH2CryoPress = (double *)Panelsdk.GetPointerByString("HYDRAULIC:GSECRYOH2DEWAR:PRESS");
+	double *GSEH2CryoTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:GSECRYOH2DEWAR:TEMP");
+	double *H2Tank1Temp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1:TEMP");
+	double *H2Tank2Temp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2:TEMP");
+
+	//sprintf(oapiDebugString(), "GSEPress: %.3f GSETemp: %.3f O2T1Temp: %.3f O2T2Temp: %.3f", *GSEO2CryoPress *PSI, KelvinToFahrenheit(*GSEO2CryoTemp), KelvinToFahrenheit(*O2Tank1Temp), KelvinToFahrenheit(*O2Tank2Temp));
+	//sprintf(oapiDebugString(), "GSEPress: %.3f GSETemp: %.3f H2T1Temp: %.3f H2T2Temp: %.3f", *GSEH2CryoPress *PSI, KelvinToFahrenheit(*GSEH2CryoTemp), KelvinToFahrenheit(*H2Tank1Temp), KelvinToFahrenheit(*H2Tank2Temp));
+	*/
+
+//	FC Nitrogen system.
+	//h_Tank* pHeader = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL1HEADERTANK");
+	//h_Tank* pBlanket = (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:N2FUELCELL1BLANKET");
+
+
+	//sprintf(oapiDebugString(), "H: %lf PSI, B: %lf PSI %lfV H: %lfK B: %lfK H: %lfg, B: %lfg", pHeader->space.Press* PSI, pBlanket->space.Press* PSI, FCN2PressureSensor1.Voltage(), KelvinToFahrenheit(pHeader->space.Temp), KelvinToFahrenheit(pBlanket->space.Temp),
+	//	pHeader->mass, pBlanket->mass);
+
+// SPS Line Temp Debug Lines
+	/*
+	double *SPSFuelLineTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSFUELLINE:TEMP");
+	double *SPSOxLineTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSOXIDIZERLINE:TEMP");
+	double *SPSFuelFeedTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSFUELFEEDLINE:TEMP");
+	double *SPSOxFeedTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSOXIDIZERFEEDLINE:TEMP");
+	double *SPSFuelValveTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSFUELVALVELINE:TEMP");
+	double *SPSOxValveTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSOXIDIZERVALVELINE:TEMP");
+	double *SPSEngineValveTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSEENGINEVALVE:TEMP");
+	double *SPSInjectorTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSFUELINJECTORFLANGE:TEMP");
+	double *SPSFlangeTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSENGINEFLANGE:TEMP");
+
+	double *SPSFuelLineHtrA = (double *)Panelsdk.GetPointerByString("ELECTRIC:SPSFUELINTERFACEFEEDHEATERA:ISON");
+	double *SPSOxLineHtrA = (double *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXINTERFACEFEEDHEATERA:ISON");
+	double *SPSFuelLineHtrB = (double *)Panelsdk.GetPointerByString("ELECTRIC:SPSFUELINTERFACEFEEDHEATERB:ISON");
+	double *SPSOxLineHtrB = (double *)Panelsdk.GetPointerByString("ELECTRIC:SPSOXINTERFACEFEEDHEATERB:ISON");
+
+	double *SPSThrustHeat = (double *)Panelsdk.GetPointerByString("HYDRAULIC:SPSTHRUSTHEAT:HEAT");
+	
+
+	//sprintf(oapiDebugString(), "Fuel %.3f Ox %.3f FuelFeed %.3f OxFeed %.3f FuelVlv: %.3f OxVlv: %.3f FuelHtrA: %lf OxHtrA: %lf FuelHtrB: %lf OxHtrB: %lf", KelvinToFahrenheit(*SPSFuelLineTemp), KelvinToFahrenheit(*SPSOxLineTemp), KelvinToFahrenheit(*SPSFuelFeedTemp),
+		//KelvinToFahrenheit(*SPSOxFeedTemp), KelvinToFahrenheit(*SPSFuelValveTemp), KelvinToFahrenheit(*SPSOxValveTemp), *SPSFuelLineHtrA, *SPSOxLineHtrA, *SPSFuelLineHtrB, *SPSOxLineHtrB);
+	//sprintf(oapiDebugString(), "Fuel %.3f Ox %.3f FuelFeed %.3f OxFeed %.3f FuelVlv: %.3f OxVlv: %.3f EngVlv: %.3f Injector: %.3f Flange %.3f Heat %.1f", KelvinToFahrenheit(*SPSFuelLineTemp), KelvinToFahrenheit(*SPSOxLineTemp), KelvinToFahrenheit(*SPSFuelFeedTemp),
+		//KelvinToFahrenheit(*SPSOxFeedTemp), KelvinToFahrenheit(*SPSFuelValveTemp), KelvinToFahrenheit(*SPSOxValveTemp), KelvinToFahrenheit(*SPSEngineValveTemp), KelvinToFahrenheit(*SPSInjectorTemp), 
+		//KelvinToFahrenheit(*SPSFlangeTemp), *SPSThrustHeat);
+		*/
+
+//GSE Cooling Debug Lines
+	/*
+	double* primaccumTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATOR:TEMP");
+	double* primradinTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMRADIATORINLET:TEMP");
+	double* primradoutTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMRADIATOROUTLET:TEMP");
+	double* primevapinTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATORINLET:TEMP");
+	double* primevapoutTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOROUTLET:TEMP");
+	double* gseprimhxPower = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGSEHEATEXCHANGER:POWER");
+	double* gsesechxPower = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGSEHEATEXCHANGER:POWER");
+	double* gseradTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:GSERADIATOR:TEMP");
+	double* isonGSEchiller = (double*)Panelsdk.GetPointerByString("ELECTRIC:GSECHILLER:ISON");
+	double* gseprimhxPower = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGSEHEATEXCHANGER:POWER");
+	double* gsesechxPower = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGSEHEATEXCHANGER:POWER");
+	double* gseradTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:GSERADIATOR:TEMP");
+	double* isonGSEchiller = (double*)Panelsdk.GetPointerByString("ELECTRIC:GSECHILLER:ISON");
+	*/
+
+//sprintf(oapiDebugString(), "Prim: %.3f Sec: %.3f RadT: %.3f", *gseprimhxPower, *gsesechxPower, KelvinToFahrenheit(*gseradTemp));
+//sprintf(oapiDebugString(), "Pwr %1f HX %.3f RadT %.3f Acc %.3f RadI %.3f RadO %.3f EvapI %.3f EvapO %.3f", *isonGSEchiller, *gseprimhxPower, KelvinToFahrenheit(*gseradTemp), KelvinToFahrenheit(*primaccumTemp), KelvinToFahrenheit(*primradinTemp), KelvinToFahrenheit(*primradoutTemp), KelvinToFahrenheit(*primevapinTemp), KelvinToFahrenheit(*primevapoutTemp));
+//sprintf(oapiDebugString(), "Acc %.3f RadI %.3f RadO %.3f EvapI %.3f EvapO %.3f", KelvinToFahrenheit(*primaccumTemp), KelvinToFahrenheit(*primradinTemp), KelvinToFahrenheit(*primradoutTemp), KelvinToFahrenheit(*primevapinTemp), KelvinToFahrenheit(*primevapoutTemp));
+
+//Water Tank Debug Lines
+
+	/*
+	double *PotH2OMass = (double *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK:MASS");
+	double *PotH2OVapMass = (double *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK:H2O_VAPORMASS");
+	double *PotH2OTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK:TEMP");
+	double *PotH2OPress = (double *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK:PRESS");
+	double *DrinkPipeFlow = (double *)Panelsdk.GetPointerByString("HYDRAULIC:DRINKPIPE:FLOW");
+	double *DrinkPipeFlowmax = (double *)Panelsdk.GetPointerByString("HYDRAULIC:DRINKPIPE:FLOWMAX");
+	int *PotH2OLeakVlv = (int *)Panelsdk.GetPointerByString("HYDRAULIC:POTABLEH2OTANK:LEAK:ISOPEN");
+
+	int *NumCrew = (int *)Panelsdk.GetPointerByString("HYDRAULIC:CREW:NUMBER");
+
+	double *WasteH2OMass = (double *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OTANK:MASS");
+	double *WasteH2OTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OTANK:TEMP");
+	double *WasteH2OPress = (double *)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OTANK:PRESS");
+
+	double *UrineMass = (double *)Panelsdk.GetPointerByString("HYDRAULIC:UCDTANK:MASS");
+	double *UrineTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:UCDTANK:TEMP");
+	double *UrinePress = (double *)Panelsdk.GetPointerByString("HYDRAULIC:UCDTANK:PRESS");
+	double *OVBDPipeFlow = (double *)Panelsdk.GetPointerByString("HYDRAULIC:OVBDDUMPPIPE:FLOW");
+	double *OVBDPipeFlowmax = (double *)Panelsdk.GetPointerByString("HYDRAULIC:OVBDDUMPPIPE:FLOWMAX");
+	int *OVBDvlv = (int *)Panelsdk.GetPointerByString("HYDRAULIC:UCDTANK:OUT:ISOPEN");
+
+	//sprintf(oapiDebugString(), "Mass: %lf VapMass: %.5f Temp: %.3f Press %.3f Flow %.5f Max %.5f PVlv %d Crew %d", *PotH2OMass, *PotH2OVapMass, KelvinToFahrenheit(*PotH2OTemp), *PotH2OPress *PSI, *DrinkPipeFlow, *DrinkPipeFlowmax, *PotH2OLeakVlv, *NumCrew);
+	//sprintf(oapiDebugString(), "Mass: %lf Temp: %.3f Press %.3f Flow %.5f Max %.5f PVlv %d Crew %d", *UrineMass, KelvinToFahrenheit(*UrineTemp), *UrinePress *PSI, *OVBDPipeFlow, *OVBDPipeFlowmax, *OVBDvlv, *NumCrew);
+	*/
+
+//GSE Oxygen Purge Debug Lines	
+	
+	//double *CSMCabinO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:O2_PPRESS");
+	//double *CSMCabinN2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:N2_PPRESS");
+	//double *WMFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WASTESTOWAGEPIPE:FLOW");
+	//int *WMValve = (int*)Panelsdk.GetPointerByString("HYDRAULIC:WASTESTOWAGEVALVE:ISOPEN");
+
+//sprintf(oapiDebugString(), "CSM PPO2: %lf PPN2: %lf WMFlowPPH %lf WMValve %d", *CSMCabinO2* PSI, *CSMCabinN2 * PSI, *WMFlow *LBH, *WMValve);
+
+//CSM Connector Debug Lines
+	
+//h_Pipe* csmtunnelpipe = (h_Pipe *) Panelsdk.GetPointerByString("HYDRAULIC:CSMTUNNELUNDOCKED");
+//double *pressequalFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:FORWARDHATCHPIPE:FLOW");
+
+//sprintf(oapiDebugString(), "CSM Tunnel: %lf LM Tunnel: %lf TunnelFlow %lf EqFlow: %lf", (csmtunnelpipe->in->parent->space.Press)*PSI, (csmtunnelpipe->out->parent->space.Press)*PSI, (csmtunnelpipe->flow)*LBH, *pressequalFlow*LBH);
+
+//h_Pipe* csmO2hose = (h_Pipe *) Panelsdk.GetPointerByString("HYDRAULIC:CSMTOLMO2HOSE");
+
+//sprintf(oapiDebugString(), "InPress: %lf OutPress %lf HoseFlow: %lf CSMCO2 %lf LMCO2: %lf", (csmO2hose->in->parent->space.Press)*PSI, (csmO2hose->out->parent->space.Press)* PSI, (csmO2hose->flow)*LBH, (csmO2hose->in->parent->space.composition[SUBSTANCE_CO2].p_press)* MMHG, (csmO2hose->out->parent->space.composition[SUBSTANCE_CO2].p_press)* MMHG);
+
+//CM RCS Valve Debug Lines
+/*
+	double *ROLLJET12 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLLJET12:TEMP");
+	double* ROLLJET21 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSROLLJET21:TEMP");
+	double *PITCHJET14 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCHJET14:TEMP");
+	double* PITCHJET24 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSPITCHJET24:TEMP");
+	double *YAWJET16 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAWJET16:TEMP");
+	double* YAWJET25 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMRCSYAWJET25:TEMP");
+
+	sprintf(oapiDebugString(), "24:T%.2f V%.1f 25:T%.2f V%.1f 12:T%.2f V%.1f 14:T%.2f V%.1f 16:T%.2f V%.1f 21:T%.2f V%.1f", 
+		KelvinToFahrenheit(*PITCHJET24), (KelvinToFahrenheit(*PITCHJET24)+50.0) /20.0, 
+		KelvinToFahrenheit(*YAWJET25), (KelvinToFahrenheit(*YAWJET25) + 50.0) / 20.0,
+		KelvinToFahrenheit(*ROLLJET12), (KelvinToFahrenheit(*ROLLJET12) + 50.0) / 20.0,
+		KelvinToFahrenheit(*PITCHJET14), (KelvinToFahrenheit(*PITCHJET14) + 50.0) / 20.0,
+		KelvinToFahrenheit(*YAWJET16), (KelvinToFahrenheit(*YAWJET16) + 50.0) / 20.0,
+		KelvinToFahrenheit(*ROLLJET21), (KelvinToFahrenheit(*ROLLJET21) + 50.0) / 20.0);
+*/
+/*
+	double *massO2SurgeTank=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:MASS");
+	double *tempO2SurgeTank=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:TEMP");
+	double *pressO2SurgeTank=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:PRESS");
+
+	double* massO2SMSupply = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SMSUPPLY:MASS");
+	double* tempO2SMSupply = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SMSUPPLY:TEMP");
+	double* pressO2SMSupply = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SMSUPPLY:PRESS");
+
+	
+	sprintf(oapiDebugString(), "O2ST-m %.1f T %.1f p %.1f O2SMS-m %.1f T %.1f p %.1f",
+		*massO2SurgeTank, *tempO2SurgeTank, *pressO2SurgeTank * 0.000145038, *massO2SMSupply, *tempO2SMSupply, *pressO2SMSupply * 0.000145038);
+*/
+
+	//h_ExteriorEnvironment* ExtEnv = (h_ExteriorEnvironment*)Panelsdk.GetPointerByString("HYDRAULIC:EXTERIOR_ENVIRONMENT");
+	//sprintf(oapiDebugString(), "Pressure. OAPI %17f, SPSDK %17f", this->GetAtmPressure(), ExtEnv->space.Press);
+
+//Battery Vent Debug Lines
+/*
+	double* BatCaseAPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMBATACASE:PRESS");
+	double* BatCaseBPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMBATBCASE:PRESS");
+	double* BatCaseCPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMBATCCASE:PRESS");
+	double* BatCasePyroAPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMPYROBATACASE:PRESS");
+	double* BatCasePyroBPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CMPYROBATBCASE:PRESS");
+	double* BatManifoldPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:BATTERYMANIFOLD:PRESS");
+	int* BatVentValve = (int*)Panelsdk.GetPointerByString("HYDRAULIC:BATTERYMANIFOLD:OUT:ISOPEN");
+
+	double* WaterDumpNozzleTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERDUMPNOZZLE:TEMP");
+	double* UrineDumpNozzleTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:URINEDUMPNOZZLE:TEMP");
+	double* SteamDuctNozzleTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:STEAMDUCTNOZZLE:TEMP");
+
+	double* WaterHeaterA = (double*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLEHEATERA:ISON");
+	double* WaterStripHeaterA = (double*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLESTRIPHEATERA:ISON");
+	double* UrineHeaterA = (double*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLEHEATERA:ISON");
+	double* UrineStripHeaterA = (double*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLESTRIPHEATERA:ISON");
+	double* WaterHeaterB = (double*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLEHEATERB:ISON");
+	double* WaterStripHeaterB = (double*)Panelsdk.GetPointerByString("ELECTRIC:WATERDUMPNOZZLESTRIPHEATERB:ISON");
+	double* UrineHeaterB = (double*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLEHEATERB:ISON");
+	double* UrineStripHeaterB = (double*)Panelsdk.GetPointerByString("ELECTRIC:URINEDUMPNOZZLESTRIPHEATERB:ISON");
+	double* SteamDuctHtrA = (double*)Panelsdk.GetPointerByString("ELECTRIC:STEAMDUCTHEATERA:ISON");
+	double* SteamDuctHtrB = (double*)Panelsdk.GetPointerByString("ELECTRIC:STEAMDUCTHEATERB:ISON");
+
+	sprintf(oapiDebugString(), "A: %.3f B: %.3f C: %.3f PA: %.3f PB: %.3f BM: %.3f Vent: %d H2OT: %.3f FRZ: %d UT: %.3f SDT %.3f", *BatCaseAPress* PSI, *BatCaseBPress* PSI, *BatCaseCPress* PSI, *BatCasePyroAPress* PSI, *BatCasePyroBPress* PSI, *BatManifoldPress* PSI, *BatVentValve, WasteH2ODumpHeater.GetTemperatureF(), WasteH2ODumpHeater.IsFrozen(), UrineDumpHeater.GetTemperatureF(), KelvinToFahrenheit(*SteamDuctNozzleTemp));
+	
+	//sprintf(oapiDebugString(), "WHA: %lf WSHA: %lf WHB: %lf WSHB: %lf H2OT: %.3f UDHA: %lf UDSTA: %lf UDHB: %lf UDSTB: %lf UT: %.3f SDHA %lf SDHB %lf SDT %.3f", *WaterHeaterA, *WaterStripHeaterA, *WaterHeaterB, *WaterStripHeaterB, WasteH2ODumpHeater.GetTemperatureF(), 
+		//*UrineHeaterA, *UrineStripHeaterA, *UrineHeaterB, *UrineStripHeaterB, UrineDumpHeater.GetTemperatureF(), 
+		//*SteamDuctHtrA, *SteamDuctHtrB, KelvinToFahrenheit(*SteamDuctNozzleTemp));
+
+	//sprintf(oapiDebugString(), "Main A Volts: %.4f Main A Current: %.4f AC 2 B Volts: %.4f", MainBusA->Voltage(), MainBusA->Current(), ACBus2PhaseB.Voltage());
+*/
+
 #ifdef _DEBUG
+
+		/*sprintf(oapiDebugString(), "FC1 %0.1fK, FC2 %0.1fK, FC3 %0.1fK; FC1 Cool. %0.1fK, FC2 Cool. %0.1fK, FC3 Cool. %0.1fK; R1 %0.1fK, R2 %0.1fK, R3 %0.1fK, R4 %0.1fK, R5 %0.1fK, R6 %0.1fK, R7 %0.1fK, R8 %0.1fK",
+		FuelCells[0]->Temp, FuelCells[1]->Temp, FuelCells[2]->Temp,
+		FuelCellCooling[0]->coolant_temp, FuelCellCooling[1]->coolant_temp, FuelCellCooling[2]->coolant_temp,
+		*(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR1:TEMP"), *(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR2:TEMP"),
+		*(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR3:TEMP"), *(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR4:TEMP"),
+		*(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR5:TEMP"), *(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR6:TEMP"),
+		*(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR7:TEMP"), *(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR8:TEMP"));*/
+
+		/*fprintf(PanelsdkLogFile, "%0.5f %0.5f %0.5f %0.5f %0.5f %0.5f %0.5f %0.5f %0.5f %0.5f %0.5f\n",
+			simt,
+			FuelCells[0]->Temp, FuelCells[1]->Temp, FuelCells[2]->Temp,
+			FuelCellCooling[0]->coolant_temp, FuelCellCooling[1]->coolant_temp, FuelCellCooling[2]->coolant_temp,
+			*(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR1:TEMP"), *(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR2:TEMP"),
+			*(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR3:TEMP"), *(double*)Panelsdk.GetPointerByString("HYDRAULIC:FUELCELLRADIATOR4:TEMP"));
+		fflush(PanelsdkLogFile);*/
 
 /*		sprintf(oapiDebugString(), "Bus A %3.1fA/%3.1fV, Bus B %3.1fA/%3.1fV, Batt A %3.1fV/%3.1fA/%.3f, Batt B %3.1fV/%.3f Batt C %3.1fV/%.3f Charg %2.1fV/%3.1fA FC1 %3.1fV/%3.1fA", 
 			MainBusA->Current(), MainBusA->Voltage(), MainBusB->Current(), MainBusB->Voltage(),
@@ -839,6 +1457,7 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 /*	sprintf(oapiDebugString(), "PyroBus A %3.1fA/%3.1fV, PyroBus B %3.1fA/%3.1fV",
 		PyroBusA.Current(), PyroBusA.Voltage(), PyroBusB.Current(), PyroBusB.Voltage());
 */
+	
 	double *massCabin=(double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:MASS");
 	double *tempCabin=(double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:TEMP");
 	double *pressCabin=(double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:PRESS");
@@ -860,6 +1479,14 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 	double *cabinreliefinletflow1=(double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINPRESSURERELIEFINLET1:FLOW");
 	double *cabinreliefinletflow2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINPRESSURERELIEFINLET2:FLOW");
 	double *suitcircuitreturnflow=(double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITRETURNINLET:FLOW");
+	double *o2tank1smsupplyflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SMSUPPLYINLET1:FLOW");
+
+	double *o2smsupplyinsize = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SMSUPPLY:IN:SIZE");
+	double *o2mainreginsize = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2MAINREGULATOR:IN:SIZE");
+	double *O2Tank1Outsize = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:OUT:SIZE");
+
+	//sprintf(oapiDebugString(), "O2SMINSize %f O2tank1smsupplyflow %f O2T1Outsize %f", *o2smsupplyinsize, *o2tank1smsupplyflow, *O2Tank1Outsize);
+	//sprintf(oapiDebugString(), "EMERG FLOW %lf ", *O2flowCabinEmer*LBH);
 
 	double *pressSuit=(double*)Panelsdk.GetPointerByString("HYDRAULIC:SUIT:PRESS");
 	double *tempSuit=(double*)Panelsdk.GetPointerByString("HYDRAULIC:SUIT:TEMP");
@@ -885,15 +1512,18 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 	double *tempO2Tank1=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:TEMP");
 	double *pressO2Tank1=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:PRESS");
 	double *vapormassO2Tank1=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:O2_VAPORMASS");
+	double *energyO2Tank1 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:ENERGY");
+	double *isonO2Tank1Heater = (double*)Panelsdk.GetPointerByString("ELECTRIC:O2TANK1HEATER:ISON");
+	double *isonO2Tank1Fan = (double*)Panelsdk.GetPointerByString("ELECTRIC:O2TANK1FAN:ISON");
 
 	double *massO2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:MASS");
 	double *tempO2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:TEMP");
 	double *pressO2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:PRESS");
+	double *vapormassO2Tank2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:O2_VAPORMASS");
+	double *energyO2Tank2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:ENERGY");
+	double *isonO2Tank2Heater = (double*)Panelsdk.GetPointerByString("ELECTRIC:O2TANK2HEATER:ISON");
+	double *isonO2Tank2Fan = (double*)Panelsdk.GetPointerByString("ELECTRIC:O2TANK2FAN:ISON");
 
-/*	double *massO2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:MASS");
-	double *tempO2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:TEMP");
-	double *pressO2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:PRESS");
-*/
 	double *massO2SurgeTank=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:MASS");
 	double *tempO2SurgeTank=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:TEMP");
 	double *pressO2SurgeTank=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:PRESS");
@@ -934,15 +1564,33 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 	double *massH2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2:MASS");
 	double *tempH2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2:TEMP");
 	double *pressH2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2:PRESS");
+	double *isonH2Tank2Heater = (double*)Panelsdk.GetPointerByString("ELECTRIC:H2TANK2HEATER:ISON");
+	double *isonH2Tank2Fan = (double*)Panelsdk.GetPointerByString("ELECTRIC:H2TANK2FAN:ISON");
 	double *vapormassH2Tank2=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2:H2_VAPORMASS");
 
-	double *massH2FCM=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELLMANIFOLD:MASS");
-	double *tempH2FCM=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELLMANIFOLD:TEMP");
-	double *pressH2FCM=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELLMANIFOLD:PRESS");
+	double *massH2FC1M=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1MANIFOLD:MASS");
+	double *tempH2FC1M=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1MANIFOLD:TEMP");
+	double *pressH2FC1M=(double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1MANIFOLD:PRESS");
 
-	double *massO2FCM=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELLMANIFOLD:MASS");
-	double *tempO2FCM=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELLMANIFOLD:TEMP");
-	double *pressO2FCM=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELLMANIFOLD:PRESS");
+	double *massH2FC2M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD:MASS");
+	double *tempH2FC2M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD:TEMP");
+	double *pressH2FC2M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD:PRESS");
+
+	double *massH2FC3M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3MANIFOLD:MASS");
+	double *tempH2FC3M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3MANIFOLD:TEMP");
+	double *pressH2FC3M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3MANIFOLD:PRESS");
+
+	double *massO2FC1M=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD:MASS");
+	double *tempO2FC1M=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD:TEMP");
+	double *pressO2FC1M=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD:PRESS");
+
+	double *massO2FC2M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD:MASS");
+	double *tempO2FC2M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD:TEMP");
+	double *pressO2FC2M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD:PRESS");
+
+	double *massO2FC3M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3MANIFOLD:MASS");
+	double *tempO2FC3M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3MANIFOLD:TEMP");
+	double *pressO2FC3M = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3MANIFOLD:PRESS");
 
 	double *massWasteInlet=(double*)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OINLET:MASS");
 	double *tempWasteInlet=(double*)Panelsdk.GetPointerByString("HYDRAULIC:WASTEH2OINLET:TEMP");
@@ -963,15 +1611,24 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 	if (*flowPotableInlet > maxflow)
 		maxflow = *flowPotableInlet;
 
-	double *voltFC=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:VOLTS");
-	double *ampFC=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:AMPS");
-	double *tempFC=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:TEMP");
-	double *dphFC=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:DPH");
-	double *h2flowFC=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:H2FLOW");
-	double *o2flowFC=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:O2FLOW");
-
-	double *tempFC2=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:TEMP");
-	double *tempFC3=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:TEMP");
+	double *voltFC1=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:VOLTS");
+	double *ampFC1=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:AMPS");
+	double *tempFC1=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:TEMP");
+	double *dphFC1=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:DPH");
+	double *voltFC2 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:VOLTS");
+	double *ampFC2 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:AMPS");
+	double *tempFC2 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:TEMP");
+	double *dphFC2 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:DPH");
+	double *voltFC3 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:VOLTS");
+	double *ampFC3 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:AMPS");
+	double *tempFC3 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:TEMP");
+	double *dphFC3 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:DPH");
+	double *h2flowFC1=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:H2FLOW");
+	double *o2flowFC1=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:O2FLOW");
+	double *h2flowFC2 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:H2FLOW");
+	double *o2flowFC2 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:O2FLOW");
+	double *h2flowFC3 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:H2FLOW");
+	double *o2flowFC3 = (double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:O2FLOW");
 	//double *ison=(double*)Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1COOLING:ISON");
 
 
@@ -1047,28 +1704,75 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 
 	double *o2mrFlow=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2MAINREGULATORINLET:FLOW");
 	double *o2smFlow=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SMSUPPLYINLET1:FLOW");
-	double *o2fcinletFlow=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELLINLET1:FLOW");
+	double *o2fc1inlet1Flow=(double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1INLET1:FLOW");
+	double *o2fc2inlet1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2INLET1:FLOW");
+	double *o2fc3inlet1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3INLET1:FLOW");
+	double *h2fc1inlet1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1INLET1:FLOW");
+	double *h2fc2inlet1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2INLET1:FLOW");
+	double *h2fc3inlet1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3INLET1:FLOW");
 
 	// ECS Pressures
-/*	sprintf(oapiDebugString(), "MR %.2f SCRV %.2f SR %.2f CR %.2f CRI %.2f CompDp %.2f SuitCabDp %.2f, CabO2 %.2f, DemO2 %.2f DirO2 %.2f EMER %.2f  Cab-p %.2f T %.1f Suit-p %.2f T %.1f co2pp %.2f SCRV-p %.2f T %.1f STV %.2f MR %.2f", 
+
+/*sprintf(oapiDebugString(), "MR %.2f SCRV %.2f SR %.2f CR %.2f CRI %.2f CompDp %.2f SuitCabDp %.2f, CabO2 %.2f, DemO2 %.2f DirO2 %.2f EMER %.2f  Cab-p %.2f T %.1f Suit-p %.2f T %.1f co2pp %.2f SCRV-p %.2f T %.1f STV %.2f MR %.2f", 
 		*pressO2MainReg * 0.000145038, *suitcircuitreturnflow * LBH, *suitreliefflow * LBH, *cabinreliefflow2 * LBH, *cabinreliefinletflow2 * LBH,
 		(*pressSuit - *pressSuitCRV) * 0.000145038, (*pressSuitCRV - *pressCabin) * INH2O,
 		*O2flowCabin * LBH, *O2flowDemand * LBH, *O2flowDirect * LBH, *O2flowCabinEmer * LBH,
 		*pressCabin * 0.000145038, *tempCabin,
 		*pressSuit * 0.000145038, *tempSuit, *pressSuitCO2 * 0.00750064,
 		*pressSuitCRV * 0.000145038, *tempSuitCRV, *suittestflow * LBH, *o2mrFlow * LBH);
+
+
+	sprintf(oapiDebugString(), "SCRVF %.2f SRF %.2f CRF %.2f CRIF %.2f CabO2F %.2f, DemO2F %.2f DirO2F %.2f EMERF %.2f STVF %.2f MRF %.2f",
+		*suitcircuitreturnflow * LBH, *suitreliefflow * LBH, *cabinreliefflow2 * LBH, *cabinreliefinletflow2 * LBH, *O2flowCabin * LBH, *O2flowDemand * LBH, *O2flowDirect * LBH, *O2flowCabinEmer * LBH, *suittestflow * LBH, *o2mrFlow * LBH);
+
+
+		sprintf(oapiDebugString(), "Earth-m %.2f p %.2f T %.1f", *massEarth / 100., *pressEarth * PSI, *tempEarth);
+
 */
-
-//	sprintf(oapiDebugString(), "Earth-m %.2f p %.2f T %.1f", *massEarth / 100., *pressEarth * PSI, *tempEarth);
-
-	// Cabin O2 supply
+	 //Cabin O2 supply
 /*	sprintf(oapiDebugString(), "O2T1-m %.1f T %.1f p %.1f O2T2-m %.1f T %.1f p %.1f O2SM-m %.1f T %.1f p %4.1f O2M-m %.1f T %.1f p %5.1f CAB-m %.1f T %.1f p %.1f CO2PP %.2f", 
 		*massO2Tank1 / 1000.0, *tempO2Tank1, *pressO2Tank1 * 0.000145038,
 		*massO2Tank2 / 1000.0, *tempO2Tank2, *pressO2Tank2 * 0.000145038,
 		*massO2SMSupply / 1000.0, *tempO2SMSupply, *pressO2SMSupply * 0.000145038,
 		*massO2MainReg / 1000.0, *tempO2MainReg, *pressO2MainReg * 0.000145038,
-		*massCabin, *tempCabin, *pressCabin * 0.000145038, *pressCabinCO2 * 0.00750064); 
+		*massCabin, *tempCabin, *pressCabin * 0.000145038, *pressCabinCO2 * 0.00750064);
 */
+	int *o2fc1reacvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD:IN:ISOPEN");
+	int *h2fc1reacvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1MANIFOLD:IN:ISOPEN");
+	int *o2fc2reacvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD:IN:ISOPEN");
+	int *h2fc2reacvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD:IN:ISOPEN");
+	int *o2fc3reacvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3MANIFOLD:IN:ISOPEN");
+	int *h2fc3reacvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3MANIFOLD:IN:ISOPEN");
+
+/*
+	//O2 Tanks & Fans/Heaters
+	sprintf(oapiDebugString(), "O2T1-m %.1f T %.1f Q %.1f p %.1f Fan %lf Heater %lf O2T2-m %.1f T %.1f Q %.1f p %.1f Fan %lf, Heater %lf",
+		*massO2Tank1*LBS, KelvinToFahrenheit(*tempO2Tank1), *energyO2Tank1, *pressO2Tank1*PSI, *isonO2Tank1Fan, *isonO2Tank1Heater,
+		*massO2Tank2*LBS, KelvinToFahrenheit(*tempO2Tank2), *energyO2Tank2, *pressO2Tank2*PSI, *isonO2Tank2Fan, *isonO2Tank2Heater);
+*/
+
+	// Fuel Cell H2
+/*	
+	sprintf(oapiDebugString(), "H2T1-m %.2f T %.1f p %.1f Fan %lf Heater %lf H2T2-m %.2f T %.1f p %.1f Fan %lf Heater %lf",
+		*massH2Tank1*LBS, KelvinToFahrenheit(*tempH2Tank1), *pressH2Tank1*PSI, *isonH2Tank1Fan, *isonH2Tank1Heater,
+		*massH2Tank2*LBS, KelvinToFahrenheit(*tempH2Tank2), *pressH2Tank2*PSI, *isonH2Tank2Fan, *isonH2Tank2Heater);
+*/
+
+
+/*
+	//O2 Tanks & reaction valves
+	sprintf(oapiDebugString(), "O2T1-m %.1f T %.1f Q %.1f p %.1f O2T2-m %.1f T %.1f Q %.1f p %.1f H2vlv1 %d O2vlv1 %d H2vlv2 %d O2vlv2 %d H2vlv3 %d O2vlv3 %d O2FC1 M %.1f T %.1f p %6.1f",
+		*massO2Tank1*LBS, KelvinToFahrenheit(*tempO2Tank1), *energyO2Tank1, *pressO2Tank1*PSI,
+		*massO2Tank2*LBS, KelvinToFahrenheit(*tempO2Tank2), *energyO2Tank2, *pressO2Tank2*PSI,
+		*h2fc1reacvlv, *o2fc1reacvlv, *h2fc2reacvlv, *o2fc2reacvlv, *h2fc3reacvlv, *o2fc3reacvlv,
+		*massO2FC1M*LBS, KelvinToFahrenheit(*tempO2FC1M), *pressO2FC1M*PSI);
+*/
+/*
+	// FC Manifold & Pipes
+	sprintf(oapiDebugString(), "H2FC1 M %.1f T %.1f p %6.1f O2FC1 M %.1f T %.1f p %6.1f",
+	*massH2FC1M, *tempH2FC1M, *pressH2FC1M * 0.000145038,
+	*massO2FC1M, *tempO2FC1M, *pressO2FC1M * 0.000145038);
+/*
 
 	// Suit O2 supply
 /*	sprintf(oapiDebugString(), "O2T1-m %.1f T %.1f p %.1f O2T2-m %.1f T %.1f p %.1f O2SM-m %.1f T %.1f p %4.1f O2M-m %.1f T %.1f p %5.1f SUIT-T %.1f p %.1f Flow-SM %.2f MR %.2f ST %.2f", 
@@ -1094,26 +1798,41 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 */		
 
 	// Fuel Cell with tanks, flow in lb/h
-/*	sprintf(oapiDebugString(), "O2T1-m %.2f vm %.2f T %.1f p %.1f H2T2-m %.2f vm %.2f T %.1f p %.1f FC-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f O2FCM %.1f T %.1f p %6.1f O2IN1 %.2f", 
-		*massO2Tank1, *vapormassO2Tank1, *tempO2Tank1, *pressO2Tank1 * 0.000145038,
-		*massH2Tank2, *vapormassH2Tank2, *tempH2Tank2, *pressH2Tank2 * 0.000145038,
-		*voltFC, *ampFC, *tempFC, *h2flowFC * 7.93665, *o2flowFC * 7.93665, 
-		*massO2FCM, *tempO2FCM, *pressO2FCM * 0.000145038,
-		*o2fcinletFlow * LBH);
+/*
+	sprintf(oapiDebugString(), "O21m %.2f T %.1f p %.1f H21m %.2f T %.1f p %.1f FC3-V %.2f A %.2f T %.1f H2Flow %.3f(%.3f) O2Flow %.3f(%.3f) H2FCM %.5f T %.1f p %.1f H2IN1 %.2f", 
+		*massO2Tank1*LBS, KelvinToFahrenheit(*tempO2Tank1), *pressO2Tank1*PSI,
+		*massH2Tank1*LBS, KelvinToFahrenheit(*tempH2Tank1), *pressH2Tank1*PSI,
+		*voltFC3, *ampFC3, KelvinToFahrenheit(*tempFC3), *h2flowFC3*LBH, 0.00257*(*ampFC3), *o2flowFC3*LBH, 0.0204*(*ampFC3),
+		*massH2FC1M*LBS, KelvinToFahrenheit(*tempH2FC1M), *pressH2FC3M*PSI,
+		*h2fc3inlet1Flow*LBH);
 */
 
-	// Fuel Cell with manifolds, flow in lb/h
-/*	sprintf(oapiDebugString(), "FC-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f H2FCM %.1f T %.1f p %6.1f O2FCM %.1f T %.1f p %6.1f", 
-		*voltFC, *ampFC, *tempFC, *h2flowFC * 7.93665, *o2flowFC * 7.93665, 
-		*massH2FCM, *tempH2FCM, *pressH2FCM * 0.000145038,
-		*massO2FCM, *tempO2FCM, *pressO2FCM * 0.000145038);
+	// Fuel Cell 1 with manifolds, flow in lb/h
+/*	
+		sprintf(oapiDebugString(), "FC-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f H2FCM %.1f T %.1f p %6.1f O2FCM %.1f T %.1f p %6.1f", 
+		*voltFC1, *ampFC1, *tempFC1, *h2flowFC1 * 7.93665, *o2flowFC1 * 7.93665, 
+		*massH2FC1M, *tempH2FC1M, *pressH2FC1M * 0.000145038,
+		*massO2FC1M, *tempO2FC1M, *pressO2FC1M * 0.000145038);
 */
 
+	// Fuel Cell 2 with manifolds, flow in lb/h
+/*	
+		sprintf(oapiDebugString(), "FC-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f H2FCM %.1f T %.1f p %6.1f O2FCM %.1f T %.1f p %6.1f",
+			*voltFC2, *ampFC2, *tempFC2, *h2flowFC2 * 7.93665, *o2flowFC2 * 7.93665,
+			*massH2FC2M, *tempH2FC2M, *pressH2FC2M * 0.000145038,
+			*massO2FC2M, *tempO2FC2M, *pressO2FC2M * 0.000145038);
+*/
+
+	// Fuel Cell Comparison
+/*
+		sprintf(oapiDebugString(), "FC1-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f FC2-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f",
+			*voltFC1, *ampFC1, KelvinToFahrenheit(*tempFC1), *h2flowFC1*LBH, *o2flowFC1*LBH, *voltFC2, *ampFC2, KelvinToFahrenheit(*tempFC2), *h2flowFC2*LBH, *o2flowFC2*LBH);
+*/
 	// Fuel Cell H2
 /*	sprintf(oapiDebugString(), "H2T1-m %.2f T %.1f p %.1f H %.1f F %.1f H2T2-m %.2f T %.1f p %.1f H2FCM-m %.2f T %.1f p %.1f FC-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f dpH %f Waste-m %.1f T %.1f p %4.1f", 
 		*massH2Tank1, *tempH2Tank1, *pressH2Tank1 * 0.000145038, *isonH2Tank1Heater, *isonH2Tank1Fan, 
 		*massH2Tank2, *tempH2Tank2, *pressH2Tank2 * 0.000145038,
-		*massH2FCM, *tempH2FCM, *pressH2FCM * 0.000145038,
+		*massH2FC1M, *tempH2FC1M, *pressH2FC1M * 0.000145038,
 		*voltFC, *ampFC, *tempFC, *h2flowFC * 7.93665, *o2flowFC * 7.93665, *dphFC, 
 		*massWaste, *tempWaste, *pressWaste * 0.000145038); 
 */
@@ -1122,14 +1841,14 @@ void Saturn::SystemsTimestep(double simt, double simdt, double mjd) {
 /*	sprintf(oapiDebugString(), "H2T2-m %.2f vm %.2f T %.1f p %.1f FC-V %.2f A %.2f T %.1f H2Flow %.3f O2Flow %.3f H2FCM-m %.2f T %.1f p %.1f", 
 		*massH2Tank2, *vapormassH2Tank2, *tempH2Tank2, *pressH2Tank2 * 0.000145038,
 		*voltFC, *ampFC, *tempFC, *h2flowFC * 7.93665, *o2flowFC * 7.93665,
-		*massH2FCM, *tempH2FCM, *pressH2FCM * 0.000145038);
+		*massH2FC1M, *tempH2FC1M, *pressH2FC1M * 0.000145038);
 */
 
-/*	fprintf(PanelsdkLogFile, "%f H2T1-m %.2f T %.1f p %.1f H2T2-m %.2f T %.1f p %.1f H2FCM-m %.2f T %.1f p %.1f O2T1-m %.2f T %.2f p %.2f O2T2-m %.2f T %.2f p %.2f O2SM-m %.2f T %.2f p %5.2f O2MAIN-m %.2f T %.2f p %5.2f Cabin-m %.2f T %.2f p %.2f CO2 PP %.2f Co2Rate %f Rad-T %.2f\n", 
+/*fprintf(PanelsdkLogFile, "%f H2T1-m %.2f T %.1f p %.1f H2T2-m %.2f T %.1f p %.1f H2FCM-m %.2f T %.1f p %.1f O2T1-m %.2f T %.2f p %.2f O2T2-m %.2f T %.2f p %.2f O2SM-m %.2f T %.2f p %5.2f O2MAIN-m %.2f T %.2f p %5.2f Cabin-m %.2f T %.2f p %.2f CO2 PP %.2f Co2Rate %f Rad-T %.2f\n", 
 		simt, 
 		*massH2Tank1 / 1000.0, *tempH2Tank1, *pressH2Tank1 * 0.000145038,
 		*massH2Tank2 / 1000.0, *tempH2Tank2, *pressH2Tank2 * 0.000145038,
-		*massH2FCM,			   *tempH2FCM,   *pressH2FCM   * 0.000145038,
+		*massH2FC1M,           *tempH2FC1M,  *pressH2FC1M  * 0.000145038,
 		*massO2Tank1 / 1000.0, *tempO2Tank1, *pressO2Tank1 * 0.000145038,
 		*massO2Tank2 / 1000.0, *tempO2Tank2, *pressO2Tank2 * 0.000145038,
 		*massO2SMSupply / 1000.0, *tempO2SMSupply, *pressO2SMSupply * 0.000145038,
@@ -1174,11 +1893,16 @@ void Saturn::SystemsInternalTimestep(double simdt)
 		gdc.SystemTimestep(tFactor);
 		eca.SystemTimestep(tFactor);
 		rjec.SystemTimestep(tFactor);
+		tvsa.SystemTimestep(tFactor);
 		optics.SystemTimestep(tFactor);
 		pcm.SystemTimestep(tFactor);
+		dataRecorder.SystemTimestep(tFactor);
 		pmp.SystemTimestep(tFactor);
 		usb.SystemTimestep(tFactor);
 		hga.SystemTimestep(tFactor);
+		vhfranging.SystemTimestep(tFactor);
+		RRTsystem.SystemTimestep(tFactor);
+		sce.SystemTimestep();
 		ems.SystemTimestep(tFactor);
 		els.SystemTimestep(tFactor);
 		ordeal.SystemTimestep(tFactor);
@@ -1192,12 +1916,50 @@ void Saturn::SystemsInternalTimestep(double simdt)
 		O2SMSupply.SystemTimestep(tFactor);
 		WaterController.SystemTimestep(tFactor);
 		GlycolCoolingController.SystemTimestep(tFactor);
+		LMTunnelVent.SystemTimestep(tFactor);
+		PressureEqualizationValve.SystemTimestep(tFactor);
+		WasteStowageVentValve.SystemTimestep(tFactor);
+		BatteryVent.SystemTimestep(tFactor);
+		SaturnSuitFlowValve300.SystemTimestep(tFactor);
+		SaturnSuitFlowValve301.SystemTimestep(tFactor);
+		SaturnSuitFlowValve302.SystemTimestep(tFactor);
+		BatteryVent.SystemTimestep(tFactor);
+		WasteH2ODumpHeater.SystemTimestep(tFactor);
+		UrineDumpHeater.SystemTimestep(tFactor);
 		CabinFansSystemTimestep();
+		MissionTimerDisplay.SystemTimestep(tFactor);
+		MissionTimer306Display.SystemTimestep(tFactor);
+		EventTimerDisplay.SystemTimestep(tFactor);
+		EventTimer306Display.SystemTimestep(tFactor);
+		H2CryoPressureSwitch.SystemTimestep(tFactor);
+		O2CryoPressureSwitch.SystemTimestep(tFactor);
+		LeftFloodLights.SystemTimestep(tFactor);
+		RightFloodLights.SystemTimestep(tFactor);
+		LEBFloodLights.SystemTimestep(tFactor);
+		MNATunnelLights.SystemTimestep(tFactor);
+		MNBTunnelLights.SystemTimestep(tFactor);
+		LeftIntegralLights.SystemTimestep(tFactor);
+		RightIntegralLights.SystemTimestep(tFactor);
+		LEBIntegralLights.SystemTimestep(tFactor);
+		LeftNumericLights.SystemTimestep(tFactor);
+		LEBNumericLights.SystemTimestep(tFactor);
+		ExteriorLighting.SystemTimestep(tFactor);
 
 		simdt -= tFactor;
 		tFactor = __min(mintFactor, simdt);
 		TRACE("Internal timestep done");
 	}
+
+	//Fuel Cell Reactant Heating  TBD heaters and regulators to feed reactant
+
+	//FuelCellO2Manifold[0]->BoilAllAndSetTemp(315);		//Needs to be done using heat exchanger, heated to above 100F
+	//FuelCellO2Manifold[1]->BoilAllAndSetTemp(315);		//Needs to be done using heat exchanger, heated to above 100F
+	//FuelCellO2Manifold[2]->BoilAllAndSetTemp(315);		//Needs to be done using heat exchanger, heated to above 100F
+	
+	//FuelCellH2Manifold[0]->BoilAllAndSetTemp(315);		//Needs to be done using heat exchanger, heated to above 100F
+	//FuelCellH2Manifold[1]->BoilAllAndSetTemp(315);		//Needs to be done using heat exchanger, heated to above 100F
+	//FuelCellH2Manifold[2]->BoilAllAndSetTemp(315);		//Needs to be done using heat exchanger, heated to above 100F
+
 }
 
 void Saturn::JoystickTimestep()
@@ -1205,8 +1967,8 @@ void Saturn::JoystickTimestep()
 {
 	// Read joysticks and feed data to the computer
 	// Do not do this if we aren't the active vessel.
-	if ((js_enabled > 0 || OrbiterAttitudeDisabled) && oapiGetFocusInterface() == this) {
-
+	if (oapiGetFocusInterface() == this) {
+		if (enableVESIM) vesim.poolDevices();
 		// Invert joystick configuration according to navmode in case of one joystick
 		int tmp_id, tmp_rot_id, tmp_sld_id, tmp_rzx_id, tmp_pov_id, tmp_debug;
 		if (rhc_thctoggle && ((rhc_id != -1 && thc_id == -1 && GetAttitudeMode() == RCS_LIN) ||
@@ -1269,13 +2031,15 @@ void Saturn::JoystickTimestep()
 		}
 
 		// AC Power		
-		if (eca.IsPowered()) {	// ECA needs to be powered (AOH Display & Controls)
-			switch(RotPowerNormal1Switch.GetState()){
-				case THREEPOSSWITCH_UP:       
-				case THREEPOSSWITCH_DOWN:     
+		if (eca.IsAC1Powered()) {	// ECA needs to be powered (AOH Display & Controls)
+			switch (RotPowerNormal1Switch.GetState()) {
+				case THREEPOSSWITCH_UP:
+				case THREEPOSSWITCH_DOWN:
 					rhc_acvoltage1 = StabContSystemAc1CircuitBraker.Voltage();
 					break;
 			}
+		}
+		if (eca.IsAC2Powered()) {
 			switch(RotPowerNormal2Switch.GetState()){
 				case THREEPOSSWITCH_UP:       
 				case THREEPOSSWITCH_DOWN:     
@@ -1310,8 +2074,15 @@ void Saturn::JoystickTimestep()
 		int rhc_x_pos = 32768; 
 		int rhc_y_pos = 32768; 
 		int rhc_rot_pos = 32768; 
-
-		if (rhc_id != -1 && rhc_id < js_enabled) {	
+		if (enableVESIM) {
+			if (GetAttitudeMode() == RCS_ROT) {
+				rhc_x_pos = vesim.getInputValue(CSM_AXIS_INPUT_RHC_R);
+				rhc_y_pos = vesim.getInputValue(CSM_AXIS_INPUT_RHC_P);
+				rhc_rot_pos = vesim.getInputValue(CSM_AXIS_INPUT_RHC_Y);
+			}
+			//sprintf(oapiDebugString(), "RHC: X/Y/Z = %d / %d / %d | rzx_id %d rot_id %d", rhc_x_pos, rhc_y_pos, rhc_rot_pos, rhc_rzx_id, rhc_rot_id);
+		}
+		else if (rhc_id != -1 && rhc_id < js_enabled) {	
 			hr = dx8_joystick[rhc_id]->Poll();
 			if (FAILED(hr)) { // Did that work?
 				// Attempt to acquire the device
@@ -1355,74 +2126,64 @@ void Saturn::JoystickTimestep()
 				}
 			}
 		// Use Orbiter's attitude control as RHC
-		} else if (OrbiterAttitudeDisabled) {
+		} else {
 			// Roll
-			if (GetManualControlLevel(THGROUP_ATT_BANKLEFT) > 0) {
-				rhc_x_pos = (int) ((1. - GetManualControlLevel(THGROUP_ATT_BANKLEFT)) * 32768.);
-			} else if (GetManualControlLevel(THGROUP_ATT_BANKRIGHT) > 0) {
-				rhc_x_pos = (int) (32768. + GetManualControlLevel(THGROUP_ATT_BANKRIGHT) * 32768.);
+			double rollLeft = rhc_keyboard_deflection[THGROUP_ATT_BANKLEFT - THGROUP_ATT_PITCHUP];
+			double rollRight = rhc_keyboard_deflection[THGROUP_ATT_BANKRIGHT - THGROUP_ATT_PITCHUP];
+			if (rollLeft > 0) {
+				rhc_x_pos = (int)((1.0 - rollLeft) * 32768);
+			}
+			else if (rollRight > 0) {
+				rhc_x_pos = (int)(32768 + rollRight * 32768);
 			}
 			// Pitch
-			if (GetManualControlLevel(THGROUP_ATT_PITCHDOWN) > 0) {
-				rhc_y_pos = (int) ((1. - GetManualControlLevel(THGROUP_ATT_PITCHDOWN)) * 32768.);
-			} else if (GetManualControlLevel(THGROUP_ATT_PITCHUP) > 0) {
-				rhc_y_pos = (int) (32768. + GetManualControlLevel(THGROUP_ATT_PITCHUP) * 32768.);
+			double pitchDown = rhc_keyboard_deflection[THGROUP_ATT_PITCHDOWN - THGROUP_ATT_PITCHUP];
+			double pitchUp = rhc_keyboard_deflection[THGROUP_ATT_PITCHUP - THGROUP_ATT_PITCHUP];
+			if (pitchDown > 0) {
+				rhc_y_pos = (int)((1.0 - pitchDown) * 32768);
+			}
+			else if (pitchUp > 0) {
+				rhc_y_pos = (int)(32768 + pitchUp * 32768);
 			}
 			// Yaw
-			if (GetManualControlLevel(THGROUP_ATT_YAWLEFT) > 0) {
-				rhc_rot_pos = (int) ((1. - GetManualControlLevel(THGROUP_ATT_YAWLEFT)) * 32768.);
-			} else if (GetManualControlLevel(THGROUP_ATT_YAWRIGHT) > 0) {
-				rhc_rot_pos = (int) (32768. + GetManualControlLevel(THGROUP_ATT_YAWRIGHT) * 32768.);
+			double yawLeft = rhc_keyboard_deflection[THGROUP_ATT_YAWLEFT - THGROUP_ATT_PITCHUP];
+			double yawRight = rhc_keyboard_deflection[THGROUP_ATT_YAWRIGHT - THGROUP_ATT_PITCHUP];
+			if (yawLeft > 0) {
+				rhc_rot_pos = (int)((1.0 - yawLeft) * 32768);
+			}
+			else if (yawRight > 0) {
+				rhc_rot_pos = (int)(32768 + yawRight * 32768);
 			}
 		}
+
+		int rhc_pos[3] = { rhc_x_pos, rhc_y_pos, rhc_rot_pos };
+
+		rhc2.Timestep(rhc_pos, rhc_voltage2 > SP_MIN_DCVOLTAGE, eca.IsAC2Powered(), rhc_directv2 > SP_MIN_DCVOLTAGE, rhc_directv2 > SP_MIN_DCVOLTAGE);
 
 		// X and Y are well-duh kinda things. X=0 for full-left, Y = 0 for full-down
 		// Set bits according to joystick state. 32768 is center, so 16384 is the left half.
-		// The real RHC had a 12 degree travel. Our joystick travels 32768 points to full deflection.
-		// This means 2730 points per degree travel. The RHC breakout switches trigger at 1.5 degrees deflection and
-		// stop at 11. So from 36863 to 62798, we trigger plus, and from 28673 to 2738 we trigger minus.
-		// The last degree of travel is reserved for the DIRECT control switches.
+		// The real RHC had a 11.5 degree travel. Our joystick travels 32768 points to full deflection.
+		// The RHC breakout switches trigger at 1.5 degrees deflection and soft stop at 10.
 		if (rhc_voltage1 > SP_MIN_DCVOLTAGE || rhc_voltage2 > SP_MIN_DCVOLTAGE) { // NORMAL
 			// CMC
-			if (rhc_x_pos < 28673) {
+			if (rhc2.GetMinusRollBreakoutSwitch()) {
 				val31[MinusRollManualRotation] = 1;
 			}					
-			if (rhc_y_pos < 28673) {
+			if (rhc2.GetMinusPitchBreakoutSwitch()) {
 				val31[MinusPitchManualRotation] = 1;
 			}
-			if (rhc_x_pos > 36863) {
+			if (rhc2.GetPlusRollBreakoutSwitch()) {
 				val31[PlusRollManualRotation] = 1;
 			}
-			if (rhc_y_pos > 36863) {
+			if (rhc2.GetPlusPitchBreakoutSwitch()) {
 				val31[PlusPitchManualRotation] = 1;
 			}
-			if (rhc_rot_pos < 28673) {
+			if (rhc2.GetMinusYawBreakoutSwitch()) {
 				val31[MinusYawManualRotation] = 1;
 			}
-			if (rhc_rot_pos > 36863) {
+			if (rhc2.GetPlusYawBreakoutSwitch()) {
 				val31[PlusYawManualRotation] = 1;
 			}
-		}
-
-		// Copy data to the ECA
-		if (rhc_voltage1 > SP_MIN_DCVOLTAGE || rhc_voltage2 > SP_MIN_DCVOLTAGE) {
-			eca.rhc_x = rhc_x_pos;
-			eca.rhc_y = rhc_y_pos;
-			eca.rhc_z = rhc_rot_pos;
-		} else {
-			eca.rhc_x = 32768;
-			eca.rhc_y = 32768;
-			eca.rhc_z = 32768;
-		}
-
-		if (rhc_acvoltage1 > SP_MIN_ACVOLTAGE || rhc_acvoltage2 > SP_MIN_ACVOLTAGE) {
-			eca.rhc_ac_x = rhc_x_pos;
-			eca.rhc_ac_y = rhc_y_pos;
-			eca.rhc_ac_z = rhc_rot_pos;
-		} else {
-			eca.rhc_ac_x = 32768;
-			eca.rhc_ac_y = 32768;
-			eca.rhc_ac_z = 32768;
 		}
 
 		//
@@ -1433,10 +2194,10 @@ void Saturn::JoystickTimestep()
 
 		// CM/SM transfer, either motor transfers all thruster, see AOH Figure 2.5-4
 		bool sm_sep = false;
-		if (rjec.GetCMTransferMotor1() || rjec.GetCMTransferMotor2()) sm_sep = true;
+		if (secs.rcsc.GetCMTransferMotor1() || secs.rcsc.GetCMTransferMotor2()) sm_sep = true;
 
 		if ((rhc_directv1 > SP_MIN_DCVOLTAGE || rhc_directv2 > SP_MIN_DCVOLTAGE)) {
-			if (rhc_x_pos < 2738) {
+			if (rhc2.GetMinusRollHardStopSwitch()) {
 				// MINUS ROLL
 				if (!sm_sep) {						
 					SetRCSState(RCS_SM_QUAD_A, 2, 1);
@@ -1484,7 +2245,7 @@ void Saturn::JoystickTimestep()
 				rjec.SetDirectRollActive(true); 
 				rflag = 1;
 			}
-			if (rhc_x_pos > 62798) {
+			if (rhc2.GetPlusRollHardStopSwitch()) {
 				// PLUS ROLL
 				if (!sm_sep) {
 					SetRCSState(RCS_SM_QUAD_A, 2, 0); 
@@ -1532,7 +2293,7 @@ void Saturn::JoystickTimestep()
 				rjec.SetDirectRollActive(true); 
 				rflag = 1;
 			}
-			if (rhc_y_pos < 2738) {
+			if (rhc2.GetMinusPitchHardStopSwitch()) {
 				// MINUS PITCH
 				if (!sm_sep) {
 					SetRCSState(RCS_SM_QUAD_C, 4, 1);
@@ -1572,7 +2333,7 @@ void Saturn::JoystickTimestep()
 				rjec.SetDirectPitchActive(true); 
 				pflag = 1;
 			}
-			if (rhc_y_pos > 62798) {
+			if (rhc2.GetPlusPitchHardStopSwitch()) {
 				// PLUS PITCH
 				if (!sm_sep) {
 					SetRCSState(RCS_SM_QUAD_C, 4, 0);
@@ -1612,7 +2373,7 @@ void Saturn::JoystickTimestep()
 				rjec.SetDirectPitchActive(true); 
 				pflag = 1;
 			}
-			if (rhc_rot_pos < 2738) {
+			if (rhc2.GetMinusYawHardStopSwitch()) {
 				// MINUS YAW
 				if (!sm_sep) {
 					SetRCSState(RCS_SM_QUAD_B, 4, 1);
@@ -1652,7 +2413,7 @@ void Saturn::JoystickTimestep()
 				rjec.SetDirectYawActive(true);
 				yflag = 1;
 			}
-			if (rhc_rot_pos > 62798) {
+			if (rhc2.GetPlusYawHardStopSwitch()) {
 				// PLUS YAW
 				if (!sm_sep) {
 					SetRCSState(RCS_SM_QUAD_D, 3, 1);
@@ -1741,7 +2502,7 @@ void Saturn::JoystickTimestep()
 		}
 		
 		if (rhc_debug != -1) { 
-			sprintf(oapiDebugString(),"RHC: X/Y/Z = %d / %d / %d | rzx_id %d rot_id %d", rhc_x_pos, rhc_y_pos, rhc_rot_pos, rhc_rzx_id, rhc_rot_id); 
+			sprintf(oapiDebugString(),"RHC: X/Y/Z = %d / %d / %d | rzx_id %d rot_id %d", rhc_x_pos, rhc_y_pos, rhc_rot_pos, rhc_rzx_id, rhc_rot_id);
 		}
 
 		//
@@ -1765,7 +2526,20 @@ void Saturn::JoystickTimestep()
 		int thc_y_pos = 32768; 
 		int thc_rot_pos = 32768; 
 
-		if (thc_id != -1 && thc_id < js_enabled){
+		
+		if (enableVESIM) {
+			if (GetAttitudeMode() == RCS_ROT) {
+				thc_x_pos = vesim.getInputValue(CSM_AXIS_INPUT_THC_Y);
+				thc_y_pos = 65535 - vesim.getInputValue(CSM_AXIS_INPUT_THC_Z);
+				thc_rot_pos = vesim.getInputValue(CSM_AXIS_INPUT_THC_X);
+			}
+			else{
+				thc_x_pos = vesim.getInputValue(CSM_AXIS_INPUT_RHC_R);
+				thc_y_pos = vesim.getInputValue(CSM_AXIS_INPUT_RHC_P);
+				thc_rot_pos = vesim.getInputValue(CSM_AXIS_INPUT_RHC_Y);
+			}
+		}
+		else if (thc_id != -1 && thc_id < js_enabled){
 			hr = dx8_joystick[thc_id]->Poll();
 			if (FAILED(hr)) { // Did that work?
 				// Attempt to acquire the device
@@ -1822,7 +2596,7 @@ void Saturn::JoystickTimestep()
 			}
 
 		// Use Orbiter's attitude control as THC
-		} else if (OrbiterAttitudeDisabled) {
+		} else {
 			// Up/down
 			if (GetManualControlLevel(THGROUP_ATT_DOWN) > 0) {
 				thc_y_pos = (int) ((1. - GetManualControlLevel(THGROUP_ATT_DOWN)) * 32768.);
@@ -1900,30 +2674,110 @@ void Saturn::JoystickTimestep()
 			SetRCSState(RCS_SM_QUAD_A, 4, true); 
 			SetRCSState(RCS_SM_QUAD_C, 3, true);
 		}
+		if (SCSLogicBus1.Voltage() > SP_MIN_DCVOLTAGE)
+		{
+			rjec.SetDirectPitchActive(true);
+			rjec.SetDirectYawActive(true);
+		}
+	}
+
+	//SPS Abort Ullage
+	if ((secs.MESCA.FireUllage() && RCSLogicMnACircuitBraker.IsPowered()) || (secs.MESCB.FireUllage() && RCSLogicMnBCircuitBraker.IsPowered()))
+	{
+		SetRCSState(RCS_SM_QUAD_B, 4, true);
+		SetRCSState(RCS_SM_QUAD_D, 3, true);
+		SetRCSState(RCS_SM_QUAD_A, 4, true);
+		SetRCSState(RCS_SM_QUAD_C, 3, true);
+
+		rjec.SetDirectPitchActive(true);
+		rjec.SetDirectYawActive(true);
+	}
+
+	//SM Jettison Controller
+	bool fire = false;
+	if (secs.SMJCA && secs.SMJCA->GetFireMinusXTranslation())
+		fire = true;
+
+	if (secs.SMJCB && secs.SMJCB->GetFireMinusXTranslation())
+		fire = true;
+
+	if (fire)
+	{
+		SetRCSState(RCS_SM_QUAD_A, 3, true);
+		SetRCSState(RCS_SM_QUAD_B, 3, true);
+		SetRCSState(RCS_SM_QUAD_C, 4, true);
+		SetRCSState(RCS_SM_QUAD_D, 4, true);
+	}
+
+	fire = false;
+
+	if (secs.SMJCA && secs.SMJCA->GetFirePositiveRoll())
+		fire = true;
+
+	if (secs.SMJCB && secs.SMJCB->GetFirePositiveRoll())
+		fire = true;
+
+	if (fire)
+	{
+		SetRCSState(RCS_SM_QUAD_A, 1, true);
+		SetRCSState(RCS_SM_QUAD_B, 1, true);
+		SetRCSState(RCS_SM_QUAD_C, 1, true);
+		SetRCSState(RCS_SM_QUAD_D, 1, true);
 	}
 
 	//
-	// CM RCS propellant dump 
+	// CM RCS propellant dump & heaters
 	//
 	
 	// Manual control
-	if (CMPropDumpSwitch.IsUp() && CMRCSLogicSwitch.IsUp() && RCSLogicMnACircuitBraker.IsPowered()) {
+	if (secs.rcsc.GetCMRCSHeatersA())
+	{
+		SetCMRCSState(0, true);
+		SetCMRCSState(2, true);
+		SetCMRCSState(4, true);
+		SetCMRCSState(7, true);
+		SetCMRCSState(8, true);
+		SetCMRCSState(11, true);
+		CMHeater1MnACircuitBraker.DrawPower(315.0);
+	}
+	else if (secs.rcsc.GetCMRCSDumpA())
+	{
 		SetCMRCSState(2, true);	
-		double d = GetThrusterLevel(th_att_cm[2]);
-		
 		SetCMRCSState(4, true);	
 		SetCMRCSState(7, true);	
 		SetCMRCSState(8, true);	
-		SetCMRCSState(11, true);	
+		SetCMRCSState(11, true);
+		RCSLogicMnACircuitBraker.DrawPower(262.5);
 	}
 		
 	// Manual control
-	if (CMPropDumpSwitch.IsUp() && CMRCSLogicSwitch.IsUp() && RCSLogicMnBCircuitBraker.IsPowered()) {
+	if (secs.rcsc.GetCMRCSHeatersB())
+	{
+		SetCMRCSState(1, true);
+		SetCMRCSState(3, true);
+		SetCMRCSState(5, true);
+		SetCMRCSState(6, true);
+		SetCMRCSState(9, true);
+		SetCMRCSState(10, true);
+		CMHeater2MnBCircuitBraker.DrawPower(315.0);
+	}
+	else if (secs.rcsc.GetCMRCSDumpB())
+	{
 		SetCMRCSState(3, true);	
 		SetCMRCSState(5, true);	
 		SetCMRCSState(6, true);	
 		SetCMRCSState(9, true);	
-		SetCMRCSState(10, true);	
+		SetCMRCSState(10, true);
+		RCSLogicMnBCircuitBraker.DrawPower(262.5);
+	}
+
+	//Code for generating heat in the CM RCS thrusters. Is this the best place for this?
+	for (int i = 0;i < 12;i++)
+	{
+		if (th_att_cm_commanded[i])
+		{
+			CMRCSHeat[i]->GenerateHeat(52.5);
+		}
 	}
 }
 
@@ -1935,23 +2789,21 @@ void Saturn::CabinFansSystemTimestep()
 
 	if (CabinFansActive()) {
 		if (CabinFan1Active()) {
-			ACBus1.DrawPower(19.3);
+			CabinFan1Feeder.DrawPower(19.3);
 		}
 
 		if (CabinFan2Active()) {
-			ACBus2.DrawPower(19.3);
+			CabinFan2Feeder.DrawPower(19.3);
 		}
 
 		PrimCabinHeatExchanger->SetPumpAuto();
 		SecCabinHeatExchanger->SetPumpAuto();
-		CabinHeater->SetPumpAuto(); 
 
 		CabinFanSound();
 	} 
 	else {
 		PrimCabinHeatExchanger->SetPumpOff();
 		SecCabinHeatExchanger->SetPumpOff();
-		CabinHeater->SetPumpOff(); 
 
 		StopCabinFanSound();
 	}
@@ -1960,14 +2812,31 @@ void Saturn::CabinFansSystemTimestep()
 	// Suit Compressor sound
 	//
 
-	int vol = 0;
-	if (SuitCompressor1->IsOn()) vol += 32;
-	if (SuitCompressor2->IsOn()) vol += 32;
+	double vol = 0;
+	if (SuitCompressor1->IsOn()) vol += (32.0 / 255.0);
+	if (SuitCompressor2->IsOn()) vol += (32.0 / 255.0);
 
 	if (vol > 0)
-		SuitCompressorSound.play(LOOP, vol + 191);
+		SuitCompressorSound.play(vol + (191.0 / 255.0));
 	else
 		SuitCompressorSound.stop();
+}
+
+void Saturn::CheckSaturnSystemsState()
+{
+	if (stage >= CSM_LEM_STAGE)
+	{
+		if (sivb)
+		{
+			delete sivb;
+			sivb = 0;
+		}
+		if (iu && !DontDeleteIU)
+		{
+			delete iu;
+			iu = 0;
+		}
+	}
 }
 
 void Saturn::CheckSMSystemsState()
@@ -2041,18 +2910,29 @@ void Saturn::CheckSMSystemsState()
 		FuelCellHeaters[2]->WireTo(NULL);
 
 		// Cryo heaters/fans
-		O2TanksHeaters[0]->WireTo(NULL);
-		O2TanksHeaters[1]->WireTo(NULL);
-		H2TanksHeaters[0]->WireTo(NULL);
-		H2TanksHeaters[1]->WireTo(NULL);
-		O2TanksFans[0]->WireTo(NULL);
-		O2TanksFans[1]->WireTo(NULL);
-		H2TanksFans[0]->WireTo(NULL);
-		H2TanksFans[1]->WireTo(NULL);
+		O2TankHeaters[0]->WireTo(NULL);
+		O2TankHeaters[1]->WireTo(NULL);
+		H2TankHeaters[0]->WireTo(NULL);
+		H2TankHeaters[1]->WireTo(NULL);
+		O2TankFans[0]->WireTo(NULL);
+		O2TankFans[1]->WireTo(NULL);
+		H2TankFans[0]->WireTo(NULL);
+		H2TankFans[1]->WireTo(NULL);
 		
-		// SPS
-		SPSPropellantLineHeaterA->WireTo(NULL);
-		SPSPropellantLineHeaterB->WireTo(NULL);
+		// SPS Line Heaters
+		SPSFuelSumpTankHeaterA->WireTo(NULL);
+		SPSFuelSumpTankHeaterB->WireTo(NULL);
+		SPSFuelInterfaceFeedHeaterA->WireTo(NULL);
+		SPSFuelInterfaceFeedHeaterB->WireTo(NULL);
+		SPSFuelBallValveHeaterA->WireTo(NULL);
+		SPSFuelBallValveHeaterB->WireTo(NULL);
+
+		SPSOxSumpTankHeaterA->WireTo(NULL);
+		SPSOxSumpTankHeaterB->WireTo(NULL);
+		SPSOxInterfaceFeedHeaterA->WireTo(NULL);
+		SPSOxInterfaceFeedHeaterB->WireTo(NULL);
+		SPSOxBallValveHeaterA->WireTo(NULL);
+		SPSOxBallValveHeaterB->WireTo(NULL);
 
 		HeValveMnACircuitBraker.WireTo(NULL);
 		HeValveMnBCircuitBraker.WireTo(NULL);
@@ -2065,16 +2945,111 @@ void Saturn::CheckSMSystemsState()
 
 		// Close O2 SM supply
 		O2SMSupply.Close();
+
+		// SM sensors
+		H2Tank1TempSensor.WireTo(NULL);
+		H2Tank2TempSensor.WireTo(NULL);
+		O2Tank1TempSensor.WireTo(NULL);
+		O2Tank2TempSensor.WireTo(NULL);
+		H2Tank1PressSensor.WireTo(NULL);
+		H2Tank2PressSensor.WireTo(NULL);
+		O2Tank1PressSensor.WireTo(NULL);
+		O2Tank2PressSensor.WireTo(NULL);
+		H2Tank1QuantitySensor.WireTo(NULL);
+		H2Tank2QuantitySensor.WireTo(NULL);
+		O2Tank1QuantitySensor.WireTo(NULL);
+		O2Tank2QuantitySensor.WireTo(NULL);
+		PriRadInTempSensor.WireTo(NULL);
+		SecRadInTempSensor.WireTo(NULL);
+		SecRadOutTempSensor.WireTo(NULL);
+		SPSFuelLineTempSensor.WireTo(NULL);
+		SPSOxidizerLineTempSensor.WireTo(NULL);
+		SPSFuelFeedTempSensor.WireTo(NULL);
+		SPSOxidizerFeedTempSensor.WireTo(NULL);
+		SPSEngVlvTempSensor.WireTo(NULL);
+
+		// Fuel Cell Sensors
+		FCH2PressureSensor1.WireTo(NULL);
+		FCH2PressureSensor2.WireTo(NULL);
+		FCH2PressureSensor3.WireTo(NULL);
+		FCO2PressureSensor1.WireTo(NULL);
+		FCO2PressureSensor2.WireTo(NULL);
+		FCO2PressureSensor3.WireTo(NULL);
+		FCN2PressureSensor1.WireTo(NULL);
+		FCN2PressureSensor2.WireTo(NULL);
+		FCN2PressureSensor3.WireTo(NULL);
+		FCO2FlowSensor1.WireTo(NULL);
+		FCO2FlowSensor2.WireTo(NULL);
+		FCO2FlowSensor3.WireTo(NULL);
+		FCH2FlowSensor1.WireTo(NULL);
+		FCH2FlowSensor2.WireTo(NULL);
+		FCH2FlowSensor3.WireTo(NULL);
+
+		if (secs.SMJCA)
+		{
+			delete secs.SMJCA;
+			secs.SMJCA = NULL;
+		}
+		if (secs.SMJCB)
+		{
+			delete secs.SMJCB;
+			secs.SMJCB = NULL;
+		}
+
+		// Disconnect Exterior SM lights
+		RndzLight->Disable();
+		SpotLight->Disable();
+		EVALight->Disable();
 	}
 }
 
-bool Saturn::AutopilotActive()
-
+void Saturn::CreateMissionSpecificSystems()
 {
-	ChannelValue val12;
-	val12 = agc.GetOutputChannel(012);
+	if (pMission->IsJMission())
+	{
+		pgPanels100.AddPanel(Panel181 = new SaturnPanel181, &PSH);
 
-	return autopilot && !val12[EnableSIVBTakeover];
+		Panel181->SMSector1LogicPowerMNABraker.WireTo(MainBusA);
+		Panel181->SMSector1LogicPowerMNBBraker.WireTo(MainBusB);
+		Panel181->SMSector1AC2ASystemBraker.WireTo(&ACBus2PhaseA);
+		Panel181->SMSector1AC2BSystemBraker.WireTo(&ACBus2PhaseB);
+		Panel181->SMSector1AC2CSystemBraker.WireTo(&ACBus2PhaseC);
+
+		secs.InitSIMJett(&Panel181->SMSector1LogicPowerMNABraker, &Panel181->SMSector1LogicPowerMNBBraker);
+	}
+
+	if (pMission->GetPanel277Version() == 1)
+	{
+		pgPanels200.AddPanel(Panel277 = new SaturnPanel277, &PSH);
+	}
+
+	if (pMission->GetPanel278Version() == 2 || pMission->GetPanel278Version() == 3)
+	{
+		pgPanels200.AddPanel(Panel278J = new SaturnPanel278J, &PSH);
+	}
+	if (stage < CM_STAGE)
+	{
+		if (pMission->GetSMJCVersion() == 1)
+		{
+			secs.SMJCA = new SMJC();
+			secs.SMJCB = new SMJC();
+		}
+		else
+		{
+			secs.SMJCA = new SMJC_MOD1();
+			secs.SMJCB = new SMJC_MOD1();
+		}
+	}
+	secs.Realize();
+
+	//Create cue cards. TBD: Load mission specific meshes
+	unsigned loc, counter = 0;
+	std::string meshname;
+	VECTOR3 ofs;
+	while (pMission->GetCSMCueCards(counter, loc, meshname, ofs) == false)
+	{
+		CueCards.CreateCueCard(loc, meshname, ofs);
+	}
 }
 
 bool Saturn::CabinFansActive()
@@ -2087,11 +3062,7 @@ bool Saturn::CabinFansActive()
 bool Saturn::CabinFan1Active()
 
 {
-	//
-	// For now, if any power breaker is enabled, then run the fans.
-	//
-
-	bool PowerFan1 = (ECSCabinFanAC1ACircuitBraker.Voltage() > SP_MIN_ACVOLTAGE) || (ECSCabinFanAC1BCircuitBraker.Voltage() > SP_MIN_ACVOLTAGE) || (ECSCabinFanAC1CCircuitBraker.Voltage() > SP_MIN_ACVOLTAGE);
+	bool PowerFan1 = (CabinFan1Feeder.Voltage() > SP_MIN_ACVOLTAGE);
 
 	return (CabinFan1Switch.IsUp() && PowerFan1);
 }
@@ -2099,64 +3070,9 @@ bool Saturn::CabinFan1Active()
 bool Saturn::CabinFan2Active()
 
 {
-	//
-	// For now, if any power breaker is enabled, then run the fans.
-	//
-
-	bool PowerFan2 = (ECSCabinFanAC2ACircuitBraker.Voltage() > SP_MIN_ACVOLTAGE) || (ECSCabinFanAC2BCircuitBraker.Voltage() > SP_MIN_ACVOLTAGE) || (ECSCabinFanAC2CCircuitBraker.Voltage() > SP_MIN_ACVOLTAGE);
+	bool PowerFan2 = (CabinFan2Feeder.Voltage() > SP_MIN_ACVOLTAGE);
 
 	return (CabinFan2Switch.IsUp() && PowerFan2);
-}
-
-//
-// Forcibly activate the SIVB RCS for unmanned control.
-//
-
-void Saturn::ActivateS4RCS()
-
-{
-}
-
-void Saturn::DeactivateS4RCS()
-
-{
-}
-
-//
-// And CSM
-//
-
-void Saturn::ActivateCSMRCS()
-
-{
-	/// \todo This is now handled by automatic checklists and - as in reality - activated throughout the stage. 
-	/// To restore the old functionality, a special flag would need to be introduced in SMRCSPropellantSource.
-
-}
-
-void Saturn::DeactivateCSMRCS()
-
-{
-	/// \todo This is now handled by automatic checklists and - as in reality - activated throughout the stage. 
-	/// To restore the old functionality, a special flag would need to be introduced in SMRCSPropellantSource.
-}
-
-//
-// And CM
-//
-
-void Saturn::ActivateCMRCS()
-
-{
-	/// \todo This is now handled by automatic checklists and - as in reality - activated throughout the stage. 
-	/// To restore the old functionality, a special flag would need to be introduced in CMRCSPropellantSource.
-}
-
-void Saturn::DeactivateCMRCS()	
-
-{
-	/// \todo This is now handled by automatic checklists and - as in reality - activated throughout the stage. 
-	/// To restore the old functionality, a special flag would need to be introduced in CMRCSPropellantSource.
 }
 
 void Saturn::SetEngineIndicators()
@@ -2175,86 +3091,6 @@ void Saturn::ClearEngineIndicators()
 	{
 		ClearEngineIndicator(i);
 	}
-}
-
-void Saturn::SetLiftoffLight()
-
-{
-	LAUNCHIND[0] = true;
-}
-
-void Saturn::ClearLiftoffLight()
-
-{
-	LAUNCHIND[0] = false;
-}
-
-//
-// These switches weren't lit for real, but can be useful in low-realism
-// scenarios.
-//
-
-void Saturn::SetLESMotorLight(bool lit)
-
-{
-	if (lit && SequencerSwitchLightingDisabled)
-		lit = false;
-
-	LesMotorFireSwitch.SetLit(lit);
-}
-
-void Saturn::SetCanardDeployLight(bool lit)
-
-{
-	if (lit && SequencerSwitchLightingDisabled)
-		lit = false;
-
-	CanardDeploySwitch.SetLit(lit);
-}
-
-void Saturn::SetDrogueDeployLight(bool lit)
-
-{
-	if (lit && SequencerSwitchLightingDisabled)
-		lit = false;
-
-	DrogueDeploySwitch.SetLit(lit);
-}
-
-void Saturn::SetCSMLVSepLight(bool lit)
-
-{
-	if (lit && SequencerSwitchLightingDisabled)
-		lit = false;
-
-	CsmLvSepSwitch.SetLit(lit);
-}
-
-void Saturn::SetApexCoverLight(bool lit)
-
-{
-	if (lit && SequencerSwitchLightingDisabled)
-		lit = false;
-
-	ApexCoverJettSwitch.SetLit(lit);
-}
-
-void Saturn::SetMainDeployLight(bool lit)
-
-{
-	if (lit && SequencerSwitchLightingDisabled)
-		lit = false;
-
-	MainDeploySwitch.SetLit(lit);
-}
-
-void Saturn::SetCmRcsHeDumpSwitch(bool lit)
-
-{
-	if (lit && SequencerSwitchLightingDisabled)
-		lit = false;
-
-	CmRcsHeDumpSwitch.SetLit(lit);
 }
 
 void Saturn::SetLVGuidLight()
@@ -2281,6 +3117,15 @@ void Saturn::ClearLVRateLight()
 	LVRateLight = false;
 }
 
+bool Saturn::GetEngineIndicator(int i)
+
+{
+	if (i < 1 || i > 8)
+		return false;
+
+	return ENGIND[i - 1];
+}
+
 void Saturn::SetEngineIndicator(int i)
 
 {
@@ -2299,28 +3144,19 @@ void Saturn::ClearEngineIndicator(int i)
 	ENGIND[i - 1] = false;
 }
 
-void Saturn::FuelCellCoolingBypass(int fuelcell, bool bypassed) {
+void Saturn::FuelCellCoolingBypass(int fuelcell, bool bypassed)
+{
 
-	// Bypass Radiator 2 and 4
-	char buffer[100];
-
-	sprintf(buffer, "ELECTRIC:FUELCELL%iCOOLING:2:BYPASSED", fuelcell);
-	bool *bp = (bool *) Panelsdk.GetPointerByString(buffer);
-	*bp = bypassed;
-
-	sprintf(buffer, "ELECTRIC:FUELCELL%iCOOLING:4:BYPASSED", fuelcell);
-	bp = (bool *) Panelsdk.GetPointerByString(buffer);
-	*bp = bypassed;
+	// Bypass Radiator 6-8
+	FuelCellCooling[fuelcell - 1]->bypassed[6] = bypassed;
+	FuelCellCooling[fuelcell - 1]->bypassed[7] = bypassed;
+	FuelCellCooling[fuelcell - 1]->bypassed[8] = bypassed;
 }
 
-bool Saturn::FuelCellCoolingBypassed(int fuelcell) {
-
-	// It's bypassed when Radiator 2 is bypassed
-	char buffer[100];
-
-	sprintf(buffer, "ELECTRIC:FUELCELL%iCOOLING:2:BYPASSED", fuelcell);
-	bool *bypassed = (bool *) Panelsdk.GetPointerByString(buffer);
-	return *bypassed;
+bool Saturn::FuelCellCoolingBypassed(int fuelcell)
+{
+	// It's bypassed when Radiator 6 is bypassed
+	return FuelCellCooling[fuelcell - 1]->bypassed[6];
 }
 
 //
@@ -2346,15 +3182,11 @@ void Saturn::ClearPanelSDKPointers()
 	pSuitTestFlow = 0;
 	pCabinRepressFlow = 0;
 	pEmergencyCabinRegulatorFlow = 0;
-	pO2Tank1Press = 0;
-	pO2Tank2Press = 0;
-	pH2Tank1Press = 0;
-	pH2Tank2Press = 0;
+	pO2FlowXducer = 0;
 	pO2Tank1Quantity = 0;
 	pO2Tank2Quantity = 0;
 	pH2Tank1Quantity = 0;
 	pH2Tank2Quantity = 0;
-	pO2SurgeTankPress = 0;
 	for (i = 0; i <= 3; i++) {
 		pFCH2Flow[i] = 0;
 		pFCO2Flow[i] = 0;
@@ -2376,6 +3208,7 @@ void Saturn::ClearPanelSDKPointers()
 	pSecECSAccumulatorQuantity = 0;
 	pPotableH2oTankQuantity = 0;
 	pWasteH2oTankQuantity = 0;
+	pCSMTunnelPressure = 0;
 }
 
 //
@@ -2388,8 +3221,8 @@ void Saturn::ClearPanelSDKPointers()
 void Saturn::GetSPSStatus( SPSStatus &ss )
 {
 	ss.chamberPressurePSI = SPSEngine.GetChamberPressurePSI();
-	ss.PropellantLineTempF = SPSPropellant.GetPropellantLineTempF();
-	ss.OxidizerLineTempF = SPSPropellant.GetPropellantLineTempF();
+	ss.InjectorFlange1TempF = SPSPropellant.GetInjectorFlangeTempF(1);
+	ss.InjectorFlange2TempF = SPSPropellant.GetInjectorFlangeTempF(2);
 }
 
 //
@@ -2418,6 +3251,7 @@ void Saturn::GetAtmosStatus(AtmosStatus &atm)
 	atm.CabinRepressFlowLBH = 0.0;
 	atm.EmergencyCabinRegulatorFlowLBH = 0.0;
 	atm.O2RepressPressurePSI = 0.0;
+	atm.TunnelPressurePSI = 0.0;
 
 	if (!pCO2Level) {
 		pCO2Level = (double*) Panelsdk.GetPointerByString("HYDRAULIC:SUIT:CO2_PPRESS");
@@ -2521,6 +3355,27 @@ void Saturn::GetAtmosStatus(AtmosStatus &atm)
 	if (pEmergencyCabinRegulatorFlow) {
 		atm.EmergencyCabinRegulatorFlowLBH = (*pEmergencyCabinRegulatorFlow) * LBH;
 	}
+
+	if (!pO2FlowXducer)
+	{
+		pO2FlowXducer = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2MAINREGULATOROUTLET:FLOW");
+	}
+	if (pO2FlowXducer) 
+	{
+		atm.O2FlowXducerLBH = (*pO2FlowXducer) * LBH;
+	}
+
+	if (!pCSMTunnelPressure)
+	{
+		pCSMTunnelPressure = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CSMTUNNEL:PRESS");
+	}
+	if (pCSMTunnelPressure)
+	{
+		atm.TunnelPressurePSI = (*pCSMTunnelPressure)*PSI;
+	}
+
+	//double *o2supplypress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2SUPPLYMANIFOLD:PRESS");
+	//sprintf(oapiDebugString(), "CabinReg %lf O2Demand %lf Direct %lf SuitTest %lf CabRepress %lf Emerg %lf FlowXDR %lf SupplyPress %lf", atm.CabinRegulatorFlowLBH, atm.O2DemandFlowLBH, atm.DirectO2FlowLBH, atm.SuitTestFlowLBH, atm.CabinRepressFlowLBH, atm.EmergencyCabinRegulatorFlowLBH, atm.O2FlowXducerLBH, *o2supplypress*PSI);
 }
 
 
@@ -2609,6 +3464,31 @@ void Saturn::GetSECSStatus( SECSStatus &ss )
 {
 	ss.BusAVoltage = SECSLogicBusA.Voltage();
 	ss.BusBVoltage = SECSLogicBusB.Voltage();
+	ss.CMRCSPressureSignalA = secs.MESCA.CMRCSPressureSignal;
+	ss.CMSMSepRelayCloseA = secs.MESCA.CMSMSepRelayClose;
+	ss.EDSAbortLogicOutputA = secs.MESCA.EDSAbortLogicOutput;
+	ss.RCSActivateSignalA = secs.MESCA.RCSActivateSignal;
+	ss.SLASepRelayA = secs.MESCA.SLASepRelay;
+	ss.FwdHeatshieldJettA = secs.MESCA.FwdHeatshieldJett;
+	ss.CMRCSPressureSignalB = secs.MESCB.CMRCSPressureSignal;
+	ss.CMSMSepRelayCloseB = secs.MESCB.CMSMSepRelayClose;
+	ss.EDSAbortLogicOutputB = secs.MESCB.EDSAbortLogicOutput;
+	ss.RCSActivateSignalB = secs.MESCB.RCSActivateSignal;
+	ss.SLASepRelayB = secs.MESCB.SLASepRelay;
+	ss.FwdHeatshieldJettB = secs.MESCB.FwdHeatshieldJett;
+	ss.DrogueSepRelayA = els.ELSCA.GetDrogueParachuteDeployRelay() && els.pcvb.GetDrogueChuteDeployA();
+	ss.DrogueSepRelayB = els.ELSCB.GetDrogueParachuteDeployRelay() && els.pcvb.GetDrogueChuteDeployB();
+	ss.MainChuteDiscRelayA = els.pcvb.GetMainChuteReleaseA();
+	ss.MainChuteDiscRelayB = els.pcvb.GetMainChuteReleaseB();
+	ss.MainDeployRelayA = els.ELSCA.GetMainParachuteDeployRelay() && els.pcvb.GetMainChuteDeployA();
+	ss.MainDeployRelayB = els.ELSCB.GetMainParachuteDeployRelay() && els.pcvb.GetMainChuteDeployB();
+	ss.EDSAbortLogicInput1 = iuCommandConnector.GetEDSAbort(1);
+	ss.EDSAbortLogicInput2 = iuCommandConnector.GetEDSAbort(2);
+	ss.EDSAbortLogicInput3 = iuCommandConnector.GetEDSAbort(3);
+	ss.CrewAbortA = secs.MESCA.CrewAbortSignal;
+	ss.CrewAbortB = secs.MESCB.CrewAbortSignal;
+	ss.CSMLEMLockRingSepRelaySignalA = secs.LDECA.CSM_LEM_LockRingSepRelaySignal;
+	ss.CSMLEMLockRingSepRelaySignalB = secs.LDECB.CSM_LEM_LockRingSepRelaySignal;
 }
 
 void Saturn::GetPyroStatus( PyroStatus &ps )
@@ -2617,157 +3497,6 @@ void Saturn::GetPyroStatus( PyroStatus &ps )
 	ps.BusBVoltage = PyroBusB.Voltage();
 }
 
-//
-// Get H2/O2 tank pressures.
-//
-
-void Saturn::GetTankPressures(TankPressures &press)
-
-{
-	//
-	// Clear to defaults.
-	//
-
-	press.H2Tank1PressurePSI = 0.0;
-	press.H2Tank2PressurePSI = 0.0;
-	press.O2Tank1PressurePSI = 0.0;
-	press.O2Tank2PressurePSI = 0.0;
-	press.O2SurgeTankPressurePSI = 0.0;
-
-	//
-	// Oxygen surge tank.
-	//
-
-	if (!pO2SurgeTankPress) {
-		pO2SurgeTankPress = (double*) Panelsdk.GetPointerByString("HYDRAULIC:O2SURGETANK:PRESS");
-	}
-	if (pO2SurgeTankPress) {
-		press.O2SurgeTankPressurePSI = (*pO2SurgeTankPress) * PSI;
-	}
-
-
-	//
-	// No tanks if we've seperated from the SM
-	//
-
-	if (stage >= CM_STAGE) {
-		return;
-	}
-
-	//
-	// Hydrogen tanks.
-	//
-
-	if (!pH2Tank1Press) {
-		pH2Tank1Press = (double*) Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1:PRESS");
-	}
-	if (pH2Tank1Press) {
-		press.H2Tank1PressurePSI = (*pH2Tank1Press) * PSI;
-	}
-
-	if (!pH2Tank2Press) {
-		pH2Tank2Press = (double*) Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2:PRESS");
-	}
-	if (pH2Tank2Press) {
-		press.H2Tank2PressurePSI = (*pH2Tank2Press) * PSI;
-	}
-
-	//
-	// Oxygen tanks.
-	//
-
-	if (!pO2Tank1Press) {
-		pO2Tank1Press = (double*) Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:PRESS");
-	}
-	if (pO2Tank1Press) {
-		press.O2Tank1PressurePSI = (*pO2Tank1Press) * PSI;
-	}
-
-	if (!pO2Tank2Press) {
-		pO2Tank2Press = (double*) Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:PRESS");
-	}
-	if (pO2Tank2Press) {
-		press.O2Tank2PressurePSI = (*pO2Tank2Press) * PSI;
-	}
-}
-
-
-//
-// Get H2/O2 tank quantities.
-//
-
-void Saturn::GetTankQuantities(TankQuantities &q)
-
-{
-	//
-	// Clear to defaults.
-	//
-
-	q.H2Tank1Quantity = 0.0;
-	q.H2Tank2Quantity = 0.0;
-	q.O2Tank1QuantityKg = 0.0;
-	q.O2Tank2QuantityKg = 0.0;
-	q.O2Tank1Quantity = 0.0;
-	q.O2Tank2Quantity = 0.0;
-
-	//
-	// No tanks if we've seperated from the SM
-	//
-
-	if (stage >= CM_STAGE) {
-		return;
-	}
-
-	//
-	// Hydrogen tanks.
-	//
-
-	if (!pH2Tank1Quantity) {
-		pH2Tank1Quantity = (double*) Panelsdk.GetPointerByString("HYDRAULIC:H2TANK1:MASS");
-	}
-	if (pH2Tank1Quantity) {
-		q.H2Tank1Quantity = (*pH2Tank1Quantity) / CSM_H2TANK_CAPACITY;
-	}
-
-	if (!pH2Tank2Quantity) {
-		pH2Tank2Quantity = (double*) Panelsdk.GetPointerByString("HYDRAULIC:H2TANK2:MASS");
-	}
-	if (pH2Tank2Quantity) {
-		q.H2Tank2Quantity = (*pH2Tank2Quantity) / CSM_H2TANK_CAPACITY;
-	}
-
-	//
-	// Oxygen tanks.
-	//
-
-	if (!pO2Tank1Quantity) {
-		pO2Tank1Quantity = (double*) Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:MASS");
-	}
-
-	if (pO2Tank1Quantity) {
-		q.O2Tank1Quantity = (*pO2Tank1Quantity) / CSM_O2TANK_CAPACITY;
-		q.O2Tank1QuantityKg = (*pO2Tank1Quantity) / 1000.0;
-	}
-
-	if (!pO2Tank2Quantity) {
-		pO2Tank2Quantity = (double*) Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:MASS");
-	}
-	if (pO2Tank2Quantity) {
-		q.O2Tank2Quantity = (*pO2Tank2Quantity) / CSM_O2TANK_CAPACITY;
-		q.O2Tank2QuantityKg = (*pO2Tank2Quantity) / 1000.0;
-	}
-}
-
-//
-// Set O2 tank quantities. For now, just use one fixed input.
-//
-
-void Saturn::SetO2TankQuantities(double q)
-
-{
-	O2Tanks[0]->space.composition[SUBSTANCE_O2].mass = q * 1000.0;
-	O2Tanks[1]->space.composition[SUBSTANCE_O2].mass = q * 1000.0;
-}
 
 //
 // Get fuel cell status. 
@@ -2780,10 +3509,6 @@ void Saturn::GetFuelCellStatus(int index, FuelCellStatus &fc)
 	// Set defaults.
 	//
 
-	fc.H2PressurePSI = 0.0;
-	fc.H2FlowLBH  = 0.0;
-	fc.O2PressurePSI = 0.0;
-	fc.O2FlowLBH = 0.0;
 	fc.TempF = 0.0;
 	fc.CondenserTempF = 0.0;
 	fc.CoolingTempF = 0.0;
@@ -2791,7 +3516,6 @@ void Saturn::GetFuelCellStatus(int index, FuelCellStatus &fc)
 	fc.RadiatorTempOutF = 0.0;
 	fc.Voltage = 0.0;
 	fc.Current = 0.0;
-	fc.PowerOutput = 0.0;
 
 	//
 	// No fuel cells if we've seperated from the SM.
@@ -2809,16 +3533,6 @@ void Saturn::GetFuelCellStatus(int index, FuelCellStatus &fc)
 
 	char buffer[1000];
 
-	fc.H2FlowLBH = f->H2_flowPerSecond * LBH;
-	if ( f->H2_SRC )
-	{
-		fc.H2PressurePSI = f->H2_SRC->GetPress() * PSI;
-	}
-	fc.O2FlowLBH = f->O2_flowPerSecond * LBH;
-	if ( f->O2_SRC )
-	{
-		fc.O2PressurePSI = f->O2_SRC->GetPress() * PSI;
-	}
 	fc.TempF = KelvinToFahrenheit(f->Temp);
 	fc.CondenserTempF = KelvinToFahrenheit(f->condenserTemp);
 
@@ -2832,7 +3546,6 @@ void Saturn::GetFuelCellStatus(int index, FuelCellStatus &fc)
 
 	fc.Voltage = FuelCells[index - 1]->Voltage();
 	fc.Current = FuelCells[index - 1]->Current();
-	fc.PowerOutput = FuelCells[index - 1]->PowerLoad();
 
 	// For now.
 	fc.RadiatorTempInF = fc.CoolingTempF;
@@ -3017,22 +3730,26 @@ void Saturn::GetECSStatus(ECSStatus &ecs)
 	// Primary coolant loop
 	ecs.PrimECSHeating = - PrimCabinHeatExchanger->power - PrimSuitHeatExchanger->power - PrimSuitCircuitHeatExchanger->power;
 	if (imu.GetHeater()->pumping) 
-		ecs.PrimECSHeating += imu.GetHeater()->boiler_power;
+		ecs.PrimECSHeating += imu.GetHeater()->max_boiler_power;
 	if (bmag1.GetHeater()->pumping)
-		ecs.PrimECSHeating += bmag1.GetHeater()->boiler_power;
+		ecs.PrimECSHeating += bmag1.GetHeater()->max_boiler_power;
 	if (bmag2.GetHeater()->pumping)
-		ecs.PrimECSHeating += bmag2.GetHeater()->boiler_power;
+		ecs.PrimECSHeating += bmag2.GetHeater()->max_boiler_power;
 
 	ecs.PrimECSTestHeating = 0;
 	if (PrimECSTestHeater->pumping)
-		ecs.PrimECSTestHeating += PrimECSTestHeater->boiler_power;
+		ecs.PrimECSTestHeating += PrimECSTestHeater->max_boiler_power;
 
 	// Secondary coolant loop
 	ecs.SecECSHeating = - SecCabinHeatExchanger->power - SecSuitHeatExchanger->power - SecSuitCircuitHeatExchanger->power;
 
 	ecs.SecECSTestHeating = 0;
 	if (SecECSTestHeater->pumping)
-		ecs.SecECSTestHeating += SecECSTestHeater->boiler_power;
+		ecs.SecECSTestHeating += SecECSTestHeater->max_boiler_power;
+
+	ecs.CSMO2HoseConnected = GetCSMO2Hose()->out != NULL;
+
+	ecs.UCTAStatus = WaterController.GetCMUCDPct();
 }
 
 void Saturn::SetCrewNumber(int number) {
@@ -3043,12 +3760,12 @@ void Saturn::SetCrewNumber(int number) {
 
 void Saturn::SetPrimECSTestHeaterPowerW(double power) {
 
-	PrimECSTestHeater->boiler_power = power;
+	PrimECSTestHeater->max_boiler_power = power;
 }
 
 void Saturn::SetSecECSTestHeaterPowerW(double power) {
 
-	SecECSTestHeater->boiler_power = power;
+	SecECSTestHeater->max_boiler_power = power;
 }
 
 //
@@ -3107,20 +3824,20 @@ void Saturn::GetBatteryStatus( BatteryStatus &bs )
 
 	if ( EntryBatteryA ) 
 	{
-		bs.BatteryAVoltage = EntryBatteryA->Voltage();
-		bs.BatteryACurrent = EntryBatteryA->Current();
+		bs.BatteryAVoltage = DiodeBatA->Voltage();
+		bs.BatteryACurrent = DiodeBatA->Current();
 	}
 	
 	if ( EntryBatteryB ) 
 	{
-		bs.BatteryBVoltage = EntryBatteryB->Voltage();
-		bs.BatteryBCurrent = EntryBatteryB->Current();
+		bs.BatteryBVoltage = DiodeBatB->Voltage();
+		bs.BatteryBCurrent = DiodeBatB->Current();
 	}
 	
 	if ( EntryBatteryC ) 
 	{
-		bs.BatteryCVoltage = EntryBatteryC->Voltage();
-		bs.BatteryCCurrent = EntryBatteryC->Current();
+		bs.BatteryCVoltage = DiodeBatC->Voltage();
+		bs.BatteryCCurrent = DiodeBatC->Current();
 	}
 }
 
@@ -3219,7 +3936,7 @@ void Saturn::EPSTimestep() {
 	}
 
 	// FuelCell Purge Switches
-	int *start = (int*) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:PURGE");	
+	int *start = &FuelCells[0]->purge_handle;
 	if (FuelCellPurge1Switch.IsDown() && FuelCell1PurgeCB.IsPowered()) {
 		*start = SP_FUELCELL_O2PURGE;
 	} else if (FuelCellPurge1Switch.IsUp() && FuelCell1PurgeCB.IsPowered() && H2PurgeLineSwitch.IsUp()) {
@@ -3228,7 +3945,7 @@ void Saturn::EPSTimestep() {
 		*start = SP_FUELCELL_NOPURGE;
 	}
 
-	start = (int*) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:PURGE");	
+	start = &FuelCells[1]->purge_handle;
 	if (FuelCellPurge2Switch.IsDown() && FuelCell2PurgeCB.IsPowered()) {
 		*start = SP_FUELCELL_O2PURGE;
 	} else if (FuelCellPurge2Switch.IsUp() && FuelCell2PurgeCB.IsPowered() && H2PurgeLineSwitch.IsUp()) {
@@ -3237,7 +3954,7 @@ void Saturn::EPSTimestep() {
 		*start = SP_FUELCELL_NOPURGE;
 	}
 
-	start = (int*) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:PURGE");	
+	start = &FuelCells[2]->purge_handle;
 	if (FuelCellPurge3Switch.IsDown() && FuelCell3PurgeCB.IsPowered()) {
 		*start = SP_FUELCELL_O2PURGE;
 	} else if (FuelCellPurge3Switch.IsUp() && FuelCell3PurgeCB.IsPowered() && H2PurgeLineSwitch.IsUp()) {
@@ -3284,6 +4001,7 @@ void Saturn::GetAGCWarningStatus(AGCWarningStatus &aws)
 	ChannelValue val11;
 	ChannelValue val13;
 	ChannelValue val33;
+	ChannelValue val163;
 
 	val11 = agc.GetOutputChannel(011);
 	if (val11[ISSWarning]) 
@@ -3291,21 +4009,18 @@ void Saturn::GetAGCWarningStatus(AGCWarningStatus &aws)
 	else
 		aws.ISSWarning = false;
 
-	val13 = agc.GetOutputChannel(013);
-	if (val13[TestAlarms])  
-		aws.TestAlarms = true;
+	val163 = agc.GetOutputChannel(0163);
+	if (val163[Ch163DSKYWarn])
+		aws.DSKYWarn = true;
 	else
-		aws.TestAlarms = false;
-
-	val33 = agc.GetInputChannel(033);
-	if (val33[AGCWarning])
-		aws.CMCWarning = true;
-	else
-		aws.CMCWarning = false;
+		aws.DSKYWarn = false;
 		
 	aws.PGNSWarning = false;
 	// Restart alarm
-	if (agc.Yaagc && agc.vagc.VoltageAlarm != 0) 
+	if (agc.vagc.RestartLight)
+		aws.PGNSWarning = true;
+	// Tracker alarm
+	if (agc.GetTrackerAlarm())
 		aws.PGNSWarning = true;
 	// Gimbal Lock 
 	if (agc.GetGimbalLockAlarm()) 
@@ -3318,32 +4033,16 @@ void Saturn::GetAGCWarningStatus(AGCWarningStatus &aws)
 		aws.PGNSWarning = true;
 }
 
-//
-// Check whether the ELS is active and whether it's in auto mode.
-//
-
-bool Saturn::ELSActive()
-
-{
-	return (ELSLogicSwitch.IsUp() && (SECSLogicBusA.Voltage() > SP_MIN_DCVOLTAGE || SECSLogicBusB.Voltage() > SP_MIN_DCVOLTAGE));
-}
-
-bool Saturn::ELSAuto()
-
-{
-	return (ELSActive() && ELSAutoSwitch.IsUp());
-}
-
-bool Saturn::PyrosArmed()
-
-{
-	return (PyroBusA.Voltage() > SP_MIN_DCVOLTAGE || PyroBusB.Voltage() > SP_MIN_DCVOLTAGE);
-}
-
 bool Saturn::LETAttached()
 
 {
 	return LESAttached;
+}
+
+void Saturn::CutLESLegs()
+
+{
+	LESLegsCut = true;
 }
 
 //
@@ -3357,7 +4056,7 @@ void Saturn::SetRCSState(int Quad, int Thruster, bool Active)
 	// Sanity check.
 	//
 
-	if (stage != CSM_LEM_STAGE)
+	if (stage > CSM_LEM_STAGE || stage < PRELAUNCH_STAGE)
 		return;
 
 	THRUSTER_HANDLE th = 0;
@@ -3380,10 +4079,26 @@ void Saturn::SetRCSState(int Quad, int Thruster, bool Active)
 		break;
 	}
 
-	double Level = Active ? 1.0 : 0.0;
+	if (th == NULL) return; // Sanity check
 
-	if (th)
-		SetThrusterLevel(th, Level);
+	double Level;
+
+	if (Active)
+	{
+		Level = GetThrusterLevel(th);
+
+		//On the first timestep when a RCS thruster is fired, cause a minimum impulse firing (0.0105 seconds worth of impulse)
+		Level += 0.0105 / oapiGetSimStep();
+		Level = min(1.0, Level);
+
+		//sprintf(oapiDebugString(), "Thruster %d Level %lf", Thruster, Level);
+	}
+	else
+	{
+		Level = 0.0;
+	}
+
+	SetThrusterLevel(th, Level);
 }
 
 void Saturn::SetCMRCSState(int Thruster, bool Active)
@@ -3406,48 +4121,95 @@ bool Saturn::GetCMRCSStateCommanded(THRUSTER_HANDLE th) {
 }
 
 
-void Saturn::RCSSoundTimestep() {
+void Saturn::EnginesSoundTimestep() {
 
 	// In case of disabled Orbiter attitude thruster groups OrbiterSound plays no
 	// engine sound, so this needs to be done manually
 
 	int i;
 	bool on = false;
-	if (OrbiterAttitudeDisabled) {
-		// CSM RCS
-		if (stage == CSM_LEM_STAGE) {
-			for (i = 1; i < 5; i++) {
-				if (th_rcs_a[i]) {
-					if (GetThrusterLevel(th_rcs_a[i])) on = true;
-				}
-				if (th_rcs_b[i]) {
-					if (GetThrusterLevel(th_rcs_b[i])) on = true;
-				}
-				if (th_rcs_c[i]) {
-					if (GetThrusterLevel(th_rcs_c[i])) on = true;
-				}
-				if (th_rcs_d[i]) {
-					if (GetThrusterLevel(th_rcs_d[i])) on = true;
-				}
+	// CSM RCS
+	if (stage >= PRELAUNCH_STAGE && stage <= CSM_LEM_STAGE) {
+		for (i = 1; i < 5; i++) {
+			if (th_rcs_a[i]) {
+				if (GetThrusterLevel(th_rcs_a[i])) on = true;
+			}
+			if (th_rcs_b[i]) {
+				if (GetThrusterLevel(th_rcs_b[i])) on = true;
+			}
+			if (th_rcs_c[i]) {
+				if (GetThrusterLevel(th_rcs_c[i])) on = true;
+			}
+			if (th_rcs_d[i]) {
+				if (GetThrusterLevel(th_rcs_d[i])) on = true;
 			}
 		}
-		// CM RCS
-		if (stage >= CSM_LEM_STAGE) {
-			for (i = 0; i < 12; i++) {
-				if (th_att_cm[i]) {
-					if (GetThrusterLevel(th_att_cm[i])) on = true;
-				}
-			}		
+	}
+	// CM RCS
+	if (stage >= PRELAUNCH_STAGE) {
+		for (i = 0; i < 12; i++) {
+			if (th_att_cm[i]) {
+				if (GetThrusterLevel(th_att_cm[i])) on = true;
+			}
+		}		
+	}
+	// Play/stop sounds
+	if (on) {
+		if (RCSFireSound.isPlaying()) {
+			RCSSustainSound.play(LOOP);
+		} else if (!RCSSustainSound.isPlaying()) {
+			RCSFireSound.play();
+		}				
+	} else {
+		RCSSustainSound.stop();
+	}
+
+	//Main engine sound
+	THGROUP_HANDLE thg;
+	switch (stage)
+	{
+	case PRELAUNCH_STAGE:
+	case LAUNCH_STAGE_ONE:
+		thg = thg_1st;
+		break;
+	case LAUNCH_STAGE_TWO:
+	case LAUNCH_STAGE_TWO_ISTG_JET:
+		thg = thg_2nd;
+		break;
+	case LAUNCH_STAGE_SIVB:
+	case STAGE_ORBIT_SIVB:
+		thg = thg_3rd;
+		break;
+	case CSM_LEM_STAGE:
+		thg = thg_sps;
+		break;
+	default:
+		thg = NULL;
+		break;
+	}
+
+	if (thg)
+	{
+		double lvl;
+		if (lvl = GetThrusterGroupLevel(thg))
+		{
+			EngineS.play(LOOP, lvl);
 		}
-		// Play/stop sounds
-		if (on) {
-			if (RCSFireSound.isPlaying()) {
-				RCSSustainSound.play(LOOP);
-			} else if (!RCSSustainSound.isPlaying()) {
-				RCSFireSound.play();
-			}				
-		} else {
-			RCSSustainSound.stop();
+		else
+		{
+			EngineS.stop();
 		}
+	}
+	else
+	{
+		EngineS.stop();
+	}
+}
+
+void Saturn::StartCMPEVA()
+{
+	if (SideHatch.IsOpen() && !cmpeva && !GroundContact())
+	{
+		ToggleCMPEVA();
 	}
 }

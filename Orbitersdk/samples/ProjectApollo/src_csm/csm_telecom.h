@@ -23,6 +23,10 @@
 
   **************************************************************************/
 
+#include "RF_calc.h"
+#include "paCBGmessageID.h"
+#include "timingequipment.h"
+
 /* PCM DOWN-TELEMETRY
 
 	HBR FRAME:
@@ -226,47 +230,16 @@ const unsigned int tapeSize = 18000;
 ///
 class DSE : public e_object
 {
-enum DSEState
-{
-	STOPPED,			/// Tape is stopped
-	STARTING_PLAY,		/// Tape is accelerating to play speed
-	STARTING_RECORD,	/// Tape is accelerating to play speed
-	SLOWING_RECORD,		/// Tape is slowing to record speed
-	PLAYING,			/// Tape is playing
-	RECORDING,			/// Tape is recording
-	STOPPING,			/// Tape is stopping
-};
-
 public:
 	DSE();
 	virtual ~DSE();
 
-	void Init(Saturn *vessel);	       // Initialization
-
-	///
-	/// \brief Tape motion indicator.
-	///
-	bool TapeMotion(); 
-
-	///
-	/// \brief Start tape playing.
-	///
-	void Play();
-
-	///
-	/// \brief Stop tape playing.
-	///
-	void Stop();
-
-	///
-	/// \brief Start tape recording.
-	///
-	void Record( bool hbr );
-
-	///
-	/// \brief Timestep processing.
-	///
-	void TimeStep( double simt, double simdt );
+	void Init(Saturn *vessel, CircuitBrakerSwitch *accb, CircuitBrakerSwitch *dccb);	       // Initialization
+	bool IsACPowered();
+	bool IsDCPowered();
+	bool TapeMotion();
+	void TimeStep(double simdt);
+	void SystemTimestep(double simdt);			// System Timestep
 
 	void LoadState(char *line);
 	void SaveState(FILEHANDLE scn);
@@ -274,18 +247,96 @@ public:
 protected:
 	Saturn *sat;					    /// Ship we're installed in
 	DSEChunk tape[tapeSize];			/// Simulated tape.
-	double tapeSpeedInchesPerSecond;	/// Tape speed in inches per second.
-	double desiredTapeSpeed;			/// Desired tape speed in inches per second.
-	double tapeMotion;					/// Tape motion from 0.0 to 1.0.
-	DSEState state;						/// Tape state.
 
-	double lastEventTime;				/// Last event time.
+	CircuitBrakerSwitch *ACbreaker;		/// AC circuit breaker.
+	CircuitBrakerSwitch *DCbreaker;		/// DC circuit breaker.
+
+	double tapeSpeed;					/// Tape speed in inches per second.
+	double tapePosition;				/// Tape position.
+	double desiredTapeSpeed;			/// Desired tape speed in inches per second.
+	double motorDirection;				/// Tape motor direction, 1 for forward, -1 for reverse, 0 for stopped.
+
+	bool EndOfTapeFWD();
+	bool EndOfTapeREW();
+	void SwitchLogic();
+	void RelayLogic();
+	void ClutchLogic();
+
+	bool K1; //Latched with rew, unlatched with fwd
+	bool K2; //Latched with K3, K4, and K6, unlatched with K6 unlatched
+	bool K3; //Latched with record or play, else unlatched
+	bool K4; //Latched with play, unlatched with record
+	bool K5; //Latched with play, unlatched with record
+	bool K6; //Latched with LM PCM, unlatched with PCM/ANLG
+	bool K7; //Latched with fwd/rev, unlatched with end of tape
+	bool slowClutch; //15 or 7.5 ips clutch
+	bool fastClutch; //120 or 60 ips clutch
+
+	bool FWD, REW, RCD, PLAY, CSMPCM, LMPCM, LBR, HBR;
+	bool record;
+	bool playback;
 };
+
+//Up Data Link Equipment
+class UDL
+{
+public:
+	UDL();
+	void Init(Saturn *v);
+	void Timestep();
+	void Decoder(int uplink_state, int data);
+
+	void SaveState(FILEHANDLE scn);
+	void LoadState(FILEHANDLE scn);
+
+	bool GetAbortLightA() { return Relays[0]; }
+	bool GetCrewAlert() { return Relays[1]; }
+	bool GetBitrateLogic1() { return Relays[13]; }
+	bool GetBitrateLogic2() { return Relays[14]; }
+	bool GetAntennaSelect() { return Relays[15]; }
+	bool GetAbortLightB() { return Relays[17]; }
+	bool GetRangingSignal1() { return Relays[20]; }
+	bool GetRangingSignal2() { return Relays[21]; }
+	bool GetSBandPALogic1() { return Relays[24]; }
+	bool GetSBandPALogic2() { return Relays[25]; }
+	bool GetTapeRecorderPCMLogic1() { return Relays[26]; }
+	bool GetTapeRecorderPCMLogic2() { return Relays[27]; }
+	bool GetTapeRecorderRCDLogic1() { return Relays[28]; }
+	bool GetTapeRecorderRCDLogic2() { return Relays[29]; }
+	bool GetTapeRecorderFWDLogic1() { return Relays[30]; }
+	bool GetTapeRecorderFWDLogic2() { return Relays[31]; }
+
+protected:
+	bool IsPowered();
+	void OverrideReset();
+	void EvaluateState();
+	void SetRelayState(unsigned int sel, int sys, bool set);
+
+	bool Relays[32];
+	std::bitset<8> IntBits;
+	//Bit 1: Set or Reset. Bit 2: System 1 or 2
+	std::bitset<2> settemp;
+	std::bitset<4> linestemp;
+	//Power to set 1, set 2, reset 1, reset 2
+	std::bitset<4> lines;
+	//Lines 1 to 16
+	std::bitset<16> select;
+
+	Saturn *vessel;
+
+	//Maps set, reset, select lines to relays
+	const int BankNum1[2][16] = { {0, 1, 2, 3, 4, -1, -1, -1, 5, 7, 9, 11, 12, 13, 14, 15},{-1, -1, -1, -1, -1, -1, -1, -1, 6, 8, 10, -1, -1, -1, -1, -1} };
+	const int BankNum2[2][16] = { {16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1} };
+};
+
+#define UDL_START_STRING "UDL_BEGIN"
+#define UDL_END_STRING   "UDL_END"
 
 // PCM system
 class PCM {
 public:		
 	PCM();                          // Cons
+	~PCM();
 	void Init(Saturn *vessel);	    // Initialization
 	void TimeStep(double simt);     // TimeStep
 	void SystemTimestep(double simdt); // System Timestep (consume power)
@@ -319,15 +370,17 @@ public:
 	int rx_offset;					// RX offset to use
 	int mcc_offset;					// RX offset into MCC data block
 	int mcc_size;					// Size of MCC data block
-	int pcm_rate_override;          // Downtelemetry rate override
 	unsigned char tx_data[1024];    // Characters to be transmitted
 	unsigned char rx_data[1024];    // Characters recieved
-	unsigned char mcc_data[1024];	// MCC-provided incoming data
+	unsigned char mcc_data[2048];	// MCC-provided incoming data
 
 	bool registerSocket(SOCKET sock);
+	bool LowBitrateLogic();
 
 	Saturn *sat;					// Ship we're installed in
 	friend class MCC;				// Allow MCC to write directly to buffer
+protected:
+
 };
 
 // Premodulation Processor
@@ -338,6 +391,17 @@ public:
 	void TimeStep(double simt);        // TimeStep
 	void SystemTimestep(double simdt); // System Timestep
 	Saturn *sat;					   // Ship we're installed in
+};
+
+// Generic S-Band Antenna
+class SBandAntenna
+{
+public:
+	SBandAntenna() { SignalStrength = 0.0; }
+	double GetSignalStrength() { return SignalStrength; }
+	double dBm2SignalStrength(double dBm);
+protected:
+	double SignalStrength;						// Signal Strength (0-100)
 };
 
 // Unified S-Band system
@@ -359,27 +423,297 @@ public:
 	bool fm_opr;                       // FM transmitter operating
 	int pa_mode_1, pa_mode_2;          // Power amplifier mode
 	double pa_timer_1, pa_timer_2;	   // Tube heater timer
-	int pa_ovr_1, pa_ovr_2;			   // PA mode override for uptelemetry channel
+	double rcvr_agc_voltage;			//Receiver AGC Voltage
+	SBandAntenna *ant;
+protected:
+	int PAPowerLogic(); //0 = off, 1 = low, 2 = high
+	int SBandAntennaSelectionLogic(); //0 = A, 1 = B, 2 = C, 3 = D, 4 = HGA
 };
 
 // High Gain Antenna system
 
-class HGA {
+class HGA:public SBandAntenna {
 public:
 	HGA();
 	void Init(Saturn *vessel);					// Initialization
+	void DefineAnimations(UINT idx);
+	void DeleteAnimations();
 	void TimeStep(double simt, double simdt);   // TimeStep
 	void SystemTimestep(double simdt);			// System Timestep
 	void LoadState(char *line);
 	void SaveState(FILEHANDLE scn);
 	bool ScanLimitWarning();
 	bool IsPowered();
+	void clbkPostCreation();
+	double ModeSwitchTimer;
+	int RcvBeamWidthSelect = 0; // 0 = none, 1 = Wide, 2 = Med, 3 = Narrow
+	int XmtBeamWidthSelect = 0; // 0 = none, 1 = Wide, 2 = Med, 3 = Narrow
+	bool AutoTrackingMode;
+	bool DriveToReacqSetPoint;
+	double HGAWavelength;
+	double HGAFrequency;
+	RFCALC_RFProperties GroundTransmitterRFProperties;
+
+	double GetResolvedPitch() { return PitchRes * DEG; }
+	double GetResolvedYaw() { return YawRes * DEG; }
+	double GetAlpha() { return Alpha; }
+	double GetBeta() { return Beta; }
+	double GetGamma() { return Gamma; }
+
+private:
+	VECTOR3 PitchYawToBodyVector(double pit, double ya);
+	void BodyVectorToPitchYaw(VECTOR3 U_R, double &pitch, double &yaw);
+	void BodyToAC(VECTOR3 U_R, double &alpha, double &gamma);
+	VECTOR3 ABCAndVectorToBody(double alpha, double beta, double gamma, VECTOR3 U_R);
+	void ServoDrive(double &Angle, double AngleCmd, double RateLimit, double simdt);
 
 	Saturn *sat;								// Ship we're installed in
-	double Pitch;								// Antenna Pitch
-	double Yaw;									// Antenna Yaw
-	double SignalStrength;						// Signal Strength (0-100)
+	double Alpha;								// Antenna alpha
+	double Beta;								// Antenna beta
+	double Gamma;								// Antenna gamma
+	double AAxisCmd;
+	double BAxisCmd;
+	double CAxisCmd;
+	double PitchRes;
+	double YawRes;
+	bool scanlimit;
 	bool scanlimitwarn;
+	double HornSignalStrength[4];
+
+	VECTOR3 U_Horn[4];
+
+	// Animations
+	UINT anim_HGAalpha, anim_HGAbeta, anim_HGAgamma;
+	double	hga_proc[3];
+	double	hga_proc_last[3];
+};
+
+//S-Band Omnidirectional Antenna system
+
+class OMNI:public SBandAntenna {
+public:
+	OMNI(VECTOR3 dir);
+	void Init(Saturn *vessel);	// Initialization
+	void TimeStep();			// TimeStep
+	double OMNIWavelength;
+	double OMNIFrequency;
+	RFCALC_RFProperties GroundTransmitterRFProperties;
+	double OMNI_Gain;
+protected:
+	Saturn *sat;				// Ship we're installed in
+	VECTOR3 direction;
+	double hpbw_factor;			//Beamwidth factor
+};
+
+class VHFAntenna
+{
+public:
+	VHFAntenna(VECTOR3 dir);
+	~VHFAntenna();
+
+	double getPolarGain(VECTOR3 target);
 private:
-	void ServoDrive(double &Angle, double AngleCmd, double RateLimit, double simdt);
+	VECTOR3 pointingVector;
+};
+
+class LEM;
+
+class VHFAMTransceiver
+{
+public:
+	VHFAMTransceiver();
+	void Timestep();
+	void Init(Saturn *vessel, ThreePosSwitch *vhfASw, ThreePosSwitch *vhfBSw, ThreePosSwitch *rcvSw, CircuitBrakerSwitch *ctrpowcb, RotationalSwitch *antSelSw, VHFAntenna *lAnt, VHFAntenna *rAnt);
+	void LoadState(char *line);
+	void SaveState(FILEHANDLE scn);
+	bool IsVHFRangingConfig() { return (receiveA && !receiveB && !transmitA && transmitB); }
+	void sendRanging();
+
+	void SetRCVDrfPropA(double freq, double pow, double gain, double phase, bool tone) { RCVDfreqRCVR_A = freq; RCVDpowRCVR_A = pow; RCVDgainRCVR_A = gain; RCVDPhaseRCVR_A = phase; RCVDRangeTone = tone; };
+	//void SetRCVDrfPropB(double freq, double pow, double gain, double phase, bool tone) { RCVDfreqRCVR_B = freq; RCVDpowRCVR_B = pow; RCVDgainRCVR_B = gain; RCVDPhaseRCVR_B = phase; }; //not needed at the moment
+
+	VHFAntenna* GetActiveAntenna() { return activeAntenna; };
+
+	const double freqXCVR_A = 296.8E6; //MHz;
+	const double freqXCVR_B = 259.7E6; //MHz;
+
+	const double xmitPower = 5; //watts
+
+	//Recvd RF properties*********
+	double RCVDfreqRCVR_A; //frequency received by rcvr A
+	double RCVDpowRCVR_A; //power radiated at rcvr A MEASURED AT THE TRANSMITTER
+	double RCVDgainRCVR_A; //gain of the transmitter senting to rcvr A
+	double RCVDPhaseRCVR_A; //phase of the signal sending to rcvr A
+	//
+	double RCVDfreqRCVR_B; //Frequency received by rcvr B
+	double RCVDpowRCVR_B; //Power radiated at B MEASURED AT THE TRANSMITTER
+	double RCVDgainRCVR_B; //Gain of the transmitter senting to rcvr B
+	double RCVDPhaseRCVR_B; //Phase of the signal sending to rcvr B
+	bool RCVDRangeTone; // Receiving a ranging tone from the CSM?
+
+	double RCVDinputPowRCVR_A; //Power received by transcever A in dBm
+	double RCVDinputPowRCVR_B;//Power received by transcever B in dBm
+	//****************************
+
+protected:
+	bool K1;
+	bool K2;
+
+	bool receiveA;
+	bool receiveB;
+	bool transmitA;
+	bool transmitB;
+
+	bool XMITRangeTone;
+
+
+
+	//not needed at the moment
+	//double RCVDfreqRCVR_B;
+	//double RCVDpowRCVR_B;
+	//double RCVDgainRCVR_B;
+	//double RCVDPhaseRCVR_B;
+
+
+	ThreePosSwitch *vhfASwitch;
+	ThreePosSwitch *vhfBSwitch;
+	ThreePosSwitch *rcvSwitch;
+	CircuitBrakerSwitch *ctrPowerCB;
+	RotationalSwitch *antSelectorSw;
+	VHFAntenna *leftAntenna;
+	VHFAntenna *rightAntenna;
+	VHFAntenna *activeAntenna;
+	Saturn *sat;
+	VESSEL *lem;
+};
+
+
+class VHFRangingSystem
+{
+public:
+	VHFRangingSystem();
+	void Init(Saturn *vessel, CircuitBrakerSwitch *cb, ToggleSwitch *powersw, ToggleSwitch *resetsw, VHFAMTransceiver *transc);
+	void TimeStep(double simdt);
+	void SystemTimestep(double simdt);
+	bool IsPowered();
+	void LoadState(char *line);
+	void SaveState(FILEHANDLE scn);
+
+	double GetRange() { return range / 185.20; }
+	void RangingReturnSignal(); // ################# DELETE ME #######################
+	void GetRangeCMC();
+protected:
+
+	bool RangingOffLogic();
+
+	bool dataGood;
+	double internalrange;
+	double range;
+	bool isRanging;
+	double phaseLockTimer;
+	int hasLock;
+
+	bool rangeTone;
+
+	Saturn *sat;
+	VESSEL *lem;
+	VHFAMTransceiver *transceiver;
+	CircuitBrakerSwitch *powercb;
+	ToggleSwitch *powerswitch;
+	ToggleSwitch *resetswitch;
+};
+
+class CSM_RRTto_LM_RRConnector;
+
+class RNDZXPDRSystem
+{
+public:
+	RNDZXPDRSystem();
+	~RNDZXPDRSystem();
+	void Init(Saturn *vessel, CircuitBrakerSwitch *PowerCB, ToggleSwitch *RNDZXPDRSwitch, ThreePosSwitch *Panel100RNDZXPDRSwitch, RotationalSwitch *LeftSystemTestRotarySwitch, RotationalSwitch *RightSystemTestRotarySwitch);
+	void TimeStep(double simdt);
+	void SystemTimestep(double simdt);
+	void LoadState(char *line);
+	void SaveState(FILEHANDLE scn);
+	void SetRCVDrfProp(double freq, double pow, double gain, double phase) { RCVDfreq = freq; RCVDpow = pow; RCVDgain = gain; RCVDPhase = phase; };
+
+	//these values are for the LEB101 test meter gauge
+	unsigned char GetScaledRFPower(); //RF power, converts a -122 to -18 dBm signal to a 2.1V to 5V output 
+	unsigned char GetScaledAGCPower(); //Automatic Gain Control, converts an - (-18) to - (-122) dBm signal to 0 to 4.5V output(AGV voltage down up when RF power received goes down)
+	unsigned char GetScaledFreqLock(); //frequency lock, output 4.5V when locked (use lockTimer as input to simulate freq locking)
+
+protected:
+	double GetCSMGain(double theta, double phi); //returns the gain of the csm RRT system for returned power calculations
+	void SendRF();
+
+	Saturn *sat;
+	LEM *lem;
+
+	double XMITpower;
+	double RCVDfreq;
+	double RCVDpow;
+	double RCVDgain;
+	double RCVDPhase;
+	double RCVDPowerdB;
+	double RNDZXPDRGain;
+	double RadarDist; //distance from CSM to LEM;
+	double theta, phi;
+	
+
+	double lockTimer;
+
+	enum FreqLock {
+		UNLOCKED,
+		LOCKED,
+	};
+
+	FreqLock haslock;
+	bool XPDRon;
+	bool XPDRheaterOn;
+	bool XPDRtest;
+
+	VECTOR3 lemPos;
+	VECTOR3 csmPos;
+	VECTOR3 R;
+	VECTOR3 U_R;
+	VECTOR3 U_R_RR;
+	MATRIX3 LMRot, CSMRot;
+
+	//not implimented yet
+	//RRT_RFpowerXDUCER RFpowerXDUCER;
+	//RRT_AGC_XDUCER AGC_XDUCER;
+	//RRT_FREQLOCK_XDUCER FREQLOCK_XDUCER;
+
+	CircuitBrakerSwitch *RRT_FLTBusCB;
+	ToggleSwitch *TestOperateSwitch; //test operate switch
+	ThreePosSwitch *HeaterPowerSwitch; //heater/power switch
+	RotationalSwitch *RRT_LeftSystemTestRotarySwitch;
+	RotationalSwitch *RRT_RightSystemTestRotarySwitch;
+};
+
+//not implimented yet
+//class RRT_RFpowerXDUCER : public Transducer //RF power tranducer, converts a -122 to -18 dBm signal to a 2.1V to 5V output
+//{
+//	
+//};
+//
+//class RRT_AGC_XDUCER : public Transducer//Automatic Gain Control transducer, converts an -(-18) to -(-122) dBm signal to 0 to 4.5V output (AGV voltage down up when RF power received goes down)
+//{
+//
+//};
+//
+//class RRT_FREQLOCK_XDUCER : public Transducer //frequency lock transducer, output 4.5V when locked (use lockTimer as input to simulate freq locking)
+//{
+//
+//};
+
+class CTE : public TimingEquipment {
+public:
+	void Init(CircuitBrakerSwitch* mna, CircuitBrakerSwitch* mnb);
+	bool IsPowered();
+	virtual bool TimingSignal();
+
+protected:
+	CircuitBrakerSwitch* cte_mna;
+	CircuitBrakerSwitch* cte_mnb;
 };

@@ -22,7 +22,8 @@
 
   **************************************************************************/
 #pragma once
-#include "LVDC.h"
+
+class SIBSystems;
 
 ///
 /// \brief Saturn V launch vehicle class.
@@ -62,54 +63,60 @@ public:
 	///
 	void clbkPostStep (double simt, double simdt, double mjd);
 
-	///
-	/// \brief Set up J2 engines as fuel venting thruster.
-	///
-	virtual void SetVentingJ2Thruster();
-
 	/// 
 	/// \brief LVDC "Switch Selector" staging support utility function
 	/// 
-	void SwitchSelector(int item);
+	void SISwitchSelector(int channel);
+
+	void SIEDSCutoff(bool cut);
+	void GetSIThrustOK(bool *ok);
+	bool GetSIInboardEngineOut();
+	bool GetSIOutboardEngineOut();
+	bool GetSIPropellantDepletionEngineCutoff();
+	bool GetSIBLowLevelSensorsDry();
+	void SetSIThrusterDir(int n, double yaw, double pitch);
+	double GetSIThrustLevel();
+
+	void ActivatePrelaunchVenting();
+	void DeactivatePrelaunchVenting();
+
+	//Subsystem Access
+	SIBSystems *GetSIB() { return sib; }
 
 protected:
 
-	VECTOR3 RelPos;
-
-	OBJHANDLE hSoyuz;
-	OBJHANDLE hAstpDM;
-	LVDC1B* lvdc;
-	double LiftCoeff (double aoa);
-
 	void SetupMeshes();
-	void AttitudeLaunch1();
-	void AttitudeLaunch4();
-	void AutoPilot(double autoT);
 	void SetFirstStage ();
 	void SetFirstStageMeshes(double offset);
 	void SetFirstStageEngines ();
 	void SetSecondStage ();
 	void SetSecondStageMeshes(double offset);
-	void SetSecondStageEngines ();
+	void SetSecondStageEngines (double offset);
 
 	void ConfigureStageMeshes(int stage_state);
 	void ConfigureStageEngines(int stage_state);
 	void CreateStageOne();
-	void SaveLVDC(FILEHANDLE scn);
-	void LoadLVDC(FILEHANDLE scn);
+	void CreateStageSpecificSystems();
 	void SaveVehicleStats(FILEHANDLE scn);
+	void LoadIU(FILEHANDLE scn);
+	void LoadLVDC(FILEHANDLE scn);
+	void LoadSIVB(FILEHANDLE scn);
+	void SaveSI(FILEHANDLE scn);
+	void LoadSI(FILEHANDLE scn);
 	void SeparateStage (int stage);
+	void CheckSaturnSystemsState();
 	void DoFirstTimestep(double simt);
 	void Timestep (double simt, double simdt, double mjd);
-	void StageOne(double simt, double simdt);
-	void StageLaunchSIVB(double simt);
 	void SetVehicleStats();
 	void CalculateStageMass ();
-	void SetSIVBMixtureRatio(double ratio);
 	void ActivateStagingVent();
 	void DeactivateStagingVent();
-	void ActivatePrelaunchVenting();
-	void DeactivatePrelaunchVenting();
+
+	void SetFailure(int failuretype, bool condition);
+
+	SIBSystems *sib;
+
+	Pyro SIBSIVBSepPyros;
 };
 
 
@@ -125,5 +132,8 @@ const VECTOR3 OFS_CM_CONE = { 0, 0, 36.05-12.25-21.5};
 
 const double STG0O = 0;
 const double STG1O = 10.25;
+const double STG1OF = -6.0; //S-IVB stage mesh offset from CG
+//const VECTOR3 OFS_MESH_STAGE2 = { 0, 0, 35.9335216 }; //Offset of the origin of the S-IVB mesh (nsat1stg2.msh) from the origin of the Saturn IB coordinate system (empirically determined)
+//const double OFS_STAGE2_ENGINE = 983.603*0.0254; //Location of the thrust of the J-2 engine (from current NASSP value, improve this)
 
 extern void Saturn1bLoadMeshes();

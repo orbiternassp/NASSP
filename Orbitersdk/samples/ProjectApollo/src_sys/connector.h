@@ -34,12 +34,17 @@ enum ConnectorType
 	NO_CONNECTION,				///< Dummy.
 	CSM_IU_COMMAND,				///< Passes commands and data between CSM and IU.
 	LV_IU_COMMAND,				///< Passes commands between launch vehicle and IU.
-	CSM_SIVB_DOCKING,			///< Docking connector between CSM and SIVb.
 	CSM_LEM_DOCKING,			///< Docking connector between CSM and LEM.
-	CSM_SIVB_COMMAND,			///< Passes commands and data between CSM and SIVb.
-	CSM_SIVB_POWER,				///< Power connection from SIVB to CSM.
 	LEM_CSM_POWER,				///< Power connection from CSM to LEM.
 	MFD_PANEL_INTERFACE,		///< Connector from an MFD to a panel.
+	LEM_CSM_ECS,				///< Tunnel connection from CSM to LEM.
+	CHECKLIST_DATA_INTERFACE,	///< Data connector from checklist controller to vessel
+	PAYLOAD_SLA_CONNECT,		///< Passes commands and data between payload and SIVb.
+	CSM_PAYLOAD_COMMAND,		///< Docking connector between CSM and Payload
+	SIVB_SI_COMMAND,			///< Docking connector between S-IVB and S-IB/S-II
+	SII_SIC_COMMAND,			///< Docking connector between S-II and S-IC
+	RADAR_RF_SIGNAL,			///< Radar connector betwen LM rendezvous radar amd CSM rendezvous radar transponder
+	VHF_RNG,
 };
 
 #define VIRTUAL_CONNECTOR_PORT	(0xffff)		///< Port ID for 'virtual' connectors which don't physically exist.
@@ -205,27 +210,6 @@ private:
 	Connector *Inputs[N_MULTICONNECT_INPUTS];
 };
 
-class PowerDrainConnectorObject;
-
-///
-/// \ingroup Connectors
-/// \brief Connector class for power drain.
-///
-class PowerDrainConnector : public Connector
-{
-public:
-	PowerDrainConnector();
-	~PowerDrainConnector();
-
-	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
-	void Disconnected();
-
-	void SetPowerDrain(PowerDrainConnectorObject *p);
-
-private:
-	PowerDrainConnectorObject *power_drain;
-};
-
 class PanelSwitches;
 class ChecklistController;
 
@@ -258,6 +242,10 @@ public:
 		MFD_PANEL_CHECKLIST_FLASHING,			///< Checklist item flashing.
 		MFD_PANEL_CHECKLIST_FLASHING_QUERY,		///< Checklist item flashing.
 		MFD_PANEL_GET_ITEM_FLASHING,			///< Get the item's current flashing.
+		MFD_PANEL_GET_CHECKLIST_AUTOEXECUTE,	///< Get automatic checklist execution.
+		MFD_PANEL_SET_CHECKLIST_AUTOEXECUTE,    ///< Set automatic checklist execution.
+		MFD_PANEL_GOTO_CHECKLIST_ITEM,          ///< Go to checklist item
+		MFD_PANEL_UNDO_CHECKLIST_ITEM           ///< Undo last item   
 	};
 
 	PanelConnector(PanelSwitches &p, ChecklistController &c);
@@ -276,8 +264,7 @@ private:
 /// \ingroup Connectors
 ///
 
-// SCHNECI changed Vessel2 to Vessel3 for LUA api
-class ProjectApolloConnectorVessel : public VESSEL3
+class ProjectApolloConnectorVessel : public VESSEL4
 {
 public:
 
@@ -293,6 +280,11 @@ public:
 	/// \brief Constructor.
 	///
 	ProjectApolloConnectorVessel(OBJHANDLE hObj, int fmodel);
+
+	///
+	/// \brief Destructor.
+	///
+	virtual ~ProjectApolloConnectorVessel();
 
 	///
 	/// Other vessels can call this function to get a connector to talk to when they
@@ -364,5 +356,16 @@ protected:
 /// \return Connector if found, or NULL if not.
 ///
 extern Connector *GetVesselConnector(VESSEL *v, int port, ConnectorType t);
+
+///
+/// \ingroup Connectors
+/// \brief Radar Messages
+///
+enum RFconnectorMessageType {
+	CW_RADAR_SIGNAL, ///< Continuous Wave Radar Signal
+	RR_XPDR_SIGNAL, ///< Radar Transponder Signal
+	VHF_RNG_SIGNAL_CSM,
+	VHF_RNG_SIGNAL_LM,
+};
 
 #endif // _PA_CONNECTOR_H

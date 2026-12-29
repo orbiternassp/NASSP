@@ -35,18 +35,13 @@
 /// \ingroup InternalInterface
 ///
 typedef struct {
-	double H2FlowLBH;			///< H2 flow in pounds per hour.
-	double H2PressurePSI;		///< H2 pressure in PSI
-	double O2FlowLBH;			///< O2 flow in pounds per hour.
-	double O2PressurePSI;		///< O2 pressure in PSI.
 	double TempF;				///< Temperature in fahrenheit.
-	double CondenserTempF;		///< Condensor temperature in fahrenheit.
+	double CondenserTempF;		///< Condenser temperature in fahrenheit.
 	double CoolingTempF;		///< Cooling temperature in fahrenheit.
 	double RadiatorTempInF;		///< Radiator input temperature in fahrenheit.
 	double RadiatorTempOutF;	///< Radiator output temperature in fahrenheit.
 	double Voltage;				///< Output voltage.
 	double Current;				///< Output current.
-	double PowerOutput;			///< Output power.
 } FuelCellStatus;
 
 ///
@@ -68,6 +63,7 @@ typedef struct {
 } ACBusStatus;
 
 class SMRCSPropellantSource;
+class PanelSwitchItem;
 
 ///
 /// \brief The CSM-specific Caution and Warning System.
@@ -96,15 +92,21 @@ public:
 	/// \param lightsurf Surface for the light bitmaps.
 	/// \param leftpanel Is this the left or right panel?
 	///
-	void RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel);
+	void RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel, int xTexMul = 1);
 
-	void RenderGNLights(SURFHANDLE surf, SURFHANDLE lightsurf);
+	void RenderGNLights(SURFHANDLE surf, SURFHANDLE lightsurf, int xTexMul = 1);
 
 	void GNLampSwitchToggled(PanelSwitchItem *s);
 
 	void SaveState(FILEHANDLE scn);
 
 	void LoadState(FILEHANDLE scn);
+
+	int GetGNLampState();
+
+	bool GetGNPGNSAlarm();
+
+	int GetSource();
 
 protected:
 
@@ -139,6 +141,7 @@ protected:
 	int SPSPressCheckCount;
 	int CryoPressCheckCount;
 	int GlycolTempCheckCount;
+	int SuitCompDPHighCheckCount;
 	int FuelCellCheckCount[4];
 	bool ACBus1Alarm, ACBus2Alarm;
 	bool ACBus1Reset, ACBus2Reset;
@@ -164,7 +167,7 @@ protected:
 	/// \param sdy Y offset for light bitmaps in the panel image surface.
 	/// \param base Light number base for this panel.
 	///
-	void RenderLightPanel(SURFHANDLE surf, SURFHANDLE lightsurf, bool *LightState, bool LightTest, int sdx, int sdy, int base);
+	void RenderLightPanel(SURFHANDLE surf, SURFHANDLE lightsurf, bool *LightState, bool LightTest, int sdx, int sdy, int base, int xTexMul = 1);
 
 	///
 	/// Check the fuel cell status to determine whether it's in a 'bad' state that we
@@ -237,9 +240,13 @@ protected:
 #define CSM_CWS_SM_RCS_B			17			///< CSM RCS quad B warning light.
 #define CSM_CWS_SM_RCS_C			18			///< CSM RCS quad C warning light.
 #define CSM_CWS_SM_RCS_D			19			///< CSM RCS quad D warning light.
+#define CSM_CWS_SPS_FLANGE_TEMP_HI	30			///< CSM SPS injector flange temperature warning light.
 #define CSM_CWS_FC1_LIGHT			31			///< CSM Fuel Cell 1 warning light.
 #define CSM_CWS_FC2_LIGHT			32			///< CSM Fuel Cell 2 warning light.
 #define CSM_CWS_FC3_LIGHT			33			///< CSM Fuel Cell 3 warning light.
+#define CSM_CWS_INV1_TEMP_HI		35			///< CSM Inverter 1 temperature high warning light.
+#define CSM_CWS_INV2_TEMP_HI		36			///< CSM Inverter 2 temperature high warning light.
+#define CSM_CWS_INV3_TEMP_HI		37			///< CSM Inverter 3 temperature high warning light.
 #define CSM_CWS_SPS_PRESS			38			///< CSM Service Propulsion System warning light.
 #define CSM_CWS_AC_BUS1_LIGHT		40			///< CSM AC Bus 1 warning light.
 #define CSM_CWS_AC_BUS2_LIGHT		41			///< CSM AC Bus 2 warning light.

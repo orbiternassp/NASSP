@@ -22,9 +22,9 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbiterSDK.h"
+#include "Orbitersdk.h"
 
 #include "nasspdefs.h"
 #include "soundlib.h"
@@ -36,17 +36,17 @@
 #include "powersource.h"
 #include "connector.h"
 #include "iu.h"
+#include "sivbsystems.h"
 
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "lemcomputer.h"
-#include "imu.h"
+#include "LEMcomputer.h"
 
 #include "payload.h"
 #include "sivb.h"
-#include "astp.h"
-#include "lem.h"
+#include "ASTP.h"
+#include "LEM.h"
+#include "LVDC.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -61,11 +61,17 @@ static MESHHANDLE hSat1stg21;
 static MESHHANDLE hSat1stg22;
 static MESHHANDLE hSat1stg23;
 static MESHHANDLE hSat1stg24;
+static MESHHANDLE hSat1stg2cross;
 static MESHHANDLE hsat5stg3;
 static MESHHANDLE hsat5stg31;
 static MESHHANDLE hsat5stg32;
 static MESHHANDLE hsat5stg33;
 static MESHHANDLE hsat5stg34;
+static MESHHANDLE hsat5stg3wide;
+static MESHHANDLE hsat5stg31wide;
+static MESHHANDLE hsat5stg32wide;
+static MESHHANDLE hsat5stg33wide;
+static MESHHANDLE hsat5stg34wide;
 static MESHHANDLE hsat5stg3low;
 static MESHHANDLE hsat5stg31low;
 static MESHHANDLE hsat5stg32low;
@@ -73,27 +79,10 @@ static MESHHANDLE hsat5stg33low;
 static MESHHANDLE hsat5stg34low;
 static MESHHANDLE hastp;
 static MESHHANDLE hCOAStarget;
-static MESHHANDLE hLMPKD;
 static MESHHANDLE hapollo8lta;
 static MESHHANDLE hlta_2r;
-static MESHHANDLE hlm_1;
 
 static SURFHANDLE SMMETex;
-
-// "fuel venting" particle streams
-static PARTICLESTREAMSPEC fuel_venting_spec = {
-	0,		// flag
-	0.8,	// size
-	30,		// rate
-	2,	    // velocity
-	0.5,    // velocity distribution
-	20,		// lifetime
-	0.15,	// growthrate
-	0.5,    // atmslowdown 
-	PARTICLESTREAMSPEC::DIFFUSE,
-	PARTICLESTREAMSPEC::LVL_FLAT, 0.6, 0.6,
-	PARTICLESTREAMSPEC::ATM_FLAT, 1.0, 1.0
-};
 
 //
 // Spew out particles to simulate the junk thrown out by stage
@@ -127,9 +116,9 @@ void SIVbLoadMeshes()
 	hSat1stg22 = oapiLoadMeshGlobal ("ProjectApollo/nsat1stg22");
 	hSat1stg23 = oapiLoadMeshGlobal ("ProjectApollo/nsat1stg23");
 	hSat1stg24 = oapiLoadMeshGlobal ("ProjectApollo/nsat1stg24");
-	hastp = oapiLoadMeshGlobal ("ProjectApollo/nASTP3");
+	hSat1stg2cross = oapiLoadMeshGlobal("ProjectApollo/nsat1stg2cross");
+	hastp = oapiLoadMeshGlobal ("ProjectApollo/nASTP2");
 	hCOAStarget = oapiLoadMeshGlobal ("ProjectApollo/sat_target");
-	hlm_1 = oapiLoadMeshGlobal ("ProjectApollo/LM_1");
 
 	//
 	// Saturn V
@@ -141,13 +130,18 @@ void SIVbLoadMeshes()
 	hsat5stg33 = oapiLoadMeshGlobal ("ProjectApollo/sat5stg33");
 	hsat5stg34 = oapiLoadMeshGlobal ("ProjectApollo/sat5stg34");
 
+	hsat5stg3wide = oapiLoadMeshGlobal("ProjectApollo/sat5stg3wide");
+	hsat5stg31wide = oapiLoadMeshGlobal("ProjectApollo/sat5stg31wide");
+	hsat5stg32wide = oapiLoadMeshGlobal("ProjectApollo/sat5stg32wide");
+	hsat5stg33wide = oapiLoadMeshGlobal("ProjectApollo/sat5stg33wide");
+	hsat5stg34wide = oapiLoadMeshGlobal("ProjectApollo/sat5stg34wide");
+
 	hsat5stg3low = oapiLoadMeshGlobal ("ProjectApollo/LowRes/sat5stg3");
 	hsat5stg31low = oapiLoadMeshGlobal ("ProjectApollo/LowRes/sat5stg31");
 	hsat5stg32low = oapiLoadMeshGlobal ("ProjectApollo/LowRes/sat5stg32");
 	hsat5stg33low = oapiLoadMeshGlobal ("ProjectApollo/LowRes/sat5stg33");
 	hsat5stg34low = oapiLoadMeshGlobal ("ProjectApollo/LowRes/sat5stg34");
 
-	hLMPKD = oapiLoadMeshGlobal ("ProjectApollo/LM_Parked");
 	hapollo8lta = oapiLoadMeshGlobal ("ProjectApollo/apollo8_lta");
 	hlta_2r = oapiLoadMeshGlobal ("ProjectApollo/LTA_2R");
 
@@ -155,9 +149,56 @@ void SIVbLoadMeshes()
 	seperation_junk.tex = oapiRegisterParticleTexture("ProjectApollo/junk");
 }
 
-SIVB::SIVB (OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel(hObj, fmodel),
-		SIVBToCSMPowerDrain("SIVBToCSMPower", Panelsdk)
+void SIVB_Airfoil_Coeff(VESSEL *v, double aoa, double M, double Re, void *context, double *cl, double *cm, double *cd)
+{
+	//Redefine the aoa
+	VECTOR3 vec;
+	v->GetAirspeedVector(FRAME_LOCAL, vec);
+	aoa = acos(unit(vec).z);
 
+	double Kn = M / Re * 1.482941286; //Knudsen number. Factor is sqrt(1.4*pi/2)
+	int i;
+	const int nlift = 6;
+	static const double AOA[nlift] = { 0 * RAD, 10 * RAD, 30 * RAD, 90 * RAD, 150 * RAD, 180 * RAD };
+	static const double CD_free[nlift] = { 2.9251, 3.3497, 6.1147, 11.08, 6.1684, 3.1275 }; //free flow
+	static const double CD_cont[nlift] = { 0.44, 0.59, 1.12, 2.78, 1.8, 1.5 }; //continuum flow
+
+	//Find angle of attack in array, then linearly interpolate
+	for (i = 0; i < nlift - 1 && AOA[i + 1] < aoa; i++);
+	double f = (aoa - AOA[i]) / (AOA[i + 1] - AOA[i]);
+
+	//No lift and moment coefficients for now
+	*cl = 0.0;
+	*cm = 0.0;
+
+	if (Kn > 10.0)
+	{
+		//Free flow
+		*cd = CD_free[i] + (CD_free[i + 1] - CD_free[i]) * f;
+	}
+	else if (Kn < 0.01)
+	{
+		//Continuum flow
+		*cd = CD_cont[i] + (CD_cont[i + 1] - CD_cont[i]) * f + oapiGetWaveDrag(M, 0.75, 1.0, 1.1, 0.04);
+	}
+	else
+	{
+		//Mix
+		double g = (Kn - 0.01) / 9.99;
+		*cd = g * (CD_free[i] + (CD_free[i + 1] - CD_free[i]) * f) + (1.0 - g)*(CD_cont[i] + (CD_cont[i + 1] - CD_cont[i]) * f + oapiGetWaveDrag(M, 0.75, 1.0, 1.1, 0.04));
+	}
+
+	//TBD: Remove when RTCC takes drag into account properly
+	*cd = (*cd)*0.05;
+
+	//sprintf(oapiDebugString(), "aoa %lf M %lf Re %lf Kn %lf CD %lf CL %lf CM %lf", aoa*DEG, M, Re, Kn, *cd, *cl, *cm);
+}
+
+SIVB::SIVB(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel(hObj, fmodel),
+CSMLVSeparationInitiator("CSM-LV-Separation-Initiator", Panelsdk),
+LMSLASeparationInitiators("LM-SLA-Separation-Initiators", Panelsdk),
+SLAPanelDeployInitiator("SLA-Panel-Deploy-Initiator", Panelsdk),
+inertialData(this)
 {
 	PanelSDKInitalised = false;
 
@@ -167,12 +208,16 @@ SIVB::SIVB (OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel(hObj, fmo
 SIVB::~SIVB()
 
 {
-	//
-	// Delete LM PAD data.
-	//
-	if (LMPad) {
-		delete[] LMPad;
-		LMPad = 0;
+	if (!iuinitflag && iu)
+	{
+		delete iu;
+		iu = 0;
+	}
+
+	if (sivbsys)
+	{
+		delete sivbsys;
+		sivbsys = 0;
 	}
 }
 
@@ -181,50 +226,65 @@ void SIVB::InitS4b()
 {
 	int i;
 
+	iu = NULL;
+	sivbsys = NULL;
+
+	iuinitflag = false;
+
 	PayloadType = PAYLOAD_EMPTY;
 	PanelsHinged = false;
 	PanelsOpened = false;
-	State = SIVB_STATE_SETUP;
+	UseWideSLA = false;
+	SLAHasBeacons = false;
 	LowRes = false;
+	IUSCContPermanentEnabled = true;
+	PayloadCreated = false;
 
-	J2IsActive = false;
-	FuelVenting = false;
-
-	hDock = 0;
-	ph_aps = 0;
+	ph_aps1 = 0;
+	ph_aps2 = 0;
 	ph_main = 0;
-	thg_aps = 0;
 	thg_sep = 0;
 	thg_sepPanel = 0;
+	thg_ver = 0;
+	hDock = 0;
+	hDockSI = 0;
+	hDockCSM = 0;
 
 	EmptyMass = 15000.0;
 	PayloadMass = 0.0;
 	MainFuel = 5000.0;
-	Realism = REALISM_DEFAULT;
+	MainFuelMax = 107428.0;
+	ApsFuel1Kg = ApsFuel2Kg = S4B_APS_FUEL_PER_TANK_SV;
 
 	THRUST_THIRD_VAC = 1000.0;
 	ISP_THIRD_VAC = 300.0;
 
 	CurrentThrust = 0;
 	RotationLimit = 0.25;
+	PayloadEjectionForce = 0.0;
 
+	visibilitySize = 31.1; //Tuned so the S-IVB disappears in the CSM optics at 400nm range
+
+	FirstTimestep = false;
 	MissionTime = MINUS_INFINITY;
-	NextMissionEventTime = MINUS_INFINITY;
-	LastMissionEventTime = MINUS_INFINITY;
 
-	for (i = 0; i < 10; i++)
-		th_att_rot[i] = 0;
+	for (i = 0; i < 6; i++)
+		th_aps_rot[i] = 0;
 	for (i = 0; i < 2; i++)
-		th_att_lin[i] = 0;
+		th_aps_ull[i] = 0;
 
 	th_main[0] = 0;
 	panelProc = 0;
 	panelProcPlusX = 0;
 	panelTimestepCount = 0;
-    panelMesh1SaturnV = -1;
-	panelMesh2SaturnV  = -1;
-	panelMesh3SaturnV  = -1;
-	panelMesh4SaturnV  = -1;
+	panelMesh1SaturnV = -1;
+	panelMesh2SaturnV = -1;
+	panelMesh3SaturnV = -1;
+	panelMesh4SaturnV = -1;
+	panelMesh1SaturnVWide = -1;
+	panelMesh2SaturnVWide = -1;
+	panelMesh3SaturnVWide = -1;
+	panelMesh4SaturnVWide = -1;
     panelMesh1SaturnVLow = -1;
 	panelMesh2SaturnVLow  = -1;
 	panelMesh3SaturnVLow  = -1;
@@ -238,6 +298,7 @@ void SIVB::InitS4b()
 
 	meshSivbSaturnV = -1;
 	meshSivbSaturnVLow = -1;
+	meshSivbSaturnVWide = -1;
 	meshSivbSaturn1b = -1;
 	meshSivbSaturn1bLow = -1;
 	meshASTP_A = -1;
@@ -245,7 +306,6 @@ void SIVB::InitS4b()
 	meshCOASTarget_A = -1;
 	meshCOASTarget_B = -1;
 	meshCOASTarget_C = -1;
-	meshLMPKD = -1;
 	meshApollo8LTA = -1;
 	meshLTA_2r = -1;
 
@@ -254,36 +314,26 @@ void SIVB::InitS4b()
 	//
 	sprintf(PayloadName, "%s-PAYLOAD", GetName());
 
-	LMDescentFuelMassKg = 8375.0;
-	LMAscentFuelMassKg = 2345.0;
+	payloadSettings.DescentFuelKg = 8375.0;
+	payloadSettings.AscentFuelKg = 2345.0;
+	payloadSettings.AscentEmptyKg = 2150.0;
+	payloadSettings.DescentEmptyKg = 2224.0;
+	payloadSettings.MissionNo = 0;
 	Payloaddatatransfer = false;
 
 	//
 	// Checklist
 	//
 
-	LEMCheck[0] = 0;
-	LEMCheckAuto = 0;
-
-	//
-	// LM PAD data.
-	//
-
-	LMPadCount = 0;
-	LMPad = 0;
-	LMPadLoadCount = 0;
-	LMPadValueCount = 0;
+	payloadSettings.checklistFile[0] = 0;
 
 	//
 	// Set up the connections.
 	//
-	SIVBToCSMConnector.SetType(CSM_SIVB_DOCKING);
 
 	IUCommandConnector.SetSIVb(this);
-	csmCommandConnector.SetSIVb(this);
-
-	SIVBToCSMPowerConnector.SetType(CSM_SIVB_POWER);
-	SIVBToCSMPowerConnector.SetPowerDrain(&SIVBToCSMPowerDrain);
+	payloadSeparationConnector.SetSIVb(this);
+	sivbSIConnector.SetSIVb(this);
 
 	if (!PanelSDKInitalised)
 	{
@@ -293,31 +343,74 @@ void SIVB::InitS4b()
 	}
 
 	MainBattery = static_cast<Battery *> (Panelsdk.GetPointerByString("ELECTRIC:POWER_BATTERY"));
-
-	SIVBToCSMPowerDrain.WireTo(MainBattery);
-
-	//
-	// Register docking connector so the CSM can find it.
-	//
-	RegisterConnector(0, &SIVBToCSMConnector);
 }
 
-void SIVB::Boiloff()
-
+bool SIVB::GetDockingPortFromHandle(OBJHANDLE port, UINT &num)
 {
-	if (Realism < 2)
-		return;
+	if (port == NULL) return false;
 
-	//
-	// The SIVB stage boils off a small amount of fuel while in orbit.
-	//
-	// For the time being we'll ignore any thrust created by the venting
-	// of this fuel.
-	//
+	for (UINT i = 0;i < DockCount();i++)
+	{
+		if (port == GetDockHandle(i))
+		{
+			num = i;
+			return true;
+		}
+	}
 
-	if (ph_main) {
-		double NewFuelMass = GetPropellantMass(ph_main) * 0.99998193;
-		SetPropellantMass(ph_main, NewFuelMass);
+	return false;
+}
+
+bool SIVB::IsLowerStageDocked()
+{
+	if (hDockSI && GetDockStatus(hDockSI))
+	{
+		return true;
+	}
+
+	return false;
+}
+
+void SIVB::CreateSISIVBInterface()
+{
+	if (hDockSI == NULL)
+	{
+		//TBD: position could maybe use some tweaking
+		hDockSI = CreateDock(_V(0.0, 0, -5.5), _V(0, 0, -1), _V(0, 1, 0));
+	}
+}
+
+void SIVB::CreateAirfoils()
+{
+	ClearAirfoilDefinitions();
+	if (hDockCSM == NULL && hDockSI == NULL)
+	{
+		//All docking ports gone, use realistic airfoil model
+		CreateAirfoil3(LIFT_VERTICAL, _V(0, 0, 0), SIVB_Airfoil_Coeff, NULL, 6.604, 34.2534, 0.1);
+	}
+	else
+	{
+		//TBD: Remove 0.05 factor when RTCC can take drag into account properly.
+		//But for the separate S-IVB stage used for the Apollo 5 launch there eventually needs to be a more realistic solution.
+		double cw_z_pos, cw_z_neg;
+		if (hDockCSM && GetDockStatus(hDockCSM))
+		{
+			cw_z_pos = 0.01;
+		}
+		else
+		{
+			cw_z_pos = 2.9251*2.0*0.05;
+		}
+		if (hDockSI && GetDockStatus(hDockSI))
+		{
+			cw_z_neg = 0.01;
+		}
+		else
+		{
+			cw_z_neg = 3.1275*2.0*0.05;
+		}
+
+		SetCW(cw_z_pos, cw_z_neg, 2.4*2.0*0.05, 2.4*2.0*0.05);
 	}
 }
 
@@ -327,27 +420,61 @@ void SIVB::SetS4b()
 	double mass = EmptyMass;
 
 	ClearThrusterDefinitions();
-	SetSize (15);
+	if (oapiGetFocusObject() == GetHandle()) { SetSize(15); }
+	else { SetSize(visibilitySize); }
 	SetPMI (_V(94,94,20));
 	SetCOG_elev (10);
-	SetCrossSections (_V(267, 267, 97));
-	SetCW (0.1, 0.3, 1.4, 1.4);
+	SetCrossSections (_V(159.33, 159.33, 34.2534));
+	CreateAirfoils();
 	SetRotDrag (_V(0.7,0.7,1.2));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0);
     ClearExhaustRefs();
     ClearAttExhaustRefs();
 	HideAllMeshes();
+	CreateStrobes();
 
-	VECTOR3 dockpos = {0,0.03, 12.6};
-	VECTOR3 dockdir = {0,0,1};
-	VECTOR3 dockrot = {-0.8660254, -0.5, 0 };
+	double TCPS4B = -11;
+
+	double MassS4 = 40296;
+	double ro = 7;
+	TOUCHDOWNVTX td[4];
+	double x_target = -0.1;
+	double stiffness = (-1)*(MassS4*9.80655) / (3 * x_target);
+	double damping = 0.9*(2 * sqrt(MassS4*stiffness));
+	for (int i = 0; i<4; i++) {
+		td[i].damping = damping;
+		td[i].mu = 3;
+		td[i].mu_lng = 3;
+		td[i].stiffness = stiffness;
+	}
+	td[0].pos.x = -cos(30 * RAD)*ro;
+	td[0].pos.y = -sin(30 * RAD)*ro;
+	td[0].pos.z = TCPS4B;
+	td[1].pos.x = 0;
+	td[1].pos.y = 1 * ro;
+	td[1].pos.z = TCPS4B;
+	td[2].pos.x = cos(30 * RAD)*ro;
+	td[2].pos.y = -sin(30 * RAD)*ro;
+	td[2].pos.z = TCPS4B;
+	td[3].pos.x = 0;
+	td[3].pos.y = 0;
+	td[3].pos.z = TCPS4B + 25;
+
+	SetTouchdownPoints(td, 4);
+
+	VECTOR3 dockpos = { 0,0.03, 12.6 };
+	VECTOR3 dockdir = { 0,0,1 };
+	VECTOR3 dockrot = { -0.8660254, -0.5, 0 };
 
 	if (SaturnVStage)
 	{
 		if (LowRes) {
 			SetMeshVisibilityMode(meshSivbSaturnVLow, MESHVIS_EXTERNAL);
+		}
+		else if (UseWideSLA) {
+			SetMeshVisibilityMode(meshSivbSaturnVWide, MESHVIS_EXTERNAL);
 		}
 		else {
 			SetMeshVisibilityMode(meshSivbSaturnV, MESHVIS_EXTERNAL);
@@ -362,10 +489,18 @@ void SIVB::SetS4b()
 				SetMeshVisibilityMode(panelMesh4SaturnVLow, MESHVIS_EXTERNAL);
 			}
 			else {
-				SetMeshVisibilityMode(panelMesh1SaturnV, MESHVIS_EXTERNAL);
-				SetMeshVisibilityMode(panelMesh2SaturnV, MESHVIS_EXTERNAL);
-				SetMeshVisibilityMode(panelMesh3SaturnV, MESHVIS_EXTERNAL);
-				SetMeshVisibilityMode(panelMesh4SaturnV, MESHVIS_EXTERNAL);
+				if (!UseWideSLA) {
+					SetMeshVisibilityMode(panelMesh1SaturnV, MESHVIS_EXTERNAL);
+					SetMeshVisibilityMode(panelMesh2SaturnV, MESHVIS_EXTERNAL);
+					SetMeshVisibilityMode(panelMesh3SaturnV, MESHVIS_EXTERNAL);
+					SetMeshVisibilityMode(panelMesh4SaturnV, MESHVIS_EXTERNAL);
+				}
+				else {
+					SetMeshVisibilityMode(panelMesh1SaturnVWide, MESHVIS_EXTERNAL);
+					SetMeshVisibilityMode(panelMesh2SaturnVWide, MESHVIS_EXTERNAL);
+					SetMeshVisibilityMode(panelMesh3SaturnVWide, MESHVIS_EXTERNAL);
+					SetMeshVisibilityMode(panelMesh4SaturnVWide, MESHVIS_EXTERNAL);
+				}
 			}
 		}
 	}
@@ -386,22 +521,28 @@ void SIVB::SetS4b()
        }
 	}
 
+
+	int i = 0;
+
 	switch (PayloadType) {
 	case PAYLOAD_LEM:
-		SetMeshVisibilityMode(meshLMPKD, MESHVIS_EXTERNAL);
+	case PAYLOAD_LM1:
+		dockpos = { 0, 0, 9.0 };
 		SetDockParams(dockpos, dockdir, dockrot);
-		hattDROGUE = CreateAttachment(true, dockpos, dockdir, dockrot, "PADROGUE");
-		mass += PayloadMass;
+		hDock = GetDockHandle(0);
+		RegisterConnector(i, &payloadSeparationConnector);
+		CreatePayload();
+		i++;
 		break;
 
-	case PAYLOAD_LTA:
-	case PAYLOAD_LTA6:
+	case PAYLOAD_LTA10R:
+	case PAYLOAD_LTA2R:
 		SetMeshVisibilityMode(meshLTA_2r, MESHVIS_EXTERNAL);
 		ClearDockDefinitions();
 		mass += PayloadMass;
 		break;
 
-	case PAYLOAD_LTA8:
+	case PAYLOAD_LTAB:
 		SetMeshVisibilityMode(meshApollo8LTA, MESHVIS_EXTERNAL);
 		ClearDockDefinitions();
 		mass += PayloadMass;
@@ -416,8 +557,9 @@ void SIVB::SetS4b()
 		SetMeshVisibilityMode(meshASTP_A, MESHVIS_EXTERNAL);
 		SetMeshVisibilityMode(meshCOASTarget_A, MESHVIS_EXTERNAL);
 		dockpos = _V(0.0, 0.0, 9.1);
-		dockrot = _V(-1.0, 0.0, 0);
+		//dockrot = _V(-1.0, 0.0, 0);
 		SetDockParams(dockpos, dockdir, dockrot);
+		hDock = GetDockHandle(0);
 		hattDROGUE = CreateAttachment(true, dockpos, dockdir, dockrot, "PADROGUE");
 		mass += PayloadMass;
 		break;
@@ -428,320 +570,334 @@ void SIVB::SetS4b()
 
 	case PAYLOAD_TARGET:
 		SetMeshVisibilityMode(meshCOASTarget_B, MESHVIS_EXTERNAL);
+		if(SaturnVStage == false) SetMeshVisibilityMode(meshSivbSaturn1bcross, MESHVIS_EXTERNAL);
 		ClearDockDefinitions();
 		mass += PayloadMass;
 		break;
 
 	case PAYLOAD_ASTP:
-		SetMeshVisibilityMode(meshASTP_B, MESHVIS_EXTERNAL);
-		dockpos = _V(0.0, 0.15, 9.9);
+		dockpos = _V(0.0, 0.16, 8.5);
 		dockrot = _V(-1.0, 0.0, 0);
 		SetDockParams(dockpos, dockdir, dockrot);
-		hattDROGUE = CreateAttachment(true, dockpos, dockdir, dockrot, "PADROGUE");
-		mass += PayloadMass;
+		hDock = GetDockHandle(0);
+		RegisterConnector(i, &payloadSeparationConnector);
+		CreatePayload();
+		i++;
 		break;
-
-	case PAYLOAD_LM1:
-		SetMeshVisibilityMode(meshLM_1, MESHVIS_EXTERNAL);
-		mass += PayloadMass;
+	case PAYLOAD_CUSTOM:
+		dockpos = { 0, 0, 9.0 };
+		SetDockParams(dockpos, dockdir, dockrot);
+		hDock = GetDockHandle(0);
+		RegisterConnector(i, &payloadSeparationConnector);
+		CreatePayload();
+		i++;
 		break;
 	}
+
+	//Docking port for the connection to the lower stage (S-IB or S-II)
+	CreateSISIVBInterface();
+	RegisterConnector(i, &sivbSIConnector);
+	//Docking port for the connection to the stage attached to the front of the SLA (usually CSM, also Apollo 5 nosecap)
+	hDockCSM = CreateDock(_V(0.0, 0, 14.8), _V(0, 0, 1), _V(1, 0, 0));
 
 	SetEmptyMass(mass);
 	SetAnimation(panelAnim, panelProc);
 	SetAnimation(panelAnimPlusX, panelProcPlusX);
+	MoveStrobes();
 
 	AddRCS_S4B();
 
 	if (PayloadType == PAYLOAD_DOCKING_ADAPTER)
 	{
-		iu.SetVesselStats(ISP_THIRD_VAC, THRUST_THIRD_VAC);
-		iu.SetMissionInfo(true, true, Realism, 0.0, 0.0);
+		iu->SetMissionInfo(true, IUSCContPermanentEnabled);
 
 		//
 		// Set up the IU connections.
 		//
 
-		iu.ConnectToMultiConnector(&SIVBToCSMConnector);
-		SIVBToCSMConnector.AddTo(&SIVBToCSMPowerConnector);
 	}
-	iu.ConnectToLV(&IUCommandConnector);
-	SIVBToCSMConnector.AddTo(&csmCommandConnector);
+	iu->ConnectToLV(&IUCommandConnector);
+
+	//
+	// Set up S-IVB systems
+	//
+	if (sivbsys)
+	{
+		sivbsys->SetVehicleNumber(VehicleNo);
+		sivbsys->CreateParticleEffects(1400.0*0.0254); //CG location
+	}
+
+	if ((PanelsHinged || PanelsOpened) && SLAHasBeacons && MissionTime > (23.5 * 3600.0))
+	{
+		ActivateStrobes();
+	}
 }
 
 void SIVB::clbkPreStep(double simt, double simdt, double mjd)
-
 {
+	if (FirstTimestep)
+	{
+		FirstTimestep = false;
+		return;
+	}
+
 	MissionTime += simdt;
 
 	//
 	// Seperate or open the SLA panels.
 	//
 
-	if (panelTimestepCount < 2) {
-		panelTimestepCount++;
-	} else {
-		if (PanelsHinged) {
-			if (panelProc < RotationLimit) {
-				// Activate separation junk
-				if (thg_sep)
-					SetThrusterGroupLevel(thg_sep, 1);
+	if (SLAPanelDeployInitiator.Blown())
+	{
+		if (panelTimestepCount < 2) {
+			panelTimestepCount++;
+		}
+		else {
+			if (PanelsHinged) {
+				if (panelProc < RotationLimit) {
+					// Activate separation junk
+					if (thg_sep)
+						SetThrusterGroupLevel(thg_sep, 1);
 
-				panelProc = min(RotationLimit, panelProc + simdt / 40.0);
-				SetAnimation(panelAnim, panelProc);
-			}
-			// Special handling Apollo 7
-			if (VehicleNo == 205) {
-				// The +X (+Y in Apollo axes) moved to about 25° only at first, 
-				// during the rendezvous in orbit 19 (about MET 30h) the panel was found 
-				// hinged completely, so we do that at MET 15h (see Mission Report 11.7)
-				if (MissionTime < 15. * 3600.) {
-					if (panelProcPlusX < 0.1388) {
-						panelProcPlusX = min(0.1388, panelProcPlusX + simdt / 40.0);
+					panelProc = min(RotationLimit, panelProc + simdt / 40.0);
+					SetAnimation(panelAnim, panelProc);
+				}
+				// Special handling Apollo 7
+				if (VehicleNo == 205) {
+					// The +X (+Y in Apollo axes) moved to about 25° only at first, 
+					// during the rendezvous in orbit 19 (about MET 30h) the panel was found 
+					// hinged completely, so we do that at MET 15h (see Mission Report 11.7)
+					if (MissionTime < 15. * 3600.) {
+						if (panelProcPlusX < 0.1388) {
+							panelProcPlusX = min(0.1388, panelProcPlusX + simdt / 40.0);
+							SetAnimation(panelAnimPlusX, panelProcPlusX);
+						}
+					}
+					else if (panelProcPlusX < RotationLimit) {
+						panelProcPlusX = min(RotationLimit, panelProcPlusX + simdt / 40.0);
 						SetAnimation(panelAnimPlusX, panelProcPlusX);
 					}
-				} else if (panelProcPlusX < RotationLimit) {
+				}
+				else if (panelProcPlusX < RotationLimit) {
 					panelProcPlusX = min(RotationLimit, panelProcPlusX + simdt / 40.0);
 					SetAnimation(panelAnimPlusX, panelProcPlusX);
 				}
-			} else if (panelProcPlusX < RotationLimit) {
-				panelProcPlusX = min(RotationLimit, panelProcPlusX + simdt / 40.0);
-				SetAnimation(panelAnimPlusX, panelProcPlusX);
+				MoveStrobes();
 			}
-		}
-		else if (!PanelsOpened) {			
-			if (panelProc < RotationLimit) {
-				// Activate separation junk
-				if (thg_sep)
-					SetThrusterGroupLevel(thg_sep, 1);
+			else if (!PanelsOpened) {
+				if (panelProc < RotationLimit) {
+					// Activate separation junk
+					if (thg_sep)
+						SetThrusterGroupLevel(thg_sep, 1);
 
-				panelProc = min(RotationLimit, panelProc + simdt / 40.0);
-				SetAnimation(panelAnim, panelProc);
-			} 
-			else {
-				char VName[256];
-
-				//
-				// I'm not sure that all this code is really needed, but
-				// it came from saturn1bmesh.cpp.
-				//
-
-				VESSELSTATUS vs2;
-				VESSELSTATUS vs3;
-				VESSELSTATUS vs4;
-				VESSELSTATUS vs5;
-				VECTOR3 ofs2 = _V(0,0,0);
-				VECTOR3 ofs3 = _V(0,0,0);
-				VECTOR3 ofs4 = _V(0,0,0);
-				VECTOR3 ofs5 = _V(0,0,0);
-				VECTOR3 vel2 = _V(0,0,0);
-				VECTOR3 vel3 = _V(0,0,0);
-				VECTOR3 vel4 = _V(0,0,0);
-				VECTOR3 vel5 = _V(0,0,0);
-
-				GetStatus (vs2);
-				GetStatus (vs3);
-				GetStatus (vs4);
-				GetStatus (vs5);
-
-				vs2.eng_main = vs2.eng_hovr = 0.0;
-				vs3.eng_main = vs3.eng_hovr = 0.0;
-				vs4.eng_main = vs4.eng_hovr = 0.0;
-				vs5.eng_main = vs5.eng_hovr = 0.0;
-
-				if (SaturnVStage) {
-					ofs2 = _V(-3.25, -3.3, 12.2);
-					vel2 = _V(-0.5, -0.5, -0.55);
-					ofs3 = _V(3.25, -3.3, 12.2);
-					vel3 = _V(0.5, -0.5, -0.55);
-					ofs4 = _V(3.25, 3.3, 12.2);
-					vel4 = _V(0.5, 0.5, -0.55);
-					ofs5 = _V(-3.25, 3.3, 12.2);
-					vel5 = _V(-0.5, 0.5, -0.55);
+					panelProc = min(RotationLimit, panelProc + simdt / 40.0);
+					SetAnimation(panelAnim, panelProc);
 				}
 				else {
-					ofs2 = _V(2.5, 2.5, 15.0);
-					vel2 = _V(0.5, 0.5, -0.55);
-					ofs3 = _V(-2.5, 2.5, 15.0);
-					vel3 = _V(-0.5, 0.5, -0.55);
-					ofs4 = _V(2.5, -2.5, 15.0);
-					vel4 = _V(0.5, -0.5, -0.55);
-					ofs5 = _V(-2.5, -2.5, 15.0);
-					vel5 = _V(-0.5, -0.5, -0.55);
+					char VName[256];
+
+					//
+					// I'm not sure that all this code is really needed, but
+					// it came from saturn1bmesh.cpp.
+					//
+
+					VESSELSTATUS vs2;
+					VESSELSTATUS vs3;
+					VESSELSTATUS vs4;
+					VESSELSTATUS vs5;
+					VECTOR3 ofs2 = _V(0, 0, 0);
+					VECTOR3 ofs3 = _V(0, 0, 0);
+					VECTOR3 ofs4 = _V(0, 0, 0);
+					VECTOR3 ofs5 = _V(0, 0, 0);
+					VECTOR3 vel2 = _V(0, 0, 0);
+					VECTOR3 vel3 = _V(0, 0, 0);
+					VECTOR3 vel4 = _V(0, 0, 0);
+					VECTOR3 vel5 = _V(0, 0, 0);
+
+					GetStatus(vs2);
+					GetStatus(vs3);
+					GetStatus(vs4);
+					GetStatus(vs5);
+
+					vs2.eng_main = vs2.eng_hovr = 0.0;
+					vs3.eng_main = vs3.eng_hovr = 0.0;
+					vs4.eng_main = vs4.eng_hovr = 0.0;
+					vs5.eng_main = vs5.eng_hovr = 0.0;
+
+					if (SaturnVStage) {
+						ofs2 = _V(-3.25, -3.3, 12.2);
+						vel2 = _V(-0.5, -0.5, -0.55);
+						ofs3 = _V(3.25, -3.3, 12.2);
+						vel3 = _V(0.5, -0.5, -0.55);
+						ofs4 = _V(3.25, 3.3, 12.2);
+						vel4 = _V(0.5, 0.5, -0.55);
+						ofs5 = _V(-3.25, 3.3, 12.2);
+						vel5 = _V(-0.5, 0.5, -0.55);
+					}
+					else {
+						ofs2 = _V(2.5, 2.5, 15.0);
+						vel2 = _V(0.5, 0.5, -0.55);
+						ofs3 = _V(-2.5, 2.5, 15.0);
+						vel3 = _V(-0.5, 0.5, -0.55);
+						ofs4 = _V(2.5, -2.5, 15.0);
+						vel4 = _V(0.5, -0.5, -0.55);
+						ofs5 = _V(-2.5, -2.5, 15.0);
+						vel5 = _V(-0.5, -0.5, -0.55);
+					}
+
+					VECTOR3 rofs2, rvel2 = { vs2.rvel.x, vs2.rvel.y, vs2.rvel.z };
+					VECTOR3 rofs3, rvel3 = { vs3.rvel.x, vs3.rvel.y, vs3.rvel.z };
+					VECTOR3 rofs4, rvel4 = { vs4.rvel.x, vs4.rvel.y, vs4.rvel.z };
+					VECTOR3 rofs5, rvel5 = { vs5.rvel.x, vs5.rvel.y, vs5.rvel.z };
+					Local2Rel(ofs2, vs2.rpos);
+					Local2Rel(ofs3, vs3.rpos);
+					Local2Rel(ofs4, vs4.rpos);
+					Local2Rel(ofs5, vs5.rpos);
+					GlobalRot(vel2, rofs2);
+					GlobalRot(vel3, rofs3);
+					GlobalRot(vel4, rofs4);
+					GlobalRot(vel5, rofs5);
+					vs2.rvel.x = rvel2.x + rofs2.x;
+					vs2.rvel.y = rvel2.y + rofs2.y;
+					vs2.rvel.z = rvel2.z + rofs2.z;
+					vs3.rvel.x = rvel3.x + rofs3.x;
+					vs3.rvel.y = rvel3.y + rofs3.y;
+					vs3.rvel.z = rvel3.z + rofs3.z;
+					vs4.rvel.x = rvel4.x + rofs4.x;
+					vs4.rvel.y = rvel4.y + rofs4.y;
+					vs4.rvel.z = rvel4.z + rofs4.z;
+					vs5.rvel.x = rvel5.x + rofs5.x;
+					vs5.rvel.y = rvel5.y + rofs5.y;
+					vs5.rvel.z = rvel5.z + rofs5.z;
+
+					//
+					// This should be rationalised really to use the same parameters
+					// with different config files.
+					//
+
+					if (SaturnVStage) {
+						vs2.vrot.x = -0.1;
+						vs2.vrot.y = 0.1;
+						vs2.vrot.z = 0.0;
+						vs3.vrot.x = -0.1;
+						vs3.vrot.y = -0.1;
+						vs3.vrot.z = 0.0;
+						vs4.vrot.x = 0.1;
+						vs4.vrot.y = -0.1;
+						vs4.vrot.z = 0.0;
+						vs5.vrot.x = 0.1;
+						vs5.vrot.y = 0.1;
+						vs5.vrot.z = 0.0;
+
+						if (!UseWideSLA) {
+							GetApolloName(VName); strcat(VName, "-S4B1");
+							hs4b1 = oapiCreateVessel(VName, "ProjectApollo/sat5stg31", vs2);
+							GetApolloName(VName); strcat(VName, "-S4B2");
+							hs4b2 = oapiCreateVessel(VName, "ProjectApollo/sat5stg32", vs3);
+							GetApolloName(VName); strcat(VName, "-S4B3");
+							hs4b3 = oapiCreateVessel(VName, "ProjectApollo/sat5stg33", vs4);
+							GetApolloName(VName); strcat(VName, "-S4B4");
+							hs4b4 = oapiCreateVessel(VName, "ProjectApollo/sat5stg34", vs5);
+						}
+						else {
+							GetApolloName(VName); strcat(VName, "-S4B1");
+							hs4b1 = oapiCreateVessel(VName, "ProjectApollo/sat5stg31wide", vs2);
+							GetApolloName(VName); strcat(VName, "-S4B2");
+							hs4b2 = oapiCreateVessel(VName, "ProjectApollo/sat5stg32wide", vs3);
+							GetApolloName(VName); strcat(VName, "-S4B3");
+							hs4b3 = oapiCreateVessel(VName, "ProjectApollo/sat5stg33wide", vs4);
+							GetApolloName(VName); strcat(VName, "-S4B4");
+							hs4b4 = oapiCreateVessel(VName, "ProjectApollo/sat5stg34wide", vs5);
+						}
+
+						MATRIX3 rv, rx, ry, rz, rnx, rny, rnz;
+						GetRotationMatrix(rv);
+						GetRotMatrixX(34.5 * RAD, rx);
+						GetRotMatrixX(-34.5 * RAD, rnx);
+						GetRotMatrixY(30 * RAD, ry);
+						GetRotMatrixY(-30 * RAD, rny);
+						GetRotMatrixZ(9.5 * RAD, rz);
+						GetRotMatrixZ(-9.5 * RAD, rnz);
+
+						VESSEL *v = oapiGetVesselInterface(hs4b1);
+						v->SetRotationMatrix(mul(rv, mul(rz, mul(ry, rnx))));
+						v = oapiGetVesselInterface(hs4b2);
+						v->SetRotationMatrix(mul(rv, mul(rnz, mul(rny, rnx))));
+						v = oapiGetVesselInterface(hs4b3);
+						v->SetRotationMatrix(mul(rv, mul(rz, mul(rny, rx))));
+						v = oapiGetVesselInterface(hs4b4);
+						v->SetRotationMatrix(mul(rv, mul(rnz, mul(ry, rx))));
+
+						// Hide unneeded meshes
+						SetMeshVisibilityMode(panelMesh1SaturnV, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh2SaturnV, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh3SaturnV, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh4SaturnV, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh1SaturnVWide, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh2SaturnVWide, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh3SaturnVWide, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh4SaturnVWide, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh1SaturnVLow, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh2SaturnVLow, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh3SaturnVLow, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh4SaturnVLow, MESHVIS_NEVER);
+					}
+					else {
+						vs2.vrot.x = 0.1;
+						vs2.vrot.y = -0.1;
+						vs2.vrot.z = 0.0;
+						vs3.vrot.x = 0.1;
+						vs3.vrot.y = 0.1;
+						vs3.vrot.z = 0.0;
+						vs4.vrot.x = -0.1;
+						vs4.vrot.y = -0.1;
+						vs4.vrot.z = 0.0;
+						vs5.vrot.x = -0.1;
+						vs5.vrot.y = 0.1;
+						vs5.vrot.z = 0.0;
+
+						GetApolloName(VName); strcat(VName, "-S4B1");
+						hs4b1 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg21", vs2);
+						GetApolloName(VName); strcat(VName, "-S4B2");
+						hs4b2 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg22", vs3);
+						GetApolloName(VName); strcat(VName, "-S4B3");
+						hs4b3 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg23", vs4);
+						GetApolloName(VName); strcat(VName, "-S4B4");
+						hs4b4 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg24", vs5);
+
+						MATRIX3 rv, rx, ry, rz, rnx, rny, rnz;
+						GetRotationMatrix(rv);
+						GetRotMatrixX(34.5 * RAD, rx);
+						GetRotMatrixX(-34.5 * RAD, rnx);
+						GetRotMatrixY(30.8 * RAD, ry);
+						GetRotMatrixY(-30.8 * RAD, rny);
+						GetRotMatrixZ(8.5 * RAD, rz);
+						GetRotMatrixZ(-8.5 * RAD, rnz);
+
+						VESSEL *v = oapiGetVesselInterface(hs4b1);
+						v->SetRotationMatrix(mul(rv, mul(rz, mul(rny, rx))));
+						v = oapiGetVesselInterface(hs4b2);
+						v->SetRotationMatrix(mul(rv, mul(rnz, mul(ry, rx))));
+						v = oapiGetVesselInterface(hs4b3);
+						v->SetRotationMatrix(mul(rv, mul(rnz, mul(rny, rnx))));
+						v = oapiGetVesselInterface(hs4b4);
+						v->SetRotationMatrix(mul(rv, mul(rz, mul(ry, rnx))));
+
+						// Hide unneeded meshes
+						SetMeshVisibilityMode(panelMesh1Saturn1b, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh2Saturn1b, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh3Saturn1b, MESHVIS_NEVER);
+						SetMeshVisibilityMode(panelMesh4Saturn1b, MESHVIS_NEVER);
+					}
+
+					// Activate panel separation junk
+					if (thg_sepPanel)
+						SetThrusterGroupLevel(thg_sepPanel, 1);
+
+					PanelsOpened = true;
 				}
-
-				VECTOR3 rofs2, rvel2 = {vs2.rvel.x, vs2.rvel.y, vs2.rvel.z};
-				VECTOR3 rofs3, rvel3 = {vs3.rvel.x, vs3.rvel.y, vs3.rvel.z};
-				VECTOR3 rofs4, rvel4 = {vs4.rvel.x, vs4.rvel.y, vs4.rvel.z};
-				VECTOR3 rofs5, rvel5 = {vs5.rvel.x, vs5.rvel.y, vs5.rvel.z};
-				Local2Rel (ofs2, vs2.rpos);
-				Local2Rel (ofs3, vs3.rpos);
-				Local2Rel (ofs4, vs4.rpos);
-				Local2Rel (ofs5, vs5.rpos);
-				GlobalRot (vel2, rofs2);
-				GlobalRot (vel3, rofs3);
-				GlobalRot (vel4, rofs4);
-				GlobalRot (vel5, rofs5);
-				vs2.rvel.x = rvel2.x+rofs2.x;
-				vs2.rvel.y = rvel2.y+rofs2.y;
-				vs2.rvel.z = rvel2.z+rofs2.z;
-				vs3.rvel.x = rvel3.x+rofs3.x;
-				vs3.rvel.y = rvel3.y+rofs3.y;
-				vs3.rvel.z = rvel3.z+rofs3.z;
-				vs4.rvel.x = rvel4.x+rofs4.x;
-				vs4.rvel.y = rvel4.y+rofs4.y;
-				vs4.rvel.z = rvel4.z+rofs4.z;
-				vs5.rvel.x = rvel5.x+rofs5.x;
-				vs5.rvel.y = rvel5.y+rofs5.y;
-				vs5.rvel.z = rvel5.z+rofs5.z;
-	
-				//
-				// This should be rationalised really to use the same parameters
-				// with different config files.
-				//
-
-				if (SaturnVStage) {
-					vs2.vrot.x = -0.1;
-					vs2.vrot.y = 0.1;
-					vs2.vrot.z = 0.0;
-					vs3.vrot.x = -0.1;
-					vs3.vrot.y = -0.1;
-					vs3.vrot.z = 0.0;
-					vs4.vrot.x = 0.1;
-					vs4.vrot.y = -0.1;
-					vs4.vrot.z = 0.0;
-					vs5.vrot.x = 0.1;
-					vs5.vrot.y = 0.1;
-					vs5.vrot.z = 0.0;
-				
-					GetApolloName(VName); strcat (VName, "-S4B1");
-					hs4b1 = oapiCreateVessel(VName, "ProjectApollo/sat5stg31", vs2);
-					GetApolloName(VName); strcat (VName, "-S4B2");
-					hs4b2 = oapiCreateVessel(VName, "ProjectApollo/sat5stg32", vs3);
-					GetApolloName(VName); strcat (VName, "-S4B3");
-					hs4b3 = oapiCreateVessel(VName, "ProjectApollo/sat5stg33", vs4);
-					GetApolloName(VName); strcat (VName, "-S4B4");
-					hs4b4 = oapiCreateVessel(VName, "ProjectApollo/sat5stg34", vs5);
-
-					MATRIX3 rv, rx, ry, rz, rnx, rny, rnz;
-					GetRotationMatrix(rv);
-					GetRotMatrixX(34.5 * RAD, rx); 
-					GetRotMatrixX(-34.5 * RAD, rnx); 
-					GetRotMatrixY(30 * RAD, ry); 
-					GetRotMatrixY(-30 * RAD, rny); 
-					GetRotMatrixZ(9.5 * RAD, rz); 
-					GetRotMatrixZ(-9.5 * RAD, rnz); 
-
-					VESSEL *v = oapiGetVesselInterface(hs4b1);
-					v->SetRotationMatrix(mul(rv, mul(rz, mul(ry, rnx))));			
-					v = oapiGetVesselInterface(hs4b2);
-					v->SetRotationMatrix(mul(rv, mul(rnz, mul(rny, rnx))));			
-					v = oapiGetVesselInterface(hs4b3);
-					v->SetRotationMatrix(mul(rv, mul(rz, mul(rny, rx))));			
-					v = oapiGetVesselInterface(hs4b4);
-					v->SetRotationMatrix(mul(rv, mul(rnz, mul(ry, rx))));
-
-				    // Hide unneeded meshes
-					SetMeshVisibilityMode(panelMesh1SaturnV, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh2SaturnV, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh3SaturnV, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh4SaturnV, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh1SaturnVLow, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh2SaturnVLow, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh3SaturnVLow, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh4SaturnVLow, MESHVIS_NEVER);
-				}
-				else {
-					vs2.vrot.x = 0.1;
-					vs2.vrot.y = -0.1;
-					vs2.vrot.z = 0.0;
-					vs3.vrot.x = 0.1;
-					vs3.vrot.y = 0.1;
-					vs3.vrot.z = 0.0;
-					vs4.vrot.x = -0.1;
-					vs4.vrot.y = -0.1;
-					vs4.vrot.z = 0.0;
-					vs5.vrot.x = -0.1;
-					vs5.vrot.y = 0.1;
-					vs5.vrot.z = 0.0;
-
-					GetApolloName(VName); strcat (VName, "-S4B1");
-					hs4b1 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg21", vs2);
-					GetApolloName(VName); strcat (VName, "-S4B2");
-					hs4b2 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg22", vs3);
-					GetApolloName(VName); strcat (VName, "-S4B3");
-					hs4b3 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg23", vs4);
-					GetApolloName(VName); strcat (VName, "-S4B4");
-					hs4b4 = oapiCreateVessel(VName, "ProjectApollo/nsat1stg24", vs5);
-
-					MATRIX3 rv, rx, ry, rz, rnx, rny, rnz;
-					GetRotationMatrix(rv);
-					GetRotMatrixX(34.5 * RAD, rx); 
-					GetRotMatrixX(-34.5 * RAD, rnx); 
-					GetRotMatrixY(30.8 * RAD, ry); 
-					GetRotMatrixY(-30.8 * RAD, rny); 
-					GetRotMatrixZ(8.5 * RAD, rz); 
-					GetRotMatrixZ(-8.5 * RAD, rnz); 
-
-					VESSEL *v = oapiGetVesselInterface(hs4b1);
-					v->SetRotationMatrix(mul(rv, mul(rz, mul(rny, rx))));			
-					v = oapiGetVesselInterface(hs4b2);
-					v->SetRotationMatrix(mul(rv, mul(rnz, mul(ry, rx))));			
-					v = oapiGetVesselInterface(hs4b3);
-					v->SetRotationMatrix(mul(rv, mul(rnz, mul(rny, rnx))));			
-					v = oapiGetVesselInterface(hs4b4);
-					v->SetRotationMatrix(mul(rv, mul(rz, mul(ry, rnx))));			
-
-				    // Hide unneeded meshes
-					SetMeshVisibilityMode(panelMesh1Saturn1b, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh2Saturn1b, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh3Saturn1b, MESHVIS_NEVER);
-					SetMeshVisibilityMode(panelMesh4Saturn1b, MESHVIS_NEVER);
- 				}
-
-				// Activate panel separation junk
-				if (thg_sepPanel)
-					SetThrusterGroupLevel(thg_sepPanel, 1);
-
-				PanelsOpened = true;
 			}
 		}
-	}
-
-	//
-	// Attitude control
-	//
-
-	// Special handling Apollo 7
-	if (VehicleNo == 205) {
-		if (MissionTime >= 11815){ // GRR+11820, GRR is 5 seconds before liftoff
-			// retrograde LVLH orbital-rate
-			iu.SetLVLHAttitude(_V(-1, 0, 0));			
-		} else {
-			iu.HoldAttitude();
-		}
-	} else {
-		// In all other missions maintain initial attitude for now
-		// \todo Correct behaviour of the S-IVB 
-		iu.HoldAttitude();
-	}	
-
-	//
-	// Now update whatever needs updating.
-	//
-
-	switch (State) {
-	case SIVB_STATE_WAITING:
-
-		//
-		// If we still have fuel left, boil some off.
-		//
-
-		if (MissionTime >= NextMissionEventTime) {
-			Boiloff();
-			NextMissionEventTime = MissionTime + 10.0;
-		}
-		break;
 	}
 
 	//
@@ -749,10 +905,16 @@ void SIVB::clbkPreStep(double simt, double simdt, double mjd)
 	// thrust it out of the way of the CSM.
 	//
 
-	iu.Timestep(MissionTime, simdt, mjd);
-	Panelsdk.Timestep(MissionTime);
+	sivbsys->Timestep(simdt);
+	iu->Timestep(simt, simdt, mjd);
+	Panelsdk.Timestep(simt);
 }
 
+void SIVB::clbkPostStep(double simt, double simdt, double mjd)
+{
+	inertialData.Timestep(simdt);
+	iu->PostStep(simt, simdt, mjd);
+}
 
 void SIVB::GetApolloName(char *s)
 
@@ -760,29 +922,31 @@ void SIVB::GetApolloName(char *s)
 	sprintf(s, "AS-%d", VehicleNo);
 }
 
-
 void SIVB::clbkSaveState (FILEHANDLE scn)
 
 {
 	VESSEL2::clbkSaveState (scn);
 
 	oapiWriteScenario_int (scn, "S4PL", PayloadType);
+	oapiWriteScenario_int (scn, "WIDESLA", UseWideSLA);
+	oapiWriteScenario_int (scn, "SLABEACONS", SLAHasBeacons);
 	oapiWriteScenario_int (scn, "MAINSTATE", GetMainState());
 	oapiWriteScenario_int (scn, "VECHNO", VehicleNo);
-	oapiWriteScenario_int (scn, "STATE", State);
-	oapiWriteScenario_int (scn, "REALISM", Realism);
 	oapiWriteScenario_float (scn, "EMASS", EmptyMass);
 	oapiWriteScenario_float (scn, "PMASS", PayloadMass);
 	oapiWriteScenario_float (scn, "FMASS", MainFuel);
+	oapiWriteScenario_float(scn, "FMAXMASS", MainFuelMax);
+	oapiWriteScenario_float(scn, "APSFMASS1", ApsFuel1Kg);
+	oapiWriteScenario_float(scn, "APSFMASS2", ApsFuel2Kg);
 	oapiWriteScenario_float (scn, "T3V", THRUST_THIRD_VAC);
 	oapiWriteScenario_float (scn, "I3V", ISP_THIRD_VAC);
+	oapiWriteScenario_int(scn, "MISSIONNO", payloadSettings.MissionNo);
 	oapiWriteScenario_float (scn, "MISSNTIME", MissionTime);
-	oapiWriteScenario_float (scn, "NMISSNTIME", NextMissionEventTime);
-	oapiWriteScenario_float (scn, "LMISSNTIME", LastMissionEventTime);
 	oapiWriteScenario_float (scn, "CTR", CurrentThrust);
 	oapiWriteScenario_float (scn, "PANELPROC", panelProc);
 	oapiWriteScenario_float (scn, "PANELPROCPLUSX", panelProcPlusX);
 	oapiWriteScenario_float (scn, "ROTL", RotationLimit);
+	oapiWriteScenario_float(scn, "PAYLOADEJECTIONFORCE", PayloadEjectionForce);
 
 	if (PayloadName[0])
 	{
@@ -790,23 +954,32 @@ void SIVB::clbkSaveState (FILEHANDLE scn)
 	}
 	if (!Payloaddatatransfer)
 	{
-		if (LEMCheck[0]) {
-			oapiWriteScenario_string(scn, "LEMCHECK", LEMCheck);
-			oapiWriteScenario_int(scn, "LEMCHECKAUTO", int(LEMCheckAuto));
+		if (payloadSettings.checklistFile[0]) {
+			oapiWriteScenario_string(scn, "LEMCHECK", payloadSettings.checklistFile);
 		}
-		oapiWriteScenario_float (scn, "LMDSCFUEL", LMDescentFuelMassKg);
-		oapiWriteScenario_float (scn, "LMASCFUEL", LMAscentFuelMassKg);
-		if (LMPadCount > 0 && LMPad) {
-			oapiWriteScenario_int (scn, "LMPADCNT", LMPadCount);
+		oapiWriteScenario_float (scn, "LMDSCFUEL", payloadSettings.DescentFuelKg);
+		oapiWriteScenario_float (scn, "LMASCFUEL", payloadSettings.AscentFuelKg);
+		oapiWriteScenario_float(scn, "LMDSCEMPTY", payloadSettings.DescentEmptyKg);
+		oapiWriteScenario_float(scn, "LMASCEMPTY", payloadSettings.AscentEmptyKg);
+		if (LMPad.size() > 0) {
 			char str[64];
-			for (int i = 0; i < LMPadCount; i++) {
+			for (unsigned i = 0; i < LMPad.size() / 2; i++) {
 				sprintf(str, "%04o %05o", LMPad[i * 2], LMPad[i * 2 + 1]);
-				oapiWriteScenario_string (scn, "LMPAD", str);
+				oapiWriteScenario_string(scn, "LMPAD", str);
+			}
+		}
+		if (AEAPad.size() > 0) {
+			char str[64];
+			for (unsigned i = 0; i < AEAPad.size() / 2; i++) {
+				sprintf(str, "%04o %06o", AEAPad[i * 2], AEAPad[i * 2 + 1]);
+				oapiWriteScenario_string(scn, "AEAPAD", str);
 			}
 		}
 	}
 
-	iu.SaveState(scn);
+	sivbsys->SaveState(scn);
+	iu->SaveState(scn);
+	iu->SaveLVDC(scn);
 	Panelsdk.Save(scn);
 }
 
@@ -820,68 +993,11 @@ int SIVB::GetMainState()
 	state.PanelsOpened = PanelsOpened;
 	state.SaturnVStage = SaturnVStage;
 	state.LowRes = LowRes;
-	state.J2IsActive = J2IsActive;
-	state.FuelVenting = FuelVenting;
 	state.Payloaddatatransfer = Payloaddatatransfer;
+	state.IUSCContPermanentEnabled = IUSCContPermanentEnabled;
+	state.PayloadCreated = PayloadCreated;
 
 	return state.word;
-}
-
-void SIVB::SetVentingThruster()
-
-{
-	//
-	// Clear old thrusters.
-	//
-	if (thg_main)
-		DelThrusterGroup(THGROUP_MAIN, true);
-
-	th_main[0] = CreateThruster (mainExhaustPos, _V( 0,0,1), 1000.0, ph_main, 30.0, 30.0);
-	thg_main = CreateThrusterGroup (th_main, 1, THGROUP_MAIN);
-
-	AddExhaustStream(th_main[0], &fuel_venting_spec);
-
-	J2IsActive = false;
-}
-
-void SIVB::SetActiveJ2Thruster()
-
-{
-	//
-	// Clear old thrusters.
-	//
-	if (thg_main)
-		DelThrusterGroup(THGROUP_MAIN, true);
-
-	th_main[0] = CreateThruster (mainExhaustPos, _V( 0,0,1), THRUST_THIRD_VAC, ph_main, ISP_THIRD_VAC);
-	thg_main = CreateThrusterGroup (th_main, 1, THGROUP_MAIN);
-	AddExhaust (th_main[0], 25.0, 1.5, SMMETex);
-
-	J2IsActive = true;
-}
-
-void SIVB::StartVenting()
-
-{
-	if (!J2IsActive && th_main[0])
-	{
-		FuelVenting = true;
-
-		EnableDisableJ2(true);
-		SetThrusterLevel(th_main[0], 1.0);
-	}
-}
-
-void SIVB::StopVenting()
-
-{
-	if (!J2IsActive && th_main[0])
-	{
-		FuelVenting = false;
-
-		SetThrusterLevel(th_main[0], 0.0);
-		EnableDisableJ2(false);
-	}
 }
 
 double SIVB::GetMainBatteryPower()
@@ -946,11 +1062,24 @@ void SIVB::AddRCS_S4B()
 	VECTOR3 m_exhaust_ref5 = {0.1,0,-1};
 	double offset = -2.05;
 
-	if (!ph_aps)
-		ph_aps  = CreatePropellantResource(275.0);
+	double APSMass;
+	if (SaturnVStage)
+	{
+		APSMass = S4B_APS_FUEL_PER_TANK_SV;
+	}
+	else
+	{
+		APSMass = S4B_APS_FUEL_PER_TANK_SIB;
+	}
+
+	if (!ph_aps1)
+		ph_aps1  = CreatePropellantResource(APSMass, ApsFuel1Kg);
+
+	if (!ph_aps2)
+		ph_aps2 = CreatePropellantResource(APSMass, ApsFuel2Kg);
 
 	if (!ph_main)
-		ph_main = CreatePropellantResource(MainFuel);
+		ph_main = CreatePropellantResource(MainFuelMax, MainFuel);
 
 	SetDefaultPropellantResource (ph_main);
 	
@@ -960,74 +1089,53 @@ void SIVB::AddRCS_S4B()
 	// Unless this is dockable, the main engine is just venting fuel through the exhaust: low thrust and low ISP.
 	//
 
-	if (J2IsActive)
-	{
-		SetActiveJ2Thruster();
-	}
-	else
-	{
-		SetVentingThruster();
-	}
+	//
+	// Clear old thrusters.
+	//
+	if (thg_main)
+		DelThrusterGroup(THGROUP_MAIN, true);
+
+	th_main[0] = CreateThruster(mainExhaustPos, _V(0, 0, 1), THRUST_THIRD_VAC, ph_main, ISP_THIRD_VAC);
+	thg_main = CreateThrusterGroup(th_main, 1, THGROUP_MAIN);
+	
+	EXHAUSTSPEC es_main[1] = {
+		{ th_main[0], NULL, NULL, NULL, 30.0, 2.9, 0, 0.1, SMMETex }
+	};
+
+	AddExhaust(es_main);
+
+	sivbsys->RecalculateEngineParameters(THRUST_THIRD_VAC);
+
 
 	//
 	// Rotational thrusters are 150lb (666N) thrust. ISP is estimated at 3000.0.
 	//
-	// Unfortunately Orbiter can't handle the real figures, so for rotation we use fake ones that are far
-	// more powerful.
-	//
-
-	double THRUST_APS_ROT = 5000.0; // 666.0;
-	double ISP_APS_ROT = 100000.0; // 3000.0;
 
 	SURFHANDLE SIVBRCSTex = oapiRegisterExhaustTexture("ProjectApollo/Exhaust2");
 
-	th_att_rot[0] = CreateThruster (_V(0,ATTCOOR2+0.15,TRANZ-0.25+offset), _V(0, -1,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-	th_att_rot[1] = CreateThruster (_V(0,-ATTCOOR2-0.15,TRANZ-0.25+offset), _V(0,1,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
+	th_aps_rot[0] = CreateThruster (_V(0,ATTCOOR2+0.15,TRANZ-0.25+offset), _V(0, -1,0), S4B_APS_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[1] = CreateThruster (_V(0,-ATTCOOR2-0.15,TRANZ-0.25+offset), _V(0,1,0), S4B_APS_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
 	
-	AddExhaust (th_att_rot[0], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[1], 0.6, 0.078, SIVBRCSTex);
-	CreateThrusterGroup (th_att_rot,   1, THGROUP_ATT_PITCHUP);
-	CreateThrusterGroup (th_att_rot+1, 1, THGROUP_ATT_PITCHDOWN);
+	AddExhaust (th_aps_rot[0], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[1], 0.6, 0.078, SIVBRCSTex);
 
-	th_att_rot[2] = CreateThruster (_V(RCSX,ATTCOOR2-0.2,TRANZ-0.25+offset), _V(-1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-	th_att_rot[3] = CreateThruster (_V(-RCSX,-ATTCOOR2+0.2,TRANZ-0.25+offset), _V( 1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-	th_att_rot[4] = CreateThruster (_V(-RCSX,ATTCOOR2-.2,TRANZ-0.25+offset), _V( 1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-	th_att_rot[5] = CreateThruster (_V(RCSX,-ATTCOOR2+.2,TRANZ-0.25+offset), _V(-1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
+	th_aps_rot[2] = CreateThruster (_V(RCSX,ATTCOOR2-0.2,TRANZ-0.25+offset), _V(-1,0,0), S4B_APS_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[3] = CreateThruster (_V(-RCSX,-ATTCOOR2+0.2,TRANZ-0.25+offset), _V( 1,0,0), S4B_APS_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[4] = CreateThruster (_V(-RCSX,ATTCOOR2-.2,TRANZ-0.25+offset), _V( 1,0,0), S4B_APS_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[5] = CreateThruster (_V(RCSX,-ATTCOOR2+.2,TRANZ-0.25+offset), _V(-1,0,0), S4B_APS_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
 
-	AddExhaust (th_att_rot[2], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[3], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[4], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[5], 0.6, 0.078, SIVBRCSTex);
-	CreateThrusterGroup (th_att_rot+2, 2, THGROUP_ATT_BANKLEFT);
-	CreateThrusterGroup (th_att_rot+4, 2, THGROUP_ATT_BANKRIGHT);
-
-	th_att_rot[6] = CreateThruster (_V(-RCSX,ATTCOOR2-.2,TRANZ-0.25+offset), _V(1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-	th_att_rot[7] = CreateThruster (_V(-RCSX,-ATTCOOR2+.2,TRANZ-0.25+offset), _V(1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-	th_att_rot[8] = CreateThruster (_V(RCSX,-ATTCOOR2+.2,TRANZ-0.25+offset), _V(-1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-	th_att_rot[9] = CreateThruster (_V(RCSX,ATTCOOR2-.2,TRANZ-0.25+offset), _V(-1,0,0), THRUST_APS_ROT, ph_aps, ISP_APS_ROT, ISP_APS_ROT);
-
-	AddExhaust (th_att_rot[6], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[7], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[8], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[9], 0.6, 0.078, SIVBRCSTex);
-
-	CreateThrusterGroup (th_att_rot+6, 2, THGROUP_ATT_YAWLEFT);
-	CreateThrusterGroup (th_att_rot+8, 2, THGROUP_ATT_YAWRIGHT);
+	AddExhaust (th_aps_rot[2], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[3], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[4], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[5], 0.6, 0.078, SIVBRCSTex);
 
 	//
-	// APS linear thrusters are 320N (72 pounds) thrust
+	// APS linear thrusters are 310N (72 pounds) thrust
 	//
-	th_att_lin[0] = CreateThruster (_V(0,ATTCOOR2-0.15,TRANZ-.25+offset), _V(0,0,1), 320.0, ph_aps, 3000.0, 3000.0);
-	th_att_lin[1] = CreateThruster (_V(0,-ATTCOOR2+.15,TRANZ-.25+offset), _V(0,0,1), 320.0, ph_aps, 3000.0, 3000.0);
-	AddExhaust (th_att_lin[0], 7, 0.15, SIVBRCSTex);
-	AddExhaust (th_att_lin[1], 7, 0.15, SIVBRCSTex);
-
-	thg_aps = CreateThrusterGroup (th_att_lin, 2, THGROUP_ATT_FORWARD);
-
-	if (FuelVenting)
-	{
-		StartVenting();
-	}
+	th_aps_ull[0] = CreateThruster (_V(0,ATTCOOR2-0.15,TRANZ-.25+offset), _V(0,0,1), S4B_APS_ULL_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_ull[1] = CreateThruster (_V(0,-ATTCOOR2+.15,TRANZ-.25+offset), _V(0,0,1), S4B_APS_ULL_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
+	AddExhaust (th_aps_ull[0], 7, 0.15, SIVBRCSTex);
+	AddExhaust (th_aps_ull[1], 7, 0.15, SIVBRCSTex);
 
 	//
 	// Seperation junk 'thrusters'.
@@ -1100,9 +1208,9 @@ void SIVB::SetMainState(int s)
 	PanelsHinged = (state.PanelsHinged != 0);
 	PanelsOpened = (state.PanelsOpened != 0);
 	LowRes = (state.LowRes != 0);
-	J2IsActive = (state.J2IsActive);
-	FuelVenting = (state.FuelVenting);
 	Payloaddatatransfer = (state.Payloaddatatransfer != 0);
+	IUSCContPermanentEnabled = (state.IUSCContPermanentEnabled != 0);
+	PayloadCreated = (state.PayloadCreated != 0);
 }
 
 void SIVB::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
@@ -1117,11 +1225,34 @@ void SIVB::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
 		{
 			sscanf(line + 4, "%d", &PayloadType);
 		}
+		else if (!strnicmp(line, "WIDESLA", 7))
+		{
+			int i;
+			sscanf(line + 7, "%d", &i);
+			UseWideSLA = (i != 0);
+		}
+		else if (!strnicmp(line, "SLABEACONS", 10))
+		{
+			int i;
+			sscanf(line + 10, "%d", &i);
+			SLAHasBeacons = (i != 0);
+		}
 		else if (!strnicmp (line, "MAINSTATE", 9))
 		{
             int MainState = 0;;
 			sscanf (line+9, "%d", &MainState);
 			SetMainState(MainState);
+
+			if (SaturnVStage)
+			{
+				sivbsys = new SIVB500Systems(this, th_main[0], ph_main, th_aps_rot, th_aps_ull, thg_ver);
+				iu = new IUSV;
+			}
+			else
+			{
+				sivbsys = new SIVB200Systems(this, th_main[0], ph_main, th_aps_rot, th_aps_ull, thg_ver);
+				iu = new IU1B;
+			}
 		}
 		else if (!strnicmp (line, "VECHNO", 6))
 		{
@@ -1142,6 +1273,21 @@ void SIVB::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
 			sscanf (line+5, "%g", &flt);
 			MainFuel = flt;
 		}
+		else if (!strnicmp(line, "FMAXMASS", 8))
+		{
+			sscanf(line + 8, "%g", &flt);
+			MainFuelMax = flt;
+		}
+		else if (!strnicmp(line, "APSFMASS1", 9))
+		{
+			sscanf(line + 9, "%g", &flt);
+			ApsFuel1Kg = flt;
+		}
+		else if (!strnicmp(line, "APSFMASS2", 9))
+		{
+			sscanf(line + 9, "%g", &flt);
+			ApsFuel2Kg = flt;
+		}
 		else if (!strnicmp(line, "T3V", 3))
 		{
             sscanf (line + 3, "%f", &flt);
@@ -1152,20 +1298,14 @@ void SIVB::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
             sscanf (line + 3, "%f", &flt);
 			ISP_THIRD_VAC = flt;
 		}
+		else if (!strnicmp(line, "MISSIONNO", 9))
+		{
+			sscanf(line + 9, "%d", &payloadSettings.MissionNo);
+		}
 		else if (!strnicmp(line, "MISSNTIME", 9))
 		{
             sscanf (line+9, "%f", &flt);
 			MissionTime = flt;
-		}
-		else if (!strnicmp(line, "NMISSNTIME", 10))
-		{
-            sscanf (line + 10, "%f", &flt);
-			NextMissionEventTime = flt;
-		}
-		else if (!strnicmp(line, "LMISSNTIME", 10))
-		{
-            sscanf (line + 10, "%f", &flt);
-			LastMissionEventTime = flt;
 		}
 		else if (!strnicmp(line, "CTR", 3))
 		{
@@ -1187,57 +1327,59 @@ void SIVB::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
             sscanf (line + 9, "%f", &flt);
 			panelProc = flt;
 		}
-		else if (!strnicmp (line, "STATE", 5))
+		else if (!strnicmp(line, "PAYLOADEJECTIONFORCE", 20))
 		{
-			int i;
-			sscanf (line+5, "%d", &i);
-			State = (SIVbState) i;
-		}
-		else if (!strnicmp(line, "LEMCHECKAUTO", 12)) {
-			int temp = 0;
-			sscanf(line + 12, "%i", &temp);
-			if (temp != 0)
-				LEMCheckAuto = true;
-			else
-				LEMCheckAuto = false;
+			sscanf(line + 20, "%f", &flt);
+			PayloadEjectionForce = flt;
 		}
 		else if (!strnicmp(line, "LEMCHECK", 8)) {
-			strcpy(LEMCheck, line + 9);
+			strcpy(payloadSettings.checklistFile, line + 9);
 		}
 		else if (!strnicmp(line, "PAYN", 4)) {
 			strncpy (PayloadName, line + 5, 64);
 		}
 		else if (!strnicmp(line, "LMDSCFUEL", 9)) {
 			sscanf(line + 9, "%f", &flt);
-			LMDescentFuelMassKg = flt;
+			payloadSettings.DescentFuelKg = flt;
 		}
 		else if (!strnicmp(line, "LMASCFUEL", 9)) {
 			sscanf(line + 9, "%f", &flt);
-			LMAscentFuelMassKg = flt;
+			payloadSettings.AscentFuelKg = flt;
+		}
+		else if (!strnicmp(line, "LMDSCEMPTY", 10)) {
+			sscanf(line + 10, "%f", &flt);
+			payloadSettings.DescentEmptyKg = flt;
+		}
+		else if (!strnicmp(line, "LMASCEMPTY", 10)) {
+			sscanf(line + 10, "%f", &flt);
+			payloadSettings.AscentEmptyKg = flt;
 		}
 		else if (!strnicmp (line, "LMPADCNT", 8)) {
-			if (!LMPad) {
-				sscanf (line+8, "%d", &LMPadCount);
-				if (LMPadCount > 0) {
-					LMPad = new unsigned int[LMPadCount * 2];
-				}
-			}
+			//For backwards compatibilty to not overload LMPAD
 		}
-		else if (!strnicmp (line, "LMPAD", 5)) {
+		else if (!strnicmp(line, "LMPAD", 5)) {
 			unsigned int addr, val;
-			sscanf (line+5, "%o %o", &addr, &val);
-			LMPadValueCount++;
-			if (LMPad && LMPadLoadCount < (LMPadCount * 2)) {
-				LMPad[LMPadLoadCount++] = addr;
-				LMPad[LMPadLoadCount++] = val;
-			}
+			sscanf(line + 5, "%o %o", &addr, &val);
+			LMPad.push_back(addr);
+			LMPad.push_back(val);
 		}
-		else if (!strnicmp (line, "REALISM", 7))
-		{
-			sscanf (line+7, "%d", &Realism);
+		else if (!strnicmp(line, "AEAPADCNT", 9)) {
+			//For backwards compatibilty to not overload AEAPAD
+		}
+		else if (!strnicmp(line, "AEAPAD", 6)) {
+			unsigned int addr, val;
+			sscanf(line + 6, "%o %o", &addr, &val);
+			AEAPad.push_back(addr);
+			AEAPad.push_back(val);
+		}
+		else if (!strnicmp(line, SIVBSYSTEMS_START_STRING, sizeof(SIVBSYSTEMS_START_STRING))) {
+			sivbsys->LoadState(scn);
 		}
 		else if (!strnicmp(line, IU_START_STRING, sizeof(IU_START_STRING))) {
-			iu.LoadState(scn);
+			iu->LoadState(scn);
+		}
+		else if (!strnicmp(line, LVDC_START_STRING, sizeof(LVDC_START_STRING))) {
+			iu->LoadLVDC(scn);
 		}
 		else if (!strnicmp (line, "<INTERNALS>", 11)) { //INTERNALS signals the PanelSDK part of the scenario
 			Panelsdk.Load(scn);			//send the loading to the Panelsdk
@@ -1269,21 +1411,29 @@ void SIVB::clbkSetClassCaps (FILEHANDLE cfg)
     // SaturnV panel animations
 	VECTOR3 mesh_dir = _V(-1.48, -1.48, 12.55);
 	panelMesh1SaturnV = AddMesh(hsat5stg31, &mesh_dir);
+	panelMesh1SaturnVWide = AddMesh(hsat5stg31wide, &mesh_dir);
 	panelMesh1SaturnVLow = AddMesh(hsat5stg31low, &mesh_dir);
 	mesh_dir = _V(1.48, -1.48, 12.55);
 	panelMesh2SaturnV = AddMesh(hsat5stg32, &mesh_dir);
+	panelMesh2SaturnVWide = AddMesh(hsat5stg32wide, &mesh_dir);
 	panelMesh2SaturnVLow = AddMesh(hsat5stg32low, &mesh_dir);
 	mesh_dir = _V(1.48, 1.48, 12.55);
 	panelMesh3SaturnV = AddMesh(hsat5stg33, &mesh_dir);
+	panelMesh3SaturnVWide = AddMesh(hsat5stg33wide, &mesh_dir);
 	panelMesh3SaturnVLow = AddMesh(hsat5stg33low, &mesh_dir);
 	mesh_dir = _V(-1.48, 1.48, 12.55);
 	panelMesh4SaturnV  = AddMesh(hsat5stg34, &mesh_dir);
+	panelMesh4SaturnVWide = AddMesh(hsat5stg34wide, &mesh_dir);
 	panelMesh4SaturnVLow  = AddMesh(hsat5stg34low, &mesh_dir);
 
-	static MGROUP_ROTATE panel1SaturnV(panelMesh1SaturnV, NULL, 0, _V(-0.6, -0.6, -3.2), _V(  1, -1, 0) / length(_V(  1, -1, 0)), (float)(1.0 * PI));
-	static MGROUP_ROTATE panel2SaturnV(panelMesh2SaturnV, NULL, 0, _V( 0.6, -0.6, -3.2), _V(  1,  1, 0) / length(_V(  1,  1, 0)), (float)(1.0 * PI));
-	static MGROUP_ROTATE panel3SaturnV(panelMesh3SaturnV, NULL, 0, _V( 0.6,  0.6, -3.2), _V( -1,  1, 0) / length(_V( -1,  1, 0)), (float)(1.0 * PI));
-	static MGROUP_ROTATE panel4SaturnV(panelMesh4SaturnV, NULL, 0, _V(-0.6,  0.6, -3.2), _V( -1, -1, 0) / length(_V( -1, -1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel1SaturnV(panelMesh1SaturnV, NULL, 0, _V(-0.6, -0.6, -3.2), _V(1, -1, 0) / length(_V(1, -1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel2SaturnV(panelMesh2SaturnV, NULL, 0, _V(0.6, -0.6, -3.2), _V(1, 1, 0) / length(_V(1, 1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel3SaturnV(panelMesh3SaturnV, NULL, 0, _V(0.6, 0.6, -3.2), _V(-1, 1, 0) / length(_V(-1, 1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel4SaturnV(panelMesh4SaturnV, NULL, 0, _V(-0.6, 0.6, -3.2), _V(-1, -1, 0) / length(_V(-1, -1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel1SaturnVWide(panelMesh1SaturnVWide, NULL, 0, _V(-0.6, -0.6, -3.2), _V(1, -1, 0) / length(_V(1, -1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel2SaturnVWide(panelMesh2SaturnVWide, NULL, 0, _V(0.6, -0.6, -3.2), _V(1, 1, 0) / length(_V(1, 1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel3SaturnVWide(panelMesh3SaturnVWide, NULL, 0, _V(0.6, 0.6, -3.2), _V(-1, 1, 0) / length(_V(-1, 1, 0)), (float)(1.0 * PI));
+	static MGROUP_ROTATE panel4SaturnVWide(panelMesh4SaturnVWide, NULL, 0, _V(-0.6, 0.6, -3.2), _V(-1, -1, 0) / length(_V(-1, -1, 0)), (float)(1.0 * PI));
 	static MGROUP_ROTATE panel1SaturnVLow(panelMesh1SaturnVLow, NULL, 0, _V(-0.6, -0.6, -3.2), _V(  1, -1, 0) / length(_V(  1, -1, 0)), (float)(1.0 * PI));
 	static MGROUP_ROTATE panel2SaturnVLow(panelMesh2SaturnVLow, NULL, 0, _V( 0.6, -0.6, -3.2), _V(  1,  1, 0) / length(_V(  1,  1, 0)), (float)(1.0 * PI));
 	static MGROUP_ROTATE panel3SaturnVLow(panelMesh3SaturnVLow, NULL, 0, _V( 0.6,  0.6, -3.2), _V( -1,  1, 0) / length(_V( -1,  1, 0)), (float)(1.0 * PI));
@@ -1293,6 +1443,10 @@ void SIVB::clbkSetClassCaps (FILEHANDLE cfg)
 	AddAnimationComponent(panelAnim, 0, 1, &panel2SaturnV);
 	AddAnimationComponent(panelAnim, 0, 1, &panel3SaturnV);
 	AddAnimationComponent(panelAnim, 0, 1, &panel4SaturnV);
+	AddAnimationComponent(panelAnim, 0, 1, &panel1SaturnVWide);
+	AddAnimationComponent(panelAnim, 0, 1, &panel2SaturnVWide);
+	AddAnimationComponent(panelAnim, 0, 1, &panel3SaturnVWide);
+	AddAnimationComponent(panelAnim, 0, 1, &panel4SaturnVWide);
 	AddAnimationComponent(panelAnim, 0, 1, &panel1SaturnVLow);
 	AddAnimationComponent(panelAnim, 0, 1, &panel2SaturnVLow);
 	AddAnimationComponent(panelAnim, 0, 1, &panel3SaturnVLow);
@@ -1325,16 +1479,12 @@ void SIVB::clbkSetClassCaps (FILEHANDLE cfg)
 	// for both.
 	//
 	mesh_dir = _V(0, 0, 0);
+	meshSivbSaturnVWide = AddMesh(hsat5stg3wide, &mesh_dir);
 	meshSivbSaturnVLow = AddMesh(hsat5stg3low, &mesh_dir);
 	meshSivbSaturnV = AddMesh(hsat5stg3, &mesh_dir);
 	meshSivbSaturn1bLow = AddMesh(hSat1stg2low, &mesh_dir);
 	meshSivbSaturn1b = AddMesh(hSat1stg2, &mesh_dir);
-
-	mesh_dir = _V(0, 0, 9.8);
-	meshLMPKD = AddMesh(hLMPKD, &mesh_dir);
-
-	mesh_dir = _V(0, 0, 9.8);
-	meshLM_1 = AddMesh(hlm_1, &mesh_dir);
+	meshSivbSaturn1bcross = AddMesh(hSat1stg2cross, &mesh_dir);
 
 	mesh_dir = _V(0, 0, 9.6);	
 	meshLTA_2r = AddMesh(hlta_2r, &mesh_dir);
@@ -1343,14 +1493,14 @@ void SIVB::clbkSetClassCaps (FILEHANDLE cfg)
 	meshApollo8LTA = AddMesh(hapollo8lta, &mesh_dir);
 
 	// ShiftMesh in SetS4b wasn't working...
-	mesh_dir = _V(0, -0.15, 7.8);
+	mesh_dir = _V(0, 0.15, 7.05);
 	meshASTP_A = AddMesh(hastp, &mesh_dir);
 
 	mesh_dir = _V(0, 0, 8.6);
 	meshASTP_B = AddMesh(hastp, &mesh_dir);
 
 	// ShiftMesh in SetS4b wasn't working...
-	mesh_dir = _V(-1.04, 1.04, 9.1);
+	mesh_dir = _V(-1.155, 0.015, 8.5); // Position adjusted to make the COAS to line up
 	meshCOASTarget_A = AddMesh(hCOAStarget, &mesh_dir);
 
 	mesh_dir = _V(-1.3, 0, 9.6);
@@ -1361,8 +1511,73 @@ void SIVB::clbkSetClassCaps (FILEHANDLE cfg)
 }
 
 void SIVB::clbkDockEvent(int dock, OBJHANDLE connected)
-
 {
+	if (connected)
+	{
+		DockConnectors(dock);
+	}
+	else
+	{
+		UndockConnectors(dock);
+		CreateAirfoils();
+	}
+}
+
+void SIVB::clbkPostCreation()
+{
+	//Delete the connection to the lower stage (S-II or S-IB) if nothing is docked. S-IB/S-II are the active part of the connection, so there is no pyro to check.
+	//If putting stages together in the VAB or on the launchpad becomes supported (again) the docking port will have to be created again at that time
+	if (hDockSI && GetDockStatus(hDockSI) == NULL)
+	{
+		DelDock(hDockSI);
+		hDockSI = NULL;
+	}
+	if (hDockCSM && CSMLVSeparationInitiator.Blown())
+	{
+		DelDock(hDockCSM);
+		hDockCSM = NULL;
+	}
+	if (LMSLASeparationInitiators.Blown())
+	{
+		if (hDock)
+		{
+			DelDock(hDock);
+			hDock = NULL;
+		}
+	}
+	CreateAirfoils();
+}
+
+void SIVB::clbkFocusChanged(bool getfocus, OBJHANDLE hNewVessel, OBJHANDLE hOldVessel)
+{
+	OBJHANDLE hS4B = GetHandle();
+	if (hNewVessel == hS4B) { //S-IVB gains focus
+
+		bool fixCamera = false;
+		if (oapiCameraInternal() == false) {
+			fixCamera = true;
+			oapiCameraAttach(hS4B, 0);
+		}
+
+		SetSize(15);
+
+		if (fixCamera == true) {
+			oapiCameraAttach(hS4B, 1);
+		}
+	}
+	else if (hOldVessel == hS4B) { //S-IVB loses focus
+		SetSize(visibilitySize);
+	}
+}
+
+void SIVB::clbkGetRadiationForce(const VECTOR3& mflux, VECTOR3& F, VECTOR3& pos)
+{
+	double size = 15;
+	double cs = size * size;  // simplified cross section
+	double albedo = 1.5;    // simplistic albedo (mixture of absorption, reflection)
+
+	F = mflux * (cs * albedo);
+	pos = _V(0, 0, 0);        // don't induce torque
 }
 
 void SIVB::SetState(SIVBSettings &state)
@@ -1371,11 +1586,6 @@ void SIVB::SetState(SIVBSettings &state)
 	if (state.SettingsType.SIVB_SETTINGS_PAYLOAD)
 	{
 		PayloadType = state.Payload;
-
-		if (PayloadType == PAYLOAD_DOCKING_ADAPTER)
-		{
-			J2IsActive = true;
-		}
 	}
 
 	if (state.SettingsType.SIVB_SETTINGS_PAYLOAD_INFO)
@@ -1385,27 +1595,25 @@ void SIVB::SetState(SIVBSettings &state)
 			strcpy(PayloadName, state.PayloadName);
 		}
 
-		if (state.LEMCheck[0]) {
-			strcpy(LEMCheck, state.LEMCheck);
-			LEMCheckAuto = state.LEMCheckAuto;
+		if (state.customPayloadClass[0])
+		{
+			strcpy(customPayloadClass, state.customPayloadClass);
 		}
 
-		LMDescentFuelMassKg = state.LMDescentFuelMassKg;
-		LMAscentFuelMassKg = state.LMAscentFuelMassKg;
+		if (state.LEMCheck[0]) {
+			strcpy(payloadSettings.checklistFile, state.LEMCheck);
+		}
+
+		payloadSettings.DescentFuelKg = state.LMDescentFuelMassKg;
+		payloadSettings.AscentFuelKg = state.LMAscentFuelMassKg;
+		payloadSettings.DescentEmptyKg = state.LMDescentEmptyMassKg;
+		payloadSettings.AscentEmptyKg = state.LMAscentEmptyMassKg;
 
 		//
 		// Copy LM PAD data across.
 		//
-		LMPadCount = state.LMPadCount;
-
-		if (LMPadCount > 0) {
-			int i;
-			LMPad = new unsigned int[LMPadCount * 2];
-			for (i = 0; i < (LMPadCount * 2); i++)
-			{
-				LMPad[i] = state.LMPad[i];
-			}
-		}
+		LMPad = *state.LMPad;
+		AEAPad = *state.AEAPad;
 	}
 
 	if (state.SettingsType.SIVB_SETTINGS_GENERAL)
@@ -1413,9 +1621,14 @@ void SIVB::SetState(SIVBSettings &state)
 		MissionTime = state.MissionTime;
 		SaturnVStage = state.SaturnVStage;
 		PanelsHinged = state.PanelsHinged;
+		UseWideSLA = state.UseWideSLA;
+		SLAHasBeacons = state.SLAHasBeacons;
 		VehicleNo = state.VehicleNo;
-		Realism = state.Realism;
 		LowRes = state.LowRes;
+		IUSCContPermanentEnabled = state.IUSCContPermanentEnabled;
+		payloadSettings.MissionNo = state.MissionNo;
+		strncpy(payloadSettings.CSMName, state.CSMName, 63);
+		payloadSettings.Crewed = state.Crewed;
 
 		//
 		// Limit rotation angle to 0-150 degrees.
@@ -1430,6 +1643,26 @@ void SIVB::SetState(SIVBSettings &state)
 		{
 			RotationLimit = 0.25;
 		}
+
+		if (state.PanelProcess)
+		{
+			panelProc = panelProcPlusX = state.PanelProcess;
+			SetAnimation(panelAnim, panelProc);
+			MoveStrobes();
+		}
+
+		if (SaturnVStage)
+		{
+			sivbsys = new SIVB500Systems(this, th_main[0], ph_main, th_aps_rot, th_aps_ull, thg_ver);
+		}
+		else
+		{
+			sivbsys = new SIVB200Systems(this, th_main[0], ph_main, th_aps_rot, th_aps_ull, thg_ver);
+		}
+		iu = state.iu_pointer;
+		state.sivb_pointer->CopyData(sivbsys);
+		iuinitflag = true;
+		iu->DisconnectIU();
 	}
 
 	if (state.SettingsType.SIVB_SETTINGS_MASS)
@@ -1441,6 +1674,9 @@ void SIVB::SetState(SIVBSettings &state)
 	if (state.SettingsType.SIVB_SETTINGS_FUEL)
 	{
 		MainFuel = state.MainFuelKg;
+		MainFuelMax = state.MainFuelMaxKg;
+		ApsFuel1Kg = state.ApsFuel1Kg;
+		ApsFuel2Kg = state.ApsFuel2Kg;
 	}
 
 	if (state.SettingsType.SIVB_SETTINGS_ENGINES)
@@ -1449,82 +1685,72 @@ void SIVB::SetState(SIVBSettings &state)
 		ISP_THIRD_VAC = state.ISP_VAC;
 	}
 
-	State = SIVB_STATE_WAITING;
+	//Set these pyros as blown, otherwise the S-IVB wouldn't have been created by the Saturn class anyway
+	CSMLVSeparationInitiator.SetBlown(true);
+	SLAPanelDeployInitiator.SetBlown(true);
+	//Set S-IVB here, including docking ports
 	SetS4b();
+	//docking port to CSM and S-IB/S-II got created in SetS4b, so now delete it again
+	DelDock(hDockSI);
+	hDockSI = NULL;
+	DelDock(hDockCSM);
+	hDockCSM = NULL;
+
+	FirstTimestep = true;
 }
 
-void SIVB::EnableDisableJ2(bool Enable)
-
+int SIVB::GetVehicleNo()
 {
-	if (Enable || FuelVenting)
-	{
-		SetThrusterResource(th_main[0], ph_main);
-	}
-	else
-	{
-		SetThrusterResource(th_main[0], NULL);
-	}
-}
-
-bool SIVB::IsVenting()
-
-{
-	return FuelVenting;
-}
-
-void SIVB::SetJ2ThrustLevel(double thrust)
-
-{
-	if (th_main[0])
-		SetThrusterLevel(th_main[0], thrust);
-}
-
-void SIVB::SetAPSThrustLevel(double thrust)
-
-{
-	if (thg_aps)
-		SetThrusterGroupLevel(thg_aps, thrust);
-}
-
-double SIVB::GetJ2ThrustLevel()
-
-{
-	if (th_main[0])
-		return GetThrusterLevel(th_main[0]);
-
-	return 0.0;
+	return VehicleNo;
 }
 
 double SIVB::GetMissionTime()
-
 {
 	return MissionTime;
+}
+
+void SIVB::UpdateLaunchTime(double dt)
+{
+	//Don't allow earlier launch
+	if (dt < 0.0)
+		return;
+	//Don't allow during terminal countdown
+	if (MissionTime >= -186.0)
+		return;
+
+	//Update time
+	MissionTime -= dt;
+}
+
+void SIVB::SetSIVBThrusterDir(double yaw, double pitch)
+{
+	sivbsys->SetThrusterDir(yaw, pitch);
+}
+
+void SIVB::SetAPSAttitudeEngine(int n, bool on)
+{
+	sivbsys->SetAPSAttitudeEngine(n, on);
+}
+
+bool SIVB::GetSIVBThrustOK()
+{
+	return sivbsys->GetThrustOK();
+}
+
+void SIVB::SIVBSwitchSelector(int channel)
+{
+	sivbsys->SwitchSelector(channel);
+}
+
+void SIVB::SIVBEDSCutoff(bool cut)
+{
+	sivbsys->EDSEngineCutoff(cut);
 }
 
 double SIVB::GetSIVbPropellantMass()
 
 {
 	return GetPropellantMass(ph_main);
-}
-
-double SIVB::GetTotalMass()
-
-{
-	double mass = GetMass();
-
-	hDock = GetDockHandle(0);
-
-	if (hDock)
-	{
-		OBJHANDLE hVessel = GetDockStatus(hDock);
-		if (hVessel)
-		{
-			VESSEL *v = oapiGetVesselInterface(hVessel);
-			mass += v->GetMass();
-		}
-	}
-
-	return mass;
 }
 
 bool SIVB::PayloadIsDetachable()
@@ -1535,6 +1761,7 @@ bool SIVB::PayloadIsDetachable()
 	case PAYLOAD_LEM:
 	case PAYLOAD_ASTP:
 	case PAYLOAD_LM1:
+	case PAYLOAD_CUSTOM:
 		return true;
 
 	default:
@@ -1542,49 +1769,9 @@ bool SIVB::PayloadIsDetachable()
 	}
 }
 
-void SIVB::StartSeparationPyros()
+void SIVB::CreatePayload() {
 
-{
-	//
-	// Start separation. For now this function will probably do all the work.
-	//
-
-	if (!PayloadIsDetachable())
-	{
-		return;
-	}
-
-	//
-	// Do stuff to create a new payload vessel and dock it with the CSM.
-	//
-
-	//
-	// Try to get payload settings, or return if we fail.
-	//
-	PayloadSettings ps;
-
-	if (!csmCommandConnector.GetPayloadSettings(ps))
-	{
-		return;
-	}
-
-	//
-	// Now separate the payload.
-	//
-
-	OBJHANDLE hCSM = GetDockStatus(GetDockHandle(0));
-
-	if (!hCSM)
-	{
-		return;
-	}
-
-	VESSEL *CSMvessel = static_cast<VESSEL *> (oapiGetVesselInterface(hCSM));
-
-	if (!CSMvessel)
-	{
-		return;
-	}
+	if (PayloadCreated) return;
 
 	char *plName = 0;
 
@@ -1598,36 +1785,27 @@ void SIVB::StartSeparationPyros()
 	case PAYLOAD_LM1:
 		plName = "ProjectApollo/LEM";
 		break;
-
 	case PAYLOAD_ASTP:
 		plName = "ProjectApollo/ASTP";
+		break;
+	case PAYLOAD_CUSTOM:
+		if (strcmp(customPayloadClass, "") == 0) { strcpy(customPayloadClass, "ProjectApollo/ASTP"); } //Avoid weird stuff in case the user doesn't load a vessel class
+		plName = customPayloadClass;
 		break;
 
 	default:
 		return;
 	}
 
-	//
-	// Now we know we have a valid payload. Create it and
-	// dock it.
-	//
-
 	Payload *payloadvessel;
 	VESSELSTATUS2 vslm2;
 	VESSELSTATUS2::DOCKINFOSPEC dckinfo;
 
 	//
-	// Now Lets create a real LEM and dock it
+	// Now Lets create a payload and dock it to the SIVB
 	//
 
-	//
-	// The CSM docking probe has to ignore both the undock and dock
-	// events. Otherwise it will prevent us from 'docking' to the
-	// newly created LEM.
-	//
-	csmCommandConnector.SetIgnoreNextDockEvents(2);
-
-	CSMvessel->Undock(0);
+	OBJHANDLE hSIVBdock = GetHandle();
 
 	vslm2.version = 2;
 	vslm2.flag = 0;
@@ -1636,11 +1814,11 @@ void SIVB::StartSeparationPyros()
 	vslm2.ndockinfo = 1;
 	vslm2.dockinfo = &dckinfo;
 
-	CSMvessel->GetStatusEx(&vslm2);
+	GetStatusEx(&vslm2);
 
-	vslm2.dockinfo[0].idx = 0;
+	vslm2.dockinfo[0].idx = 1;
 	vslm2.dockinfo[0].ridx = 0;
-	vslm2.dockinfo[0].rvessel = hCSM;
+	vslm2.dockinfo[0].rvessel = hSIVBdock;
 	vslm2.ndockinfo = 1;
 	vslm2.flag = VS_DOCKINFOLIST;
 	vslm2.version = 2;
@@ -1651,30 +1829,27 @@ void SIVB::StartSeparationPyros()
 	// We have already gotten these information from the CSM
 	//
 
-	ps.DescentFuelKg = LMDescentFuelMassKg;
-	ps.AscentFuelKg = LMAscentFuelMassKg;
-	sprintf(ps.checklistFile, LEMCheck);
-	ps.checkAutoExecute = LEMCheckAuto;
+	payloadSettings.MissionTime = MissionTime;
 
 	//
 	// Initialise the state of the LEM AGC information.
 	//
 
 	payloadvessel = static_cast<Payload *> (oapiGetVesselInterface(hPayload));
-	payloadvessel->SetupPayload(ps);
+	if (PayloadType != PAYLOAD_CUSTOM) { payloadvessel->SetupPayload(payloadSettings); }
 	Payloaddatatransfer = true;
 
-	CSMvessel->GetStatusEx(&vslm2);
+	GetStatusEx(&vslm2);
 
 	vslm2.dockinfo = &dckinfo;
 	vslm2.dockinfo[0].idx = 0;
-	vslm2.dockinfo[0].ridx = 0;
+	vslm2.dockinfo[0].ridx = 1;
 	vslm2.dockinfo[0].rvessel = hPayload;
 	vslm2.ndockinfo = 1;
 	vslm2.flag = VS_DOCKINFOLIST;
 	vslm2.version = 2;
 
-	CSMvessel->DefSetStateEx(&vslm2);
+	DefSetStateEx(&vslm2);
 
 	//
 	// Finally, do any special case configuration.
@@ -1684,35 +1859,57 @@ void SIVB::StartSeparationPyros()
 	{
 	case PAYLOAD_LEM:
 	case PAYLOAD_LM1:
+	{
+		//
+		// PAD load.
+		//
+
+		LEM *lmvessel = static_cast<LEM *> (payloadvessel);
+
+		if (LMPad.size() > 0)
 		{
-			//
-			// PAD load.
-			//
-
-			LEM *lmvessel = static_cast<LEM *> (payloadvessel);
-
-			if (LMPad && LMPadCount > 0)
-			{
-				int i;
-				for (i = 0; i < LMPadCount; i++) {
-					lmvessel->PadLoad(LMPad[i * 2], LMPad[i * 2 + 1]);
-				}
+			unsigned i;
+			for (i = 0; i < LMPad.size() / 2; i++) {
+				lmvessel->PadLoad(LMPad[i * 2], LMPad[i * 2 + 1]);
 			}
-
+			LMPad.clear();
 		}
-		break;
+
+		if (AEAPad.size() > 0)
+		{
+			unsigned i;
+			for (i = 0; i < AEAPad.size() / 2; i++) {
+				lmvessel->AEAPadLoad(AEAPad[i * 2], AEAPad[i * 2 + 1]);
+			}
+			AEAPad.clear();
+		}
+	}
+	break;
 
 	default:
 		break;
 	}
 
-	//
-	// Set the payload to none.
-	//
+	PayloadCreated = true;
+}
 
-	PayloadType = PAYLOAD_EMPTY;
+void SIVB::StartSeparationPyros()
+{
+	if (!PayloadIsDetachable())
+	{
+		return;
+	}
 
-	SetS4b();
+	if (PayloadCreated) {
+		LMSLASeparationInitiators.SetBlown(true);
+		UINT i;
+		if (GetDockingPortFromHandle(hDock, i))
+		{
+			Undock(i);
+			DelDock(hDock);
+			hDock = NULL;
+		}
+	}
 }
 
 void SIVB::StopSeparationPyros()
@@ -1723,6 +1920,121 @@ void SIVB::StopSeparationPyros()
 	//
 }
 
+void SIVB::StartSLASeparationPyros()
+{
+	SLAPanelDeployInitiator.SetBlown(true);
+}
+
+void SIVB::SeparateCSM()
+{
+	if (hDockCSM) {
+		CSMLVSeparationInitiator.SetBlown(true);
+		UINT i;
+		if (GetDockingPortFromHandle(hDockCSM, i))
+		{
+			OBJHANDLE target;
+			VESSEL *vTgt = NULL;
+			if (target = GetDockStatus(hDockCSM))
+			{
+				vTgt = oapiGetVesselInterface(target);
+			}
+			DelDock(hDockCSM);
+			hDockCSM = NULL;
+
+			if (vTgt)
+			{
+				//Spring system
+				vTgt->AddForce(_V(0, 0, 1)*PayloadEjectionForce / oapiGetSimStep(), _V(0, 0, 0));
+			}
+		}
+	}
+}
+
+double SIVB::GetPayloadMass()
+{
+	return PayloadMass;
+}
+
+void SIVB::CreateStrobes()
+{
+	static VECTOR3 beaconCol = _V(1, 1, 1);
+	trackLightPos[0] = _V(2.25, 0, 14.25);
+	trackLightPos[1] = _V(0, 2.25, 14.25);
+	trackLightPos[2] = _V(0, -2.25, 14.25);
+	trackLightPos[3] = _V(-2.25, 0, 14.25);
+	for (int i = 0; i < 4; i++) {
+		trackLight[i].shape = BEACONSHAPE_STAR;
+		trackLight[i].pos = trackLightPos + i;
+		trackLight[i].col = &beaconCol;
+		trackLight[i].size = 0.25;
+		trackLight[i].falloff = 0.25;
+		trackLight[i].period = 1;
+		trackLight[i].duration = 0.1;
+		trackLight[i].tofs = 0;
+		trackLight[i].active = false;
+		AddBeacon(&trackLight[i]);
+	}
+}
+
+void SIVB::ActivateStrobes()
+{
+	for (int i = 0; i < 4; i++) {
+		trackLight[i].active = true;
+	}
+}
+
+void SIVB::MoveStrobes()
+{
+	double vOfs = 5.1;
+	double sOfs = -0.6;
+	VECTOR3 pos[4] = { //Beacon position relative to SLA panel hinge
+		_V(sOfs, 0, vOfs),
+		_V(0, sOfs, vOfs),
+		_V(0, -sOfs, vOfs),
+		_V(-sOfs, 0, vOfs)
+	};
+	VECTOR3 hinge[4] = { //SLA panel hinge position in vessel coordinates
+		_V(2.82, 0, 9.35),
+		_V(0, 2.82, 9.35),
+		_V(0, -2.82, 9.35),
+		_V(-2.82, 0, 9.35)
+	};
+	double theta = panelProc * PI;
+	double thetaPlusX = panelProcPlusX * PI;
+
+	trackLightPos[0].x = ((pos[0].x * cos(-thetaPlusX)) - (pos[0].z * sin(-thetaPlusX))) + hinge[0].x;
+	trackLightPos[0].z = ((pos[0].x * sin(-thetaPlusX)) + (pos[0].z * cos(-thetaPlusX))) + hinge[0].z;
+
+	trackLightPos[1].y = ((pos[1].y * cos(-theta)) - (pos[1].z * sin(-theta))) + hinge[1].y;
+	trackLightPos[1].z = ((pos[1].y * sin(-theta)) + (pos[1].z * cos(-theta))) + hinge[1].z;
+
+	trackLightPos[2].y = ((pos[2].y * cos(theta)) - (pos[2].z * sin(theta))) + hinge[2].y;
+	trackLightPos[2].z = ((pos[2].y * sin(theta)) + (pos[2].z * cos(theta))) + hinge[2].z;
+
+	trackLightPos[3].x = ((pos[3].x * cos(theta)) - (pos[3].z * sin(theta))) + hinge[3].x;
+	trackLightPos[3].z = ((pos[3].x * sin(theta)) + (pos[3].z * cos(theta))) + hinge[3].z;
+}
+
+void SIVB::SISwitchSelector(int channel)
+{
+	sivbSIConnector.SISwitchSelector(channel);
+}
+
+void SIVB::SetSIThrusterDir(int n, double yaw, double pitch)
+{
+	sivbSIConnector.SetSIThrusterDir(n, yaw, pitch);
+}
+
+bool SIVB::GetSIBLowLevelSensorsDry()
+{
+	return sivbSIConnector.GetLowLevelSensorsDry();
+}
+
+bool SIVB::GetSIPropellantDepletionEngineCutoff()
+{
+	return sivbSIConnector.GetSIPropellantDepletionEngineCutoff();
+}
+
 void SIVB::HideAllMeshes()
 
 {
@@ -1730,6 +2042,10 @@ void SIVB::HideAllMeshes()
 	SetMeshVisibilityMode(panelMesh2SaturnV, MESHVIS_NEVER);
 	SetMeshVisibilityMode(panelMesh3SaturnV, MESHVIS_NEVER);
 	SetMeshVisibilityMode(panelMesh4SaturnV, MESHVIS_NEVER);
+	SetMeshVisibilityMode(panelMesh1SaturnVWide, MESHVIS_NEVER);
+	SetMeshVisibilityMode(panelMesh2SaturnVWide, MESHVIS_NEVER);
+	SetMeshVisibilityMode(panelMesh3SaturnVWide, MESHVIS_NEVER);
+	SetMeshVisibilityMode(panelMesh4SaturnVWide, MESHVIS_NEVER);
 	SetMeshVisibilityMode(panelMesh1SaturnVLow, MESHVIS_NEVER);
 	SetMeshVisibilityMode(panelMesh2SaturnVLow, MESHVIS_NEVER);
 	SetMeshVisibilityMode(panelMesh3SaturnVLow, MESHVIS_NEVER);
@@ -1739,10 +2055,11 @@ void SIVB::HideAllMeshes()
 	SetMeshVisibilityMode(panelMesh3Saturn1b, MESHVIS_NEVER);
 	SetMeshVisibilityMode(panelMesh4Saturn1b, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshSivbSaturnV, MESHVIS_NEVER);
+	SetMeshVisibilityMode(meshSivbSaturnVWide, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshSivbSaturnVLow, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshSivbSaturn1b, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshSivbSaturn1bLow, MESHVIS_NEVER);
-	SetMeshVisibilityMode(meshLMPKD, MESHVIS_NEVER);
+	SetMeshVisibilityMode(meshSivbSaturn1bcross, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshLTA_2r, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshApollo8LTA, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshASTP_A, MESHVIS_NEVER);
@@ -1750,7 +2067,6 @@ void SIVB::HideAllMeshes()
 	SetMeshVisibilityMode(meshCOASTarget_A, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshCOASTarget_B, MESHVIS_NEVER);
 	SetMeshVisibilityMode(meshCOASTarget_C, MESHVIS_NEVER);
-	SetMeshVisibilityMode(meshLM_1, MESHVIS_NEVER);
 }
 
 
@@ -1829,43 +2145,29 @@ bool SIVbToIUCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage 
 
 	switch (messageType)
 	{
-	case IULV_GET_J2_THRUST_LEVEL:
-		if (OurVessel)
-		{
-			m.val1.dValue = OurVessel->GetJ2ThrustLevel();
-			return true;
-		}
-		break;
 
 	case IULV_GET_STAGE:
-		m.val1.iValue = STAGE_ORBIT_SIVB;
-		return true;
-
-	case IULV_GET_ALTITUDE:
 		if (OurVessel)
 		{
-			m.val1.dValue = OurVessel->GetAltitude();
+			if (OurVessel->IsLowerStageDocked())
+			{
+				m.val1.iValue = LAUNCH_STAGE_ONE;
+			}
+			else
+			{
+				m.val1.iValue = STAGE_ORBIT_SIVB;
+			}
 			return true;
 		}
-		break;
-
-	case IULV_GET_PROPELLANT_MASS:
+	case IULV_GET_GLOBAL_ORIENTATION:
 		if (OurVessel)
 		{
-			m.val1.dValue = OurVessel->GetSIVbPropellantMass();
-			return true;
-		}
-		break;
+			VECTOR3 *arot = static_cast<VECTOR3 *> (m.val1.pValue);
+			VECTOR3 ar;
 
-	case IULV_GET_STATUS:
-		if (OurVessel)
-		{
-			VESSELSTATUS *status = static_cast<VESSELSTATUS *> (m.val1.pValue);
-			VESSELSTATUS stat;
+			OurVessel->GetGlobalOrientation(ar);
 
-			OurVessel->GetStatus(stat);
-
-			*status = stat;
+			*arot = ar;
 			return true;
 		}
 		break;
@@ -1873,7 +2175,7 @@ bool SIVbToIUCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage 
 	case IULV_GET_MASS:
 		if (OurVessel)
 		{
-			m.val1.dValue = OurVessel->GetTotalMass();
+			m.val1.dValue = OurVessel->GetMass();
 			return true;
 		}
 		break;
@@ -1882,22 +2184,6 @@ bool SIVbToIUCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage 
 		if (OurVessel)
 		{
 			m.val1.hValue = OurVessel->GetGravityRef();
-			return true;
-		}
-		break;
-
-	case IULV_GET_AP_DIST:
-		if (OurVessel)
-		{
-			OurVessel->GetApDist(m.val1.dValue);
-			return true;
-		}
-		break;
-
-	case IULV_GET_MAX_FUEL_MASS:
-		if (OurVessel)
-		{
-			m.val1.dValue = OurVessel->GetMaxFuelMass();
 			return true;
 		}
 		break;
@@ -1942,52 +2228,6 @@ bool SIVbToIUCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage 
 		}
 		break;
 
-	case IULV_GET_ELEMENTS:
-		if (OurVessel)
-		{
-			ELEMENTS el;
-			ELEMENTS *e = (ELEMENTS *) m.val1.pValue;
-
-			m.val3.hValue = OurVessel->GetElements(el, m.val2.dValue);
-
-			*e = el;
-
-			return true;
-		}
-		break;
-
-	case IULV_GET_PMI:
-		if (OurVessel)
-		{
-			OurVessel->GetPMI(*(VECTOR3 *) m.val1.pValue);
-			return true;
-		}
-		break;
-
-	case IULV_GET_SIZE:
-		if (OurVessel)
-		{
-			m.val1.dValue = OurVessel->GetSize();
-			return true;
-		}
-		break;
-
-	case IULV_GET_MAXTHRUST:
-		if (OurVessel)
-		{
-			m.val2.dValue = OurVessel->GetMaxThrust((ENGINETYPE) m.val1.iValue);
-			return true;
-		}
-		break;
-
-	case IULV_LOCAL2GLOBAL:
-		if (OurVessel)
-		{
-			OurVessel->Local2Global(*(VECTOR3 *) m.val1.pValue, *(VECTOR3 *) m.val2.pValue);
-			return true;
-		}
-		break;
-
 	case IULV_GET_WEIGHTVECTOR:
 		if (OurVessel)
 		{
@@ -1996,10 +2236,10 @@ bool SIVbToIUCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage 
 		}
 		break;
 
-	case IULV_GET_FORCEVECTOR:
+	case IULV_GET_INERTIAL_ACCEL:
 		if (OurVessel)
 		{
-			m.val2.bValue = OurVessel->GetForceVector(*(VECTOR3 *) m.val1.pValue);
+			OurVessel->GetInertialData()->getAcceleration(*(VECTOR3 *)m.val1.pValue);
 			return true;
 		}
 		break;
@@ -2012,159 +2252,133 @@ bool SIVbToIUCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage 
 		}
 		break;
 
-	case IULV_GET_PITCH:
-		if (OurVessel)
-		{	
-			m.val1.dValue = OurVessel->GetPitch();
-			return true;
-		}
-		break;
-			
-	case IULV_GET_BANK:
-		if (OurVessel)
-		{	
-			m.val1.dValue = OurVessel->GetBank();
-			return true;
-		}
-		break;
-			
-	case IULV_GET_SLIP_ANGLE:
-		if (OurVessel)
-		{	
-			m.val1.dValue = OurVessel->GetSlipAngle();
-			return true;
-		}
-		break;
-
-
-	case IULV_ACTIVATE_NAVMODE:
+	case IULV_GET_ANGULARVEL:
 		if (OurVessel)
 		{
-			OurVessel->ActivateNavmode(m.val1.iValue);
+			OurVessel->GetAngularVel(*(VECTOR3 *)m.val1.pValue);
 			return true;
 		}
 		break;
 
-	case IULV_DEACTIVATE_NAVMODE:
+	case IULV_GET_SIVB_THRUST_OK:
 		if (OurVessel)
 		{
-			OurVessel->DeactivateNavmode(m.val1.iValue);
+			m.val1.bValue = OurVessel->GetSIVBThrustOK();
 			return true;
 		}
 		break;
 
-	case IULV_SET_J2_THRUST_LEVEL:
-		if (OurVessel) 
-		{
-			OurVessel->SetJ2ThrustLevel(m.val1.dValue);
-			return true;
-		}
-		break;
-
-	case IULV_SET_APS_THRUST_LEVEL:
-		if (OurVessel) 
-		{
-			OurVessel->SetAPSThrustLevel(m.val1.dValue);
-			return true;
-		}
-		break;
-
-	case IULV_SET_ATTITUDE_LIN_LEVEL:
-		if (OurVessel) 
-		{
-			OurVessel->SetAttitudeLinLevel(m.val1.iValue, m.val2.iValue);
-			return true;
-		}
-		break;
-
-	case IULV_SET_ATTITUDE_ROT_LEVEL:
-		if (OurVessel) 
-		{
-			OurVessel->SetAttitudeRotLevel(m.val1.vValue);
-			return true;
-		}
-		break;
-
-	case IULV_ENABLE_J2:
+	case IULV_SIVB_EDS_CUTOFF:
 		if (OurVessel)
 		{
-			OurVessel->EnableDisableJ2(m.val1.bValue);
+			OurVessel->SIVBEDSCutoff(m.val1.bValue);
 			return true;
 		}
 		break;
 
-	case IULV_J2_DONE:
+	case IULV_SET_APS_ATTITUDE_ENGINE:
 		if (OurVessel)
 		{
-			OurVessel->SetVentingThruster();
+			OurVessel->SetAPSAttitudeEngine(m.val1.iValue, m.val2.bValue);
+			return true;
 		}
 		break;
 
-	//
-	// The RCS is always enabled, so don't bother turning it on and off.
-	//
+	case IULV_SET_SIVB_THRUSTER_DIR:
+		if (OurVessel)
+		{
+			OurVessel->SetSIVBThrusterDir(m.val1.dValue, m.val2.dValue);
+			return true;
+		}
+		break;
 
-	case IULV_DEACTIVATE_S4RCS:
-	case IULV_ACTIVATE_S4RCS:
-		return true;
+	case IULV_SIVB_SWITCH_SELECTOR:
+		if (OurVessel)
+		{
+			OurVessel->SIVBSwitchSelector(m.val1.iValue);
+			return true;
+		}
+		break;
+
+	case IULV_CSM_SEPARATION_SENSED:
+		if (OurVessel)
+		{
+			m.val1.bValue = true;
+			return true;
+		}
+		break;
+
+	case IULV_SI_SWITCH_SELECTOR:
+		if (OurVessel)
+		{
+			OurVessel->SISwitchSelector(m.val1.iValue);
+			return true;
+		}
+		break;
+	case IULV_SET_SI_THRUSTER_DIR:
+		if (OurVessel)
+		{
+			OurVessel->SetSIThrusterDir(m.val1.iValue, m.val2.dValue, m.val3.dValue);
+			return true;
+		}
+		break;
+	case IULV_GET_SIB_LOW_LEVEL_SENSORS_DRY:
+		if (OurVessel)
+		{
+			m.val1.bValue = OurVessel->GetSIBLowLevelSensorsDry();
+			return true;
+		}
+		break;
+	case IULV_GET_SI_PROPELLANT_DEPLETION_ENGINE_CUTOFF:
+		if (OurVessel)
+		{
+			m.val1.bValue = OurVessel->GetSIPropellantDepletionEngineCutoff();
+			return true;
+		}
+		break;
+	case IULV_NOSECAP_JETTISON:
+		if (OurVessel)
+		{
+			OurVessel->SeparateCSM();
+			return true;
+		}
+		break;
+	case IULV_DEPLOY_SLA_PANEL:
+		if (OurVessel)
+		{
+			OurVessel->StartSLASeparationPyros();
+			return true;
+		}
+		break;
+	case IULV_GET_VEHICLENO:
+		if (OurVessel)
+		{
+			m.val1.iValue = OurVessel->GetVehicleNo();
+			return true;
+		}
+		break;
+	case IULV_GET_SI_THRUST_OK:
+		if (OurVessel)
+		{
+			OurVessel->GetSIVBSIConnector()->GetSIThrustOK((bool *)m.val1.pValue, m.val2.iValue);
+			return true;
+		}
+		break;
 	}
 
 	return false;
 }
 
-CSMToSIVBCommandConnector::CSMToSIVBCommandConnector()
-
+PayloadToSLACommandConnector::PayloadToSLACommandConnector()
 {
-	type = CSM_SIVB_COMMAND;
+	type = PAYLOAD_SLA_CONNECT;
 }
 
-CSMToSIVBCommandConnector::~CSMToSIVBCommandConnector()
-
+PayloadToSLACommandConnector::~PayloadToSLACommandConnector()
 {
 }
 
-void CSMToSIVBCommandConnector::SetIgnoreNextDockEvent()
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = type;
-	cm.messageType = SIVBCSM_IGNORE_DOCK_EVENT;
-
-	SendMessage(cm);
-}
-
-void CSMToSIVBCommandConnector::SetIgnoreNextDockEvents(int n)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = type;
-	cm.messageType = SIVBCSM_IGNORE_DOCK_EVENTS;
-	cm.val1.iValue = n;
-
-	SendMessage(cm);
-}
-
-bool CSMToSIVBCommandConnector::GetPayloadSettings(PayloadSettings &p)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = type;
-	cm.messageType = SIVBCSM_GET_PAYLOAD_SETTINGS;
-	cm.val1.pValue = &p;
-
-	if (SendMessage(cm))
-	{
-		return cm.val1.bValue;
-	}
-
-	return false;
-}
-
-bool CSMToSIVBCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage &m)
-
+bool PayloadToSLACommandConnector::ReceiveMessage(Connector *from, ConnectorMessage &m)
 {
 	//
 	// Sanity check.
@@ -2175,45 +2389,13 @@ bool CSMToSIVBCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage
 		return false;
 	}
 
-	CSMSIVBMessageType messageType;
+	PayloadSIVBMessageType messageType;
 
-	messageType = (CSMSIVBMessageType) m.messageType;
+	messageType = (PayloadSIVBMessageType)m.messageType;
 
 	switch (messageType)
 	{
-	case CSMSIVB_IS_VENTING:
-		if (OurVessel)
-		{
-			m.val1.bValue = OurVessel->IsVenting();
-			return true;
-		}
-		break;
-
-	case CSMSIVB_IS_VENTABLE:
-		if (OurVessel)
-		{
-			m.val1.bValue = true;
-			return true;
-		}
-		break;
-
-	case CSMSIVB_START_VENTING:
-		if (OurVessel)
-		{
-			OurVessel->StartVenting();
-			return true;
-		}
-		break;
-
-	case CSMSIVB_STOP_VENTING:
-		if (OurVessel)
-		{
-			OurVessel->StopVenting();
-			return true;
-		}
-		break;
-
-	case CSMSIVB_START_SEPARATION:
+	case SLA_START_SEPARATION:
 		if (OurVessel)
 		{
 			OurVessel->StartSeparationPyros();
@@ -2221,36 +2403,10 @@ bool CSMToSIVBCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage
 		}
 		break;
 
-	case CSMSIVB_STOP_SEPARATION:
+	case SLA_STOP_SEPARATION:
 		if (OurVessel)
 		{
 			OurVessel->StopSeparationPyros();
-			return true;
-		}
-		break;
-
-	case CSMSIVB_GET_VESSEL_FUEL:
-		if (OurVessel)
-		{
-			m.val1.dValue = OurVessel->GetSIVbPropellantMass();
-			return true;
-		}
-		break;
-
-	case CSMSIVB_GET_MAIN_BATTERY_POWER:
-		if (OurVessel)
-		{
-			m.val1.dValue = OurVessel->GetMainBatteryPower();
-			m.val2.dValue = OurVessel->GetMainBatteryPowerDrain();
-			return true;
-		}
-		break;
-
-	case CSMSIVB_GET_MAIN_BATTERY_ELECTRICS:
-		if (OurVessel)
-		{
-			m.val1.dValue = OurVessel->GetMainBatteryVoltage();
-			m.val2.dValue = OurVessel->GetMainBatteryCurrent();
 			return true;
 		}
 		break;
@@ -2259,3 +2415,86 @@ bool CSMToSIVBCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage
 	return false;
 }
 
+SIVBToSIConnector::SIVBToSIConnector()
+{
+	type = SIVB_SI_COMMAND;
+	OurVessel = 0;
+}
+
+SIVBToSIConnector::~SIVBToSIConnector()
+{
+
+}
+
+void SIVBToSIConnector::SISwitchSelector(int channel)
+{
+	ConnectorMessage cm;
+
+	cm.destination = SIVB_SI_COMMAND;
+	cm.messageType = SIVB_SI_SWITCH_SELECTOR;
+	cm.val1.iValue = channel;
+
+	SendMessage(cm);
+}
+
+void SIVBToSIConnector::SetSIThrusterDir(int n, double yaw, double pitch)
+{
+	ConnectorMessage cm;
+
+	cm.destination = SIVB_SI_COMMAND;
+	cm.messageType = SIVB_SI_THRUSTER_DIR;
+	cm.val1.iValue = n;
+	cm.val2.dValue = yaw;
+	cm.val3.dValue = pitch;
+
+	SendMessage(cm);
+}
+
+bool SIVBToSIConnector::GetLowLevelSensorsDry()
+{
+	ConnectorMessage cm;
+
+	cm.destination = SIVB_SI_COMMAND;
+	cm.messageType = SIVB_SI_SIB_LOW_LEVEL_SENSORS_DRY;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool SIVBToSIConnector::GetSIPropellantDepletionEngineCutoff()
+{
+	ConnectorMessage cm;
+
+	cm.destination = SIVB_SI_COMMAND;
+	cm.messageType = SIVB_SI_PROPELLANT_DEPLETION_ENGINE_CUTOFF;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+void SIVBToSIConnector::GetSIThrustOK(bool *ok, int n)
+{
+	ConnectorMessage cm;
+
+	cm.destination = SIVB_SI_COMMAND;
+	cm.messageType = SIVB_SI_GETSITHRUSTOK;
+	cm.val1.pValue = ok;
+
+	if (SendMessage(cm))
+	{
+		return;
+	}
+
+	for (int i = 0;i < n;i++)
+	{
+		ok[i] = false;
+	}
+}

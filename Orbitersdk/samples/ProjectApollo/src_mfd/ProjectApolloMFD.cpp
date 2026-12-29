@@ -22,9 +22,9 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 
 #include "math.h"
 #include "windows.h"
@@ -34,23 +34,29 @@
 #include "nasspdefs.h"
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "lemcomputer.h"
+#include "CSMcomputer.h"
+#include "LEMcomputer.h"
 #include "IMU.h"
-#include "lvimu.h"
 #include "saturn.h"
 #include "LEM.h"
 #include "Crawler.h"
+#include "MCCVessel.h"
+#include "MCC.h"
+#include "sivb.h"
+#include "iu.h"
 #include "papi.h"
+#include "OrbMech.h"
+#include "nassputils.h"
 #include <stdio.h>
 
 #include "MFDResource.h"
 #include "ProjectApolloMFD.h"
 
+#include "../src_skylab/skylab.h"
+
 #include <queue>
 
-
+using namespace nassp;
 
 // ==============================================================
 // Global variables
@@ -58,51 +64,18 @@
 static HINSTANCE g_hDLL;
 static int g_MFDmode; // identifier for new MFD mode
 
-
-#define PROG_NONE		0
-#define PROG_GNC		1
-#define PROG_ECS		2
-#define PROG_IMFD		3
-#define PROG_IMFDTLI	4
-#define PROG_TELE		5
-//This program displays info on the current telcom socket.  For debugging only.
-#define PROG_SOCK		6		
-#define PROG_DEBUG		7
-// This screen pulls data from the CMC to be used for initializing the LGC
-#define PROG_LGC		8
-
-#define PROGSTATE_NONE				0
-#define PROGSTATE_TLI_START			1
-#define PROGSTATE_TLI_REQUESTING	2
-#define PROGSTATE_TLI_WAITING		3
-#define PROGSTATE_TLI_RUNNING		4
-#define PROGSTATE_TLI_ERROR			5
-
 #define SD_RECEIVE      0x00
 #define SD_SEND         0x01
 #define SD_BOTH         0x02
 
 #define  UPLINK_SV				0
-#define  UPLINK_P30				1
-#define  UPLINK_P31				2
 
-
-// Time to ejection when the IU is programmed
-#define IUSTARTTIME 900
 
 static struct ProjectApolloMFDData {  // global data storage
 	int prog;	
-	int progState;  
 	Saturn *progVessel;
 	LEM *gorpVessel;
-
-	double nextRequestTime;
-	IMFD_BURN_DATA burnData;
-	bool isRequesting;
-	bool isRequestingManually;
-	double requestMjd;
-	bool hasError;
-	char *errorMessage;
+	Skylab *SLVessel;
 
 	int emem[24];
 	int connStatus;
@@ -116,6 +89,28 @@ static struct ProjectApolloMFDData {  // global data storage
 	double uplinkBufferSimt;
 	OBJHANDLE planet;
 	VESSEL *vessel;
+	VESSEL *uplinkVessel;
+	int targetnumber;
+	int iuUplinkType;
+	int iuUplinkSwitSelStage;
+	int iuUplinkSwitSelChannel;
+	int iuUplinkResult;
+	double iuUplinkTimebaseUpdateTime;
+	double iuUplinkTIG;
+	double iuUplinkDT;
+	double iuUplinkPitch;
+	double iuUplinkYaw;
+	VECTOR3 iuUplinkGenManAtt;
+	int iuUplinkGenManType;
+
+	int SLUplinkType;
+	int SLAttCtrlMode;
+	int SLLtgMode;
+	int SLUplinkResult;
+
+	bool lmAlignType;	//true = same REFSMMAT; false = nominal alignments
+
+	VECTOR3 V42angles;
 
 	int killrot;
 } g_Data;
@@ -141,20 +136,12 @@ void ProjectApolloMFDopcDLLInit (HINSTANCE hDLL)
 	g_MFDmode = oapiRegisterMFDMode (spec);
 	g_hDLL = hDLL;
 
-	g_Data.prog = PROG_NONE;
-	g_Data.progState = 0;
+	g_Data.prog = 0;
 	g_Data.progVessel = NULL;
 	g_Data.gorpVessel = NULL;
-	g_Data.nextRequestTime = 0;
 	g_Data.uplinkLEM = 0;
 	g_Data.uplinkSlot = 0;
 
-	ZeroMemory(&g_Data.burnData, sizeof(IMFD_BURN_DATA));
-	g_Data.isRequesting = false;
-	g_Data.isRequestingManually = false;
-	g_Data.requestMjd = 0;
-	g_Data.hasError = false;
-	g_Data.errorMessage = "";
 	g_Data.connStatus = 0;
 	g_Data.uplinkDataReady = 0;
 	g_Data.uplinkDataType = 0;
@@ -171,27 +158,33 @@ void ProjectApolloMFDopcDLLInit (HINSTANCE hDLL)
 		sprintf(debugWinsock,"DISCONNECTED");
 	}
 	g_Data.uplinkBufferSimt = 0;
+	g_Data.V42angles = _V(0, 0, 0);
 	g_Data.killrot = 0;
+	g_Data.uplinkVessel = NULL;
+	g_Data.targetnumber = -1;
+	g_Data.iuUplinkType = 0;
+	g_Data.iuUplinkSwitSelStage = 0;
+	g_Data.iuUplinkSwitSelChannel = 1;
+	g_Data.iuUplinkResult = 0;
+	g_Data.lmAlignType = true;
+	g_Data.iuUplinkTimebaseUpdateTime = 0.0;
+	g_Data.iuUplinkTIG = 0.0;
+	g_Data.iuUplinkDT = 0.0;
+	g_Data.iuUplinkPitch = 0.0;
+	g_Data.iuUplinkYaw = 0.0;
+	g_Data.iuUplinkGenManAtt = _V(0, 0, 0);
+	g_Data.iuUplinkGenManType = 0;
+
+	g_Data.SLUplinkType = 0;
+	g_Data.SLAttCtrlMode = 0;
+	g_Data.SLLtgMode = 0;
+	g_Data.SLUplinkResult = 0;
 }
 
 void ProjectApolloMFDopcDLLExit (HINSTANCE hDLL)
 {
 	// Unregister the custom MFD mode when the module is unloaded
 	oapiUnregisterMFDMode (g_MFDmode);
-}
-
-void StartIMFDRequest() {
-
-	g_Data.isRequesting = true;
-	if (!g_Data.progVessel->GetIMFDClient()->IsBurnDataRequesting())
-		g_Data.progVessel->GetIMFDClient()->StartBurnDataRequests();
-}
-
-void StopIMFDRequest() {
-
-	g_Data.isRequesting = false;
-	if (!g_Data.isRequestingManually)
-		g_Data.progVessel->GetIMFDClient()->StopBurnDataRequests();
 }
 
 int DoubleToBuffer(double x, double q, int m)
@@ -296,6 +289,14 @@ void send_agc_key(char key)	{
 			cmdbuf[1] = 0301;
 			cmdbuf[2] = 0360;
 			break;
+		case 'S': // 11-001-101 10-010-011 (code 23)
+			cmdbuf[1] = 0315;
+			cmdbuf[2] = 0223;
+			break;
+		case 'T': // 11-010-001 01-110-100 (code 24)
+			cmdbuf[1] = 0321;
+			cmdbuf[2] = 0164;
+			break;
 	}
 	for (int i = 0; i < 3; i++) {
 		g_Data.uplinkBuffer.push(cmdbuf[i]);
@@ -312,6 +313,91 @@ void uplink_word(char *data)
 		send_agc_key(data[i]);
 	}
 	send_agc_key('E');
+}
+
+//LM Ascent Engine Arming Assembly (Apollo 9+10 only)
+void uplink_aeaa_cmd(bool arm, bool set)
+{
+	//arm: true = APS arming, false = AGS guidance
+	//set: true = set relays, false = reset relays
+	unsigned char cmdbuf[8];
+
+	//3 for LM, 4 for RTC A
+	cmdbuf[0] = 034;
+	cmdbuf[2] = 034;
+	cmdbuf[4] = 034;
+	cmdbuf[6] = 034;
+
+	if (arm)
+	{
+		if (set)
+		{
+			cmdbuf[1] = 0;
+			cmdbuf[3] = 2;
+			cmdbuf[5] = 4;
+			cmdbuf[7] = 6;
+		}
+		else
+		{
+			cmdbuf[1] = 1;
+			cmdbuf[3] = 3;
+			cmdbuf[5] = 5;
+			cmdbuf[7] = 7;
+		}
+	}
+	else
+	{
+		if (set)
+		{
+			cmdbuf[1] = 8;
+			cmdbuf[3] = 10;
+			cmdbuf[5] = 12;
+			cmdbuf[7] = 14;
+		}
+		else
+		{
+			cmdbuf[1] = 9;
+			cmdbuf[3] = 11;
+			cmdbuf[5] = 13;
+			cmdbuf[7] = 15;
+		}
+	}
+	for (int i = 0; i < 8; i++) {
+		g_Data.uplinkBuffer.push(cmdbuf[i]);
+	}
+
+	g_Data.uplinkDataReady = 3;
+	g_Data.connStatus = 1;
+}
+
+void UplinkLMRTC(bool arm, bool set)
+{
+	if (g_Data.connStatus == 0) {
+		int bytesRecv = SOCKET_ERROR;
+		char addr[256];
+		m_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		if (m_socket == INVALID_SOCKET) {
+			g_Data.uplinkDataReady = 0;
+			sprintf(debugWinsock, "ERROR AT SOCKET(): %ld", WSAGetLastError());
+			closesocket(m_socket);
+			return;
+		}
+		sprintf(addr, "127.0.0.1");
+		clientService.sin_family = AF_INET;
+		clientService.sin_addr.s_addr = inet_addr(addr);
+		if (g_Data.uplinkLEM > 0) { clientService.sin_port = htons(14243); }
+		else { clientService.sin_port = htons(14242); }
+		if (connect(m_socket, (SOCKADDR*)&clientService, sizeof(clientService)) == SOCKET_ERROR) {
+			g_Data.uplinkDataReady = 0;
+			sprintf(debugWinsock, "FAILED TO CONNECT, ERROR %ld", WSAGetLastError());
+			closesocket(m_socket);
+			return;
+		}
+		sprintf(debugWinsock, "CONNECTED");
+		g_Data.uplinkState = 0;
+		uplink_aeaa_cmd(arm, set);
+		g_Data.connStatus = 1;
+	}
 }
 
 void UplinkData()
@@ -368,20 +454,21 @@ void UpdateClock()
 		int bytesRecv = SOCKET_ERROR;
 		char addr[256];
 		char buffer[8];
-		m_socket = socket( AF_INET, SOCK_STREAM, IPPROTO_TCP );	
-		if ( m_socket == INVALID_SOCKET ) {
+		m_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		if (m_socket == INVALID_SOCKET) {
 			g_Data.updateClockReady = 0;
-			sprintf(debugWinsock,"ERROR AT SOCKET(): %ld", WSAGetLastError());
+			sprintf(debugWinsock, "ERROR AT SOCKET(): %ld", WSAGetLastError());
 			closesocket(m_socket);
 			return;
 		}
 		sprintf(addr, "127.0.0.1");
 		clientService.sin_family = AF_INET;
 		clientService.sin_addr.s_addr = inet_addr(addr);
-		if(g_Data.uplinkLEM > 0){ clientService.sin_port = htons( 14243 ); }else{ clientService.sin_port = htons( 14242 ); }
-		if (connect( m_socket, (SOCKADDR*) &clientService, sizeof(clientService)) == SOCKET_ERROR) {
+		if (g_Data.uplinkLEM > 0) { clientService.sin_port = htons(14243); }
+		else { clientService.sin_port = htons(14242); }
+		if (connect(m_socket, (SOCKADDR*)&clientService, sizeof(clientService)) == SOCKET_ERROR) {
 			g_Data.updateClockReady = 0;
-			sprintf(debugWinsock,"FAILED TO CONNECT, ERROR %ld",WSAGetLastError());
+			sprintf(debugWinsock, "FAILED TO CONNECT, ERROR %ld", WSAGetLastError());
 			closesocket(m_socket);
 			return;
 		}
@@ -399,22 +486,30 @@ void UpdateClock()
 		send_agc_key('5');
 		send_agc_key('E');
 		// reset clock
-		sprintf(buffer, "00000");		
+		sprintf(buffer, "00000");
 		send_agc_key('+');
 		uplink_word(buffer);
 		send_agc_key('+');
 		uplink_word(buffer);
 		send_agc_key('+');
-		uplink_word(buffer);		
+		uplink_word(buffer);
 		// Send until queue is empty, then continue 
 		// with V55 clock update
 		g_Data.connStatus = 2;
-	} else if (g_Data.connStatus == 2) {
+	}
+	else if (g_Data.connStatus == 2) {
 		// increment clock
 		g_Data.updateClockReady = 0;
 		char buffer[8];	
 		double mt;
-		if(g_Data.uplinkLEM > 0){ mt = g_Data.gorpVessel->GetMissionTime(); }else{ mt = g_Data.progVessel->GetMissionTime(); }
+		if(g_Data.uplinkLEM > 0)
+		{ 
+			mt = g_Data.gorpVessel->GetMissionTime();
+		}
+		else
+		{
+			mt = g_Data.progVessel->GetMissionTime();
+		}
 		char sign = '+';
 		if (mt < 0)
 			sign = '-';
@@ -451,24 +546,80 @@ void UpdateClock()
 	}
 }
 
+void UplinkSunburstSuborbitalAbort()
+{
+	g_Data.uplinkDataReady = 2;
+
+	if (g_Data.connStatus == 0)
+	{
+		int bytesRecv = SOCKET_ERROR;
+		char addr[256];
+		m_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		if (m_socket == INVALID_SOCKET) {
+			g_Data.uplinkDataReady = 0;
+			sprintf(debugWinsock, "ERROR AT SOCKET(): %ld", WSAGetLastError());
+			closesocket(m_socket);
+			return;
+		}
+		sprintf(addr, "127.0.0.1");
+		clientService.sin_family = AF_INET;
+		clientService.sin_addr.s_addr = inet_addr(addr);
+		if (g_Data.uplinkLEM > 0) { clientService.sin_port = htons(14243); }
+		else { clientService.sin_port = htons(14242); }
+		if (connect(m_socket, (SOCKADDR*)&clientService, sizeof(clientService)) == SOCKET_ERROR) {
+			g_Data.uplinkDataReady = 0;
+			sprintf(debugWinsock, "FAILED TO CONNECT, ERROR %ld", WSAGetLastError());
+			closesocket(m_socket);
+			return;
+		}
+		sprintf(debugWinsock, "CONNECTED");
+		g_Data.uplinkState = 0;
+
+		send_agc_key('S');
+		g_Data.connStatus = 1;
+		g_Data.uplinkState = 0;
+	}
+}
+
+void UplinkSunburstCOI()
+{
+	g_Data.uplinkDataReady = 2;
+
+	if (g_Data.connStatus == 0)
+	{
+		int bytesRecv = SOCKET_ERROR;
+		char addr[256];
+		m_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		if (m_socket == INVALID_SOCKET) {
+			g_Data.uplinkDataReady = 0;
+			sprintf(debugWinsock, "ERROR AT SOCKET(): %ld", WSAGetLastError());
+			closesocket(m_socket);
+			return;
+		}
+		sprintf(addr, "127.0.0.1");
+		clientService.sin_family = AF_INET;
+		clientService.sin_addr.s_addr = inet_addr(addr);
+		if (g_Data.uplinkLEM > 0) { clientService.sin_port = htons(14243); }
+		else { clientService.sin_port = htons(14242); }
+		if (connect(m_socket, (SOCKADDR*)&clientService, sizeof(clientService)) == SOCKET_ERROR) {
+			g_Data.uplinkDataReady = 0;
+			sprintf(debugWinsock, "FAILED TO CONNECT, ERROR %ld", WSAGetLastError());
+			closesocket(m_socket);
+			return;
+		}
+		sprintf(debugWinsock, "CONNECTED");
+		g_Data.uplinkState = 0;
+
+		send_agc_key('T');
+		g_Data.connStatus = 1;
+		g_Data.uplinkState = 0;
+	}
+}
+
 void ProjectApolloMFDopcTimestep (double simt, double simdt, double mjd)
 {
-	// Recover if MFD was closed and TLI is in progress
-	if (g_Data.progVessel) {
-		if (g_Data.progVessel->GetIU()->IsTLIInProgress()) {
-			if (g_Data.prog != PROG_IMFDTLI || g_Data.progState != PROGSTATE_TLI_RUNNING) {
-				g_Data.prog = PROG_IMFDTLI;
-				g_Data.progState = PROGSTATE_TLI_RUNNING;
-				if (!g_Data.isRequesting) {
-					StartIMFDRequest();
-					g_Data.requestMjd = mjd;
-				}
-			}
-   		}
-	}
-
 	if (g_Data.connStatus > 0 && g_Data.uplinkBuffer.size() > 0) {
-		if (simt > g_Data.uplinkBufferSimt + 0.05) {
+		if (simt > g_Data.uplinkBufferSimt + 0.1) {
 			unsigned char data = g_Data.uplinkBuffer.front();
 			send(m_socket, (char *) &data, 1, 0);
 			g_Data.uplinkBuffer.pop();
@@ -486,80 +637,12 @@ void ProjectApolloMFDopcTimestep (double simt, double simdt, double mjd)
 		}
 	}
 
-
-	if (g_Data.prog == PROG_IMFDTLI) {
-		switch (g_Data.progState) {
-		case PROGSTATE_TLI_START:
-			StartIMFDRequest();
-			g_Data.requestMjd = mjd;
-			g_Data.progState = PROGSTATE_TLI_REQUESTING;
-			break;
-
-		case PROGSTATE_TLI_REQUESTING:
-			if (g_Data.progVessel->GetIMFDClient()->IsBurnDataValid()) {
-				g_Data.burnData = g_Data.progVessel->GetIMFDClient()->GetBurnData();
-				StopIMFDRequest();
-				if (!g_Data.burnData.p30mode || g_Data.burnData.impulsive) {
-					g_Data.errorMessage ="IMFD not in Off-Axis, P30 Mode";
-					g_Data.progState = PROGSTATE_TLI_ERROR;
-				} else if ((g_Data.burnData.IgnMJD - mjd) * 24. * 3600. <= IUSTARTTIME) {
-					g_Data.errorMessage ="Time to burn smaller than 900s";
-					g_Data.progState = PROGSTATE_TLI_ERROR;
-				} else {
-					g_Data.progState = PROGSTATE_TLI_WAITING;
-				}
-			} else if ((mjd - g_Data.requestMjd) * 24. * 3600. > 10) {
-				StopIMFDRequest();
-				g_Data.errorMessage ="Request timeout";
-				g_Data.progState = PROGSTATE_TLI_ERROR;
-			}
-			break;
-
-		case PROGSTATE_TLI_WAITING:
-			if ((g_Data.burnData.IgnMJD - mjd) * 24. * 3600. <= IUSTARTTIME) {
-				if (g_Data.progVessel->GetIU()->StartTLIBurn(g_Data.burnData._RIgn, g_Data.burnData._VIgn, g_Data.burnData._dV_LVLH, g_Data.burnData.IgnMJD)) {
-					g_Data.nextRequestTime = 500;
-					g_Data.progState = PROGSTATE_TLI_RUNNING;
-				} else {
-					g_Data.errorMessage ="S-IVB start error";
-					g_Data.progState = PROGSTATE_TLI_ERROR;
-				}
-			}
-			break;
-
-		case PROGSTATE_TLI_RUNNING:
-			if (!g_Data.isRequesting) {
-				if (g_Data.nextRequestTime > 0 && (g_Data.burnData.IgnMJD - mjd) * 24. * 3600. <= g_Data.nextRequestTime) {
-					StartIMFDRequest();
-					g_Data.requestMjd = mjd;
-				}
-			} else {
-				if (g_Data.progVessel->GetIMFDClient()->IsBurnDataValid()) {
-					g_Data.burnData = g_Data.progVessel->GetIMFDClient()->GetBurnData();
-					StopIMFDRequest();
-					if (g_Data.burnData.p30mode && !g_Data.burnData.impulsive && g_Data.burnData.IgnMJD > mjd) {
-						g_Data.progVessel->GetIU()->StartTLIBurn(g_Data.burnData._RIgn, g_Data.burnData._VIgn, g_Data.burnData._dV_LVLH, g_Data.burnData.IgnMJD);
-					}
-				} else if ((mjd - g_Data.requestMjd) * 24. * 3600. > 2) {
-					StopIMFDRequest();
-				}
-				if (!g_Data.isRequesting) {
-					g_Data.nextRequestTime -= 100;
-					if (g_Data.nextRequestTime <= 10) 
-						g_Data.nextRequestTime = 0;
-					else if (g_Data.nextRequestTime <= 100) 
-						g_Data.nextRequestTime = 4;
-				}
-			}
-			if (!g_Data.progVessel->GetIU()->IsTLIInProgress()) {
-				g_Data.prog = PROG_NONE;
-				g_Data.progState = PROGSTATE_NONE;
-   			}
-		}
+	if (g_Data.progVessel && g_Data.killrot && g_Data.progVessel == g_Data.vessel) {
+		g_Data.progVessel->SetAngularVel(_V(0, 0, 0));
 	}
 
-	if (g_Data.progVessel && g_Data.killrot) {
-		g_Data.progVessel->SetAngularVel(_V(0, 0, 0));
+	if (g_Data.gorpVessel && g_Data.killrot && g_Data.gorpVessel == g_Data.vessel) {
+		g_Data.gorpVessel->SetAngularVel(_V(0, 0, 0));
 	}
 
 }
@@ -568,49 +651,81 @@ void ProjectApolloMFDopcTimestep (double simt, double simdt, double mjd)
 // MFD class implementation
 
 // Constructor
-ProjectApolloMFD::ProjectApolloMFD (DWORD w, DWORD h, VESSEL *vessel) : MFD (w, h, vessel)
+ProjectApolloMFD::ProjectApolloMFD (DWORD w, DWORD h, VESSEL *vessel) : MFD2 (w, h, vessel)
 
 {
 	saturn = NULL;
+	isSaturnV = false;
+	FailureSubpage = 0;
 	crawler = NULL;
 	lem = NULL;
+	mcc = NULL;
+	sivb = NULL;
+	sl = NULL;
+	our_vessel = NULL;
 	width = w;
 	height = h;
-	hBmpLogo = LoadBitmap(g_hDLL, MAKEINTRESOURCE (IDB_LOGO));
-	screen = PROG_NONE;
+	HBITMAP hBmpLogo = LoadBitmap(g_hDLL, MAKEINTRESOURCE (IDB_LOGO));
+	hLogo = oapiCreateSurface(hBmpLogo);
+	screen = 0;
 	debug_frozen = false;
-	char buffer[8];
 
 	//We need to find out what type of vessel it is, so we check for the class name.
 	//Saturns have different functions than Crawlers.  But we have methods for both.
-	if (!stricmp(vessel->GetClassName(), "ProjectApollo\\Saturn5") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/Saturn5") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo\\Saturn1b") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/Saturn1b")) {
+	Supported = false;
+	if (utils::IsVessel(vessel, utils::Saturn)) {
 		saturn = (Saturn *)vessel;
 		g_Data.progVessel = saturn;
-		g_Data.vessel = vessel;
-		oapiGetObjectName(saturn->GetGravityRef(), buffer, 8);
-		if(strcmp(buffer,"Earth") == 0 || strcmp(buffer,"Moon") == 0 )
-			g_Data.planet = saturn->GetGravityRef();
+		g_Data.vessel = our_vessel = vessel;
+		Supported = true;
+		g_Data.planet = AGCGravityRef(saturn);
+
+		if (utils::IsVessel(vessel, utils::SaturnIB))
+		{
+			isSaturnV = false;
+		}
 		else
-			g_Data.planet = oapiGetGbodyByName("Earth");
+		{
+			isSaturnV = true;
+		}
 	}
-	else if (!stricmp(vessel->GetClassName(), "ProjectApollo\\Crawler") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/Crawler"))  {
+	else if (utils::IsVessel(vessel, utils::Crawler))  {
 			crawler = (Crawler *)vessel;
-			g_Data.planet = crawler->GetGravityRef();
+			g_Data.planet = AGCGravityRef(crawler);
 	}
-	else if (!stricmp(vessel->GetClassName(), "ProjectApollo\\LEM") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/LEM")) {
+	else if (utils::IsVessel(vessel, utils::LEM)) {
 			lem = (LEM *)vessel;
-			g_Data.vessel = vessel;
+			g_Data.vessel = our_vessel = vessel;
 			g_Data.gorpVessel = lem;
-			oapiGetObjectName(lem->GetGravityRef(), buffer, 8);
-			if(strcmp(buffer,"Earth") == 0 || strcmp(buffer,"Moon") == 0 )
-				g_Data.planet = lem->GetGravityRef();
-			else
-				g_Data.planet = oapiGetGbodyByName("Earth");
+			Supported = true;
+			g_Data.planet = AGCGravityRef(lem);
+	}
+	else if (utils::IsVessel(vessel, utils::SIVB)) {
+		sivb = (SIVB*)vessel;
+		g_Data.vessel = our_vessel = vessel;
+		Supported = true;
+	}
+	else if (utils::IsVessel(vessel, utils::Skylab)) {
+		sl = (Skylab *)vessel;
+		g_Data.SLVessel = sl;
+		g_Data.vessel = our_vessel = vessel;
+		Supported = true;
+	}
+
+	mcc = NULL;
+	OBJHANDLE hMCC = oapiGetVesselByName("MCC");
+	if (hMCC != NULL) {
+		VESSEL* pVessel = oapiGetVesselInterface(hMCC);
+		if (pVessel) {
+			if (utils::IsVessel(pVessel, utils::MCC))
+			{
+				MCCVessel *pMCCVessel = static_cast<MCCVessel*>(pVessel);
+				if (pMCCVessel->mcc)
+				{
+					mcc = pMCCVessel->mcc;
+				}
+			}
+		}
 	}
 }
 
@@ -618,533 +733,94 @@ ProjectApolloMFD::ProjectApolloMFD (DWORD w, DWORD h, VESSEL *vessel) : MFD (w, 
 ProjectApolloMFD::~ProjectApolloMFD ()
 {
 	// Add MFD cleanup code here
+	oapiDestroySurface(hLogo);
 }
 
 // Return button labels
 char *ProjectApolloMFD::ButtonLabel (int bt)
 {
 	// The labels for the buttons used by our MFD mode
-	//Additional button added to labelNone for testing socket work, be SURE to remove it.
-	//Additional button added at the bottom right of none for the debug string.
-	static char *labelNone[12] = {"GNC", "ECS", "IMFD", "TELE","LGC","","","","","","SOCK","DBG"};
-	static char *labelGNC[4] = {"BCK", "KILR", "EMS", "DMP"};
-	static char *labelECS[4] = {"BCK", "CRW", "PRM", "SEC"};
-	static char *labelIMFDTliStop[3] = {"BCK", "REQ", "SIVB"};
-	static char *labelIMFDTliRun[3] = {"BCK", "REQ", "STP"};
-	static char *labelTELE[11] = {"BCK", "SV", "P30", "P31", "SRC", "REF", "REQ", "CLK", "", "", "SLT"};
-	static char *labelSOCK[1] = {"BCK"};	
-	static char *labelDEBUG[12] = {"","","","","","","","","","CLR","FRZ","BCK"};
-	static char *labelLGC[1] = {"BCK"};
-
 	//If we are working with an unsupported vehicle, we don't want to return any button labels.
-	if (!saturn && !lem) {
+	if (!Supported) {
 		return 0;
 	}
-	if (screen == PROG_GNC) {
-		return (bt < 4 ? labelGNC[bt] : 0);
-	}
-	else if (screen == PROG_ECS) {
-		return (bt < 4 ? labelECS[bt] : 0);
-	}
-	else if (screen == PROG_IMFD) {
-		if (g_Data.progState == PROGSTATE_NONE)
-			return (bt < 3 ? labelIMFDTliStop[bt] : 0);
-		else
-			return (bt < 3 ? labelIMFDTliRun[bt] : 0);
-	}
-	else if(screen == PROG_TELE) {
-		return (bt < 11 ? labelTELE[bt] : 0);
-	}
-	else if (screen == PROG_SOCK) {
-		return (bt < 1 ? labelSOCK[bt] : 0);
-	}
-	else if (screen == PROG_DEBUG) {
-		return (bt < 12 ? labelDEBUG[bt] : 0);
-	}
-	else if (screen == PROG_LGC) {
-		return (bt < 1 ? labelLGC[bt] : 0);
-	}
-	return (bt < 12 ? labelNone[bt] : 0);
+
+	return m_buttonPages.ButtonLabel(bt);
 }
 
 // Return button menus
 int ProjectApolloMFD::ButtonMenu (const MFDBUTTONMENU **menu) const
 {
 	// The menu descriptions for the buttons used by our MFD mode
-	static const MFDBUTTONMENU mnuNone[12] = {
-		{"Guidance, Navigation & Control", 0, 'G'},
-		{"Environmental Control System", 0, 'E'},
-		{"IMFD Support", 0, 'I'},
-		{"Telemetry",0,'T'},
-		{"LGC Initialization Data",0,'L'},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{"Socket info", 0, 'S'},
-		{"Debug String",0,'D'}
-	};
-	static const MFDBUTTONMENU mnuGNC[4] = {
-		{"Back", 0, 'B'},
-		{"Kill rotation", 0, 'K'},
-		{"Save EMS scroll", 0, 'E'},
-		{"Virtual AGC core dump", 0, 'D'}
-	};
-	static const MFDBUTTONMENU mnuECS[4] = {
-		{"Back", 0, 'B'},
-		{"Crew number", 0, 'C'},
-		{"Primary coolant loop test heating", 0, 'P'},
-		{"Secondary coolant loop test heating", 0, 'S'}
-	};
-	static const MFDBUTTONMENU mnuIMFDTliStop[3] = {
-		{"Back", 0, 'B'},
-		{"Request Burn Data", 0, 'R'},
-		{"Start S-IVB burn", 0, 'S'}
-	};
-	static const MFDBUTTONMENU mnuIMFDTliRun[3] = {
-		{"Back", 0, 'B'},
-		{"Request Burn Data", 0, 'R'},
-		{"Start S-IVB burn", 0, 'S'}
-	};
-	static const MFDBUTTONMENU mnuTELE[11] = {
-		{"Back", 0, 'B'},
-		{"State Vector Update", 0, 'U'},
-		{"P30 - Ext. DV Uplink", 0, 'D'},
-		{"P31 - Lambert Aim Point Uplink", 0, 'L'},
-		{"Change Source",0,'S'},
-		{"Change Reference Body", 0, 'R'},
-		{"Toggle burn data requests", 0, 'I'},
-		{"Clock Update", 0, 'C'},
-		{0,0,0},
-		{0,0,0},
-		{"State Vector Slot", 0, 'T'}
-	};
-	//This menu set is just for the Socket program, remove before release.
-	static const MFDBUTTONMENU mnuSOCK[1] = {
-		{"Back", 0, 'B'}
-	};
-	static const MFDBUTTONMENU mnuDebug[12] = {
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{0,0,0},
-		{"Clear the Debug Line",0,'C'},
-		{"Freeze debug line",0,'F'},
-		{"Back",0,'B'}
-	};
-	static const MFDBUTTONMENU mnuLGC[1] = {
-		{"Back", 0, 'B'}
-	};
 	// We don't want to display a menu if we are in an unsupported vessel.
-	if (!saturn && !lem) {
+	if (!Supported) {
 		menu = 0;
 		return 0;
 	}
 
-	if (screen == PROG_GNC) {
-		if (menu) *menu = mnuGNC;
-		return 4; 
-	} else if (screen == PROG_ECS) {
-		if (menu) *menu = mnuECS;
-		return 4; 
-	} else if (screen == PROG_IMFD) {
-		if (g_Data.progState == PROGSTATE_NONE) {
-			if (menu) *menu = mnuIMFDTliStop;
-			return 3;
-		} else {
-			if (menu) *menu = mnuIMFDTliRun;
-			return 3;
-		}
-	}	
-	else if (screen == PROG_TELE) {
-		if (menu) *menu = mnuTELE;
-		return 11;
-	}
-	else if (screen == PROG_SOCK)
-	{
-		if (menu) *menu = mnuSOCK;
-		return 1;
-	}
-	else if (screen == PROG_DEBUG)
-	{
-		if (menu) *menu = mnuDebug;
-		return 12;
-	}
-	else if (screen == PROG_LGC)
-	{
-		if (menu) *menu = mnuLGC;
-		return 1;
-	}
-	else {
-		if (menu) *menu = mnuNone;
-		return 12; 
-	}
+	return m_buttonPages.ButtonMenu(menu);
 }
 
 bool ProjectApolloMFD::ConsumeKeyBuffered (DWORD key) 
 {
 	//We don't want to accept keyboard commands from the wrong vessels.
-	if (!saturn && !lem)
+	if (!Supported)
 		return false;
 
-	if (screen == PROG_NONE) {
-		if (key == OAPI_KEY_G) {
-			screen = PROG_GNC;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} else if (key == OAPI_KEY_E && saturn != NULL) {
-			// ECS is not supported for the LEM yet.
-			screen = PROG_ECS;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} else if (key == OAPI_KEY_I && saturn != NULL) {
-			screen = PROG_IMFD;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} else if (key == OAPI_KEY_T) {
-			screen = PROG_TELE;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} else if (key == OAPI_KEY_S) {
-			screen = PROG_SOCK;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} else if (key == OAPI_KEY_D) {
-			screen = PROG_DEBUG;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} else if (key == OAPI_KEY_L) {
-			screen = PROG_LGC;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		}
-	} else if (screen == PROG_GNC) {
-		if (key == OAPI_KEY_B) {
-			screen = PROG_NONE;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} else if (key == OAPI_KEY_D) {
-			if (saturn)
-				saturn->VirtualAGCCoreDump();
-			else if (lem)
-				lem->VirtualAGCCoreDump();
-			return true;
-		} else if (key == OAPI_KEY_K) {
-			g_Data.killrot ? g_Data.killrot = 0 : g_Data.killrot = 1;				
-			return true;
-		} else if (key == OAPI_KEY_E) {
-			if (saturn)
-				saturn->SaveEMSScroll(); 			
-			return true;
-		} 		
-	} else if (screen == PROG_TELE) {
-		if (key == OAPI_KEY_B) {
-			if(g_Data.uplinkDataReady == 0 && g_Data.updateClockReady == 0) {
-				g_Data.hasError = false;
-				screen = PROG_NONE;
-				InvalidateDisplay();
-				InvalidateButtons();
-			} else {
-				if(g_Data.uplinkDataReady == 1)
-					g_Data.uplinkDataReady -= 1;
-				if(g_Data.updateClockReady == 1)
-					g_Data.updateClockReady -= 1;
-			}
-			return true;
-		} else if (key == OAPI_KEY_U) {
-			if (saturn || lem) {
-				if (g_Data.uplinkDataReady == 0 && g_Data.updateClockReady == 0) {
-					g_Data.uplinkDataReady = 1;
-					g_Data.uplinkDataType = UPLINK_SV;
-				}
-				else if (g_Data.uplinkDataReady == 1 && g_Data.uplinkDataType == UPLINK_SV) {
-					if(!saturn){ g_Data.uplinkLEM = 1; }else{ g_Data.uplinkLEM = 0; } // LEM flag
-					GetStateVector();
-				}
-			}
-			return true;
-		} else if (key == OAPI_KEY_D) {
-			if (saturn) {
-				if (g_Data.uplinkDataReady == 0 && g_Data.updateClockReady == 0) {
-					if( saturn->GetIMFDClient()->IsBurnDataValid()) {
-						IMFD_BURN_DATA bd = saturn->GetIMFDClient()->GetBurnData();
-						if (bd.DataMJD==0.0 || !bd.p30mode || bd.impulsive) {
-							g_Data.hasError = true;
-						} else {
-							g_Data.hasError = false;							
-							g_Data.uplinkDataReady = 1;
-							g_Data.uplinkDataType = UPLINK_P30;
-						}
-					} else {
-						g_Data.hasError = true;
-					}
-				} else if (g_Data.uplinkDataReady == 1 && g_Data.uplinkDataType == UPLINK_P30) {		
-					IMFDP30Uplink();
-				}
-			}
-			return true;
-		} else if (key == OAPI_KEY_L) {
-			if (saturn) {
-				if (g_Data.uplinkDataReady == 0 && g_Data.updateClockReady == 0) {
-					if( saturn->GetIMFDClient()->IsBurnDataValid()) {
-						IMFD_BURN_DATA bd = saturn->GetIMFDClient()->GetBurnData();
-						if (bd.DataMJD==0.0 || bd.LAP_MJD == 0 || !bd.p30mode || bd.impulsive) {
-							g_Data.hasError = true;
-						} else {
-							g_Data.hasError = false;
-							g_Data.uplinkDataReady = 1;							
-							g_Data.uplinkDataType = UPLINK_P31;
-						}
-					} else {
-						g_Data.hasError = true;
-					}
-				} else if (g_Data.uplinkDataReady == 1 && g_Data.uplinkDataType == UPLINK_P31) {
-					IMFDP31Uplink();		
-				}
-			}
-			return true;
-		} else if (key == OAPI_KEY_I && !g_Data.isRequestingManually && saturn != NULL) {						
-			if (!saturn->GetIMFDClient()->IsBurnDataRequesting()) {
-				saturn->GetIMFDClient()->StartBurnDataRequests();
-				g_Data.hasError = false;
-				g_Data.isRequestingManually = true;
-			}
-		} else if (key == OAPI_KEY_I && g_Data.isRequestingManually && saturn != NULL) {
-			if (!g_Data.isRequesting && g_Data.connStatus == 0) {
-				saturn->GetIMFDClient()->StopBurnDataRequests();	
-				g_Data.hasError = false;
-				g_Data.isRequestingManually = false;
-			}
-		} else if (key == OAPI_KEY_C) {
-			if (saturn || lem) {
-				if (g_Data.updateClockReady == 0 && g_Data.uplinkDataReady == 0) {
-					g_Data.updateClockReady = 1;
-				}
-				else if (g_Data.updateClockReady == 1) {
-					g_Data.updateClockReady = 2;
-					if(!saturn){ g_Data.uplinkLEM = 1; }else{ g_Data.uplinkLEM = 0; } // LEM flag
-					UpdateClock();
-				}
-			}
-			return true;
-		} else if (key == OAPI_KEY_S) {
-			if (g_Data.uplinkDataReady == 0) {
-				bool SourceInput (void *id, char *str, void *data);
-				oapiOpenInputBox("Set Source", SourceInput, 0, 20, (void*)this);
-			}
-			return true;
-		} else if (key == OAPI_KEY_R) {
-			if (g_Data.uplinkDataReady == 0) {
-				bool ReferencePlanetInput (void *id, char *str, void *data);
-				oapiOpenInputBox("Set Reference", ReferencePlanetInput, 0, 20, (void*)this);
-			}
-			return true;
-		} else if (key == OAPI_KEY_T) {
-			if (g_Data.uplinkDataReady == 0) {
-				if (g_Data.uplinkSlot == 0) {
-					g_Data.uplinkSlot = 1;
-				} else {
-					g_Data.uplinkSlot = 0;
-				}
-			}
-			return true;
-		}
-
-
-	} else if (screen == PROG_ECS) {
-		if (key == OAPI_KEY_B) {
-			screen = PROG_NONE;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-
-		} else if (key == OAPI_KEY_C) {
-			bool CrewNumberInput (void *id, char *str, void *data);
-			oapiOpenInputBox ("Crew number [0-3]:", CrewNumberInput, 0, 20, (void*)this);			
-			return true;
-		
-		} else if (key == OAPI_KEY_P) {
-			bool PrimECSTestHeaterPowerInput (void *id, char *str, void *data);
-			oapiOpenInputBox ("Primary coolant loop test heater power [-3000 to 3000 Watt]:", PrimECSTestHeaterPowerInput, 0, 20, (void*)this);			
-			return true;
-
-		} else if (key == OAPI_KEY_S) {
-			bool SecECSTestHeaterPowerInput (void *id, char *str, void *data);
-			oapiOpenInputBox ("Secondary coolant loop test heater power [-3000 to 3000 Watt]:", SecECSTestHeaterPowerInput, 0, 20, (void*)this);			
-			return true;
-		}
-	} else if (screen == PROG_IMFD) {
-		if (key == OAPI_KEY_B) {
-			screen = PROG_NONE;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-
-		} else if (key == OAPI_KEY_R && !g_Data.isRequestingManually) {						
-			if (!saturn->GetIMFDClient()->IsBurnDataRequesting()) {
-				saturn->GetIMFDClient()->StartBurnDataRequests();
-			}
-			g_Data.isRequestingManually = true;
-		} else if (key == OAPI_KEY_R && g_Data.isRequestingManually) {
-			if (!g_Data.isRequesting) {
-				saturn->GetIMFDClient()->StopBurnDataRequests();
-			}
-			g_Data.isRequestingManually = false;
-		
-		} else if (key == OAPI_KEY_S && g_Data.progState == PROGSTATE_NONE) {
-			g_Data.prog = PROG_IMFDTLI;
-			g_Data.progState = PROGSTATE_TLI_START;
-			g_Data.progVessel = saturn;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-
-		} else if (key == OAPI_KEY_S && (g_Data.progState == PROGSTATE_TLI_WAITING || g_Data.progState == PROGSTATE_TLI_ERROR)) {
-			g_Data.prog = PROG_NONE;
-			g_Data.progState = PROGSTATE_NONE;
-			g_Data.errorMessage = "";
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		} 
-	}
-	//This program is for the socket, remove before release.
-	else if (screen == PROG_SOCK)
-	{
-		if (key == OAPI_KEY_B)
-		{
-			screen = PROG_NONE;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		}
-	}
-	else if (screen == PROG_DEBUG)
-	{
-		if (key == OAPI_KEY_B)
-		{
-			screen = PROG_NONE;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		}
-		else if (key == OAPI_KEY_F)
-		{
-			if (debug_frozen)
-				debug_frozen = false;
-			else
-				debug_frozen = true;
-			return true;
-		}
-		else if (key == OAPI_KEY_C)
-		{
-			sprintf(debugString,"");
-			return true;
-		}
-	}
-	else if (screen == PROG_LGC)
-	{
-		if (key == OAPI_KEY_B)
-		{
-			screen = PROG_NONE;
-			InvalidateDisplay();
-			InvalidateButtons();
-			return true;
-		}
-	}
-	return false;
+	return m_buttonPages.ConsumeKeyBuffered(this, key);
 }
 
 bool ProjectApolloMFD::ConsumeButton (int bt, int event)
 {
-	//We don't have to implement a test for the correct vessel here, as it checks this already in the consume key method, which we call anyways.
-	//We only want to accept left mouse button clicks.
-	if (!(event & PANEL_MOUSE_LBDOWN)) return false;
-
-	static const DWORD btkeyNone[12] = { OAPI_KEY_G, OAPI_KEY_E, OAPI_KEY_I, OAPI_KEY_T, OAPI_KEY_L, 0, 0, 0, 0, 0, OAPI_KEY_S, OAPI_KEY_D };
-	static const DWORD btkeyGNC[4] = { OAPI_KEY_B, OAPI_KEY_K, OAPI_KEY_E, OAPI_KEY_D };
-	static const DWORD btkeyECS[4] = { OAPI_KEY_B, OAPI_KEY_C, OAPI_KEY_P, OAPI_KEY_S };
-	static const DWORD btkeyIMFD[3] = { OAPI_KEY_B, OAPI_KEY_R, OAPI_KEY_S };
-	static const DWORD btkeyTELE[11] = { OAPI_KEY_B, OAPI_KEY_U, OAPI_KEY_D, OAPI_KEY_L, OAPI_KEY_S, OAPI_KEY_R, OAPI_KEY_I, OAPI_KEY_C, 0, 0, OAPI_KEY_T };
-	static const DWORD btkeySock[1] = { OAPI_KEY_B };	
-	static const DWORD btkeyDEBUG[12] = { 0,0,0,0,0,0,0,0,0,OAPI_KEY_C,OAPI_KEY_F,OAPI_KEY_B };
-	static const DWORD btkeyLgc[1] = { OAPI_KEY_B };
-
-	if (screen == PROG_GNC) {
-		if (bt < 4) return ConsumeKeyBuffered (btkeyGNC[bt]);
-	} else if (screen == PROG_ECS) {
-		if (bt < 4) return ConsumeKeyBuffered (btkeyECS[bt]);
-	} else if (screen == PROG_IMFD) {
-		if (bt < 3) return ConsumeKeyBuffered (btkeyIMFD[bt]);		
-	} else if (screen == PROG_TELE) {
-		if (bt < 11) return ConsumeKeyBuffered (btkeyTELE[bt]);
-	}
-	// This program is the socket data.  Remove before release.
-	else if (screen == PROG_SOCK)
-	{
-		if (bt < 1) return ConsumeKeyBuffered (btkeySock[bt]);
-	}
-	else if (screen == PROG_DEBUG)
-	{
-		if (bt < 12) return ConsumeKeyBuffered (btkeyDEBUG[bt]);
-	}
-	else if (screen == PROG_LGC)
-	{
-		if (bt < 1) return ConsumeKeyBuffered (btkeyLgc[bt]);
-	}
-	else {		
-		if (bt < 12) return ConsumeKeyBuffered (btkeyNone[bt]);
-	}
-	return false;
+	return m_buttonPages.ConsumeButton(this, bt, event);
 }
 
 // Repaint the MFD
-void ProjectApolloMFD::Update (HDC hDC)
+bool ProjectApolloMFD::Update (oapi::Sketchpad* skp)
 {
 	char buffer[100];
 
-	HDC hDCTemp = CreateCompatibleDC(hDC);
-	HBITMAP hBmpTemp = (HBITMAP) SelectObject(hDCTemp, hBmpLogo);
-	StretchBlt(hDC, 1, 1, width - 2, height - 2, hDCTemp, 0, 0, 256, 256, SRCCOPY);
-	DeleteObject(hBmpTemp);
-	DeleteDC(hDCTemp);
+	SURFHANDLE s = skp->GetSurface();
+	RECT src{ 0, 0, 255, 255 };
+	RECT dst{ 1, 1, (LONG)width - 2, (LONG)height - 2 };
+	oapiBlt(s, hLogo, &dst, &src);
 
 	// Draws the MFD title
-	Title (hDC, "Project Apollo");
+	Title(skp, "Project Apollo");
 
-	SelectDefaultFont(hDC, 0);
-	SetBkMode (hDC, TRANSPARENT);
-	SetTextAlign (hDC, TA_CENTER);
+	skp->SetFont(GetDefaultFont(0));
+	skp->SetBackgroundMode(oapi::Sketchpad::BK_TRANSPARENT);
+	skp->SetTextAlign(oapi::Sketchpad::CENTER);
 
-	if (!saturn && !lem) {
-		SetTextColor (hDC, RGB(255, 0, 0));
-		TextOut(hDC, width / 2, (int) (height * 0.5), "Unsupported vessel", 18); 
+	if (!Supported) {
+		skp->SetTextColor(RGB(255, 0, 0));
+		skp->Text(width / 2, (int)(height * 0.5), "Unsupported vessel", 18);
 		if (!crawler)
-			return;
+			return true;
 	}
 
 	// Draw mission time
-	SetTextColor (hDC, RGB(0, 255, 0));
-	TextOut(hDC, width / 2, (int) (height * 0.1), "Ground Elapsed Time", 19);
+	skp->SetTextColor (RGB(0, 255, 0));
+	skp->Text(width / 2, (int) (height * 0.1), "Ground Elapsed Time", 19);
 
 	double mt = 0;
-	if (saturn){ mt = saturn->GetMissionTime(); }
-	if (crawler){ mt = crawler->GetMissionTime(); }
-	if (lem){ mt = lem->GetMissionTime(); }
+	
+	//S-IVB is not a crewed vessel, so we don't need the MCC ground elapsed time for checklists etc. So if we are in the S-IVB, get its mission time
+	if (sivb)
+	{
+		mt = sivb->GetMissionTime();
+	}
+	else
+	{
+		if (mcc) mt = mcc->GetMissionTime();
+
+		if (mt <= 0.0) //Mission time from MCC might be nonsense before liftoff
+		{
+			if (saturn) { mt = saturn->GetMissionTime(); }
+			if (crawler) { mt = crawler->GetMissionTime(); }
+			if (lem) { mt = lem->GetMissionTime(); }
+		}
+	}
 
 	int secs = abs((int) mt);
 	int hours = (secs / 3600);
@@ -1155,382 +831,604 @@ void ProjectApolloMFD::Update (HDC hDC)
 		sprintf(buffer, "-%d:%02d:%02d", hours, minutes, secs);
 	else
 		sprintf(buffer, "%d:%02d:%02d", hours, minutes, secs);
-	TextOut(hDC, width / 2, (int) (height * 0.15), buffer, strlen(buffer));
+	skp->Text(width / 2, (int)(height * 0.15), buffer, strlen(buffer));
 	//If this is the crawler and not the actual Saturn, do NOTHING else!
-	if (!saturn && !lem)
-		return;
+	if (!Supported)
+		return true;
 
-	SelectDefaultPen(hDC, 1);
-	MoveToEx (hDC, (int) (width * 0.05), (int) (height * 0.25), 0);
-	LineTo (hDC, (int) (width * 0.95), (int) (height * 0.25));
+	skp->SetPen(GetDefaultPen(0));
+	skp->MoveTo((int)(width * 0.05), (int)(height * 0.25));
+	skp->LineTo((int)(width * 0.95), (int)(height * 0.25));
 
 	// Draw GNC
-	if (screen == PROG_GNC) {
-		TextOut(hDC, width / 2, (int) (height * 0.3), "Guidance, Navigation & Control", 30);
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.4), "Velocity:", 9);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.45), "Vert. Velocity:", 15);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.5), "Altitude:", 9);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.6), "Apoapsis Alt.:", 14);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.65), "Periapsis Alt.:", 15);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.7), "Inclination:", 12);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.8), "Latitude:", 9);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.85), "Longitude:", 10);
+	if (screen == m_buttonPages.page.GNC) {
+		skp->Text(width / 2, (int)(height * 0.3), "Guidance, Navigation & Control", 30);
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->Text((int)(width * 0.1), (int)(height * 0.4), "Velocity:", 9);
+		skp->Text((int)(width * 0.1), (int)(height * 0.45), "Vert. Velocity:", 15);
+		skp->Text((int)(width * 0.1), (int)(height * 0.5), "Altitude:", 9);
+		skp->Text((int)(width * 0.1), (int)(height * 0.6), "Apoapsis Alt.:", 14);
+		skp->Text((int)(width * 0.1), (int)(height * 0.65), "Periapsis Alt.:", 15);
+		skp->Text((int)(width * 0.1), (int)(height * 0.7), "Inclination:", 12);
+		skp->Text((int)(width * 0.1), (int)(height * 0.8), "Latitude:", 9);
+		skp->Text((int)(width * 0.1), (int)(height * 0.85), "Longitude:", 10);
 
 		OBJHANDLE planet;
 		ELEMENTS elem;
-		char planetName[255];
-		VECTOR3 vel, hvel;
-		double vvel = 0, apDist, peDist, lat, lon, radius;
+		MATRIX3 Rot;
+		VECTOR3 pos, vel;
+		double vvel, apDist, peDist, lat, lon, radius, alt, R_E;
 
-		if (saturn) {
-			planet = saturn->GetGravityRef();
-			saturn->GetRelativeVel(planet, vel); 
-			if (saturn->GetHorizonAirspeedVector(hvel)) {
-				vvel = hvel.y * 3.2808399;
-			}
-			saturn->GetApDist(apDist);
-			saturn->GetPeDist(peDist);
-			saturn->GetEquPos(lon, lat, radius);
-			saturn->GetElements(planet, elem, 0, 0, FRAME_EQU);
-		} else if (lem) {
-			planet = lem->GetGravityRef();
-			lem->GetRelativeVel(planet, vel); 
-			if (lem->GetHorizonAirspeedVector(hvel)) {
-				vvel = hvel.y * 3.2808399;
-			}
-			lem->GetApDist(apDist);
-			lem->GetPeDist(peDist);
-			lem->GetEquPos(lon, lat, radius);
-			lem->GetElements(planet, elem, 0, 0, FRAME_EQU);
+		//We have to do a lot of math ourselves here because Orbiter gives parameters relative to the closest body, not relative to an input body
+		planet = AGCGravityRef(our_vessel);
+		our_vessel->GetRelativePos(planet, pos);
+		our_vessel->GetRelativeVel(planet, vel);
+		vvel = dotp(vel, unit(pos));
+		oapiGetRotationMatrix(planet, &Rot);
+		pos = tmul(Rot, pos);
+		radius = length(pos);
+		lon = atan2(pos.z, pos.x);
+		lat = asin(pos.y / radius);
+
+		our_vessel->GetElements(planet, elem, 0, 0, FRAME_EQU);
+		apDist = (1.0 + elem.e)*elem.a;
+		peDist = (1.0 - elem.e)*elem.a;
+
+		if (planet == oapiGetGbodyByName("Earth"))
+		{
+			R_E = 6.373338e6;
 		}
-
-		oapiGetObjectName(planet, planetName, 16);
-		if (strcmp(planetName, "Earth") == 0) {
-			apDist -= 6.373338e6;
-			peDist -= 6.373338e6;
-		} else {
-			apDist -= 1.73809e6;
-			peDist -= 1.73809e6;
+		else
+		{
+			R_E = 1.73809e6; //TBD: Get landing site radius from RTCC?
 		}
+		//Convert radii to altitudes
+		apDist -= R_E;
+		peDist -= R_E;
+		alt = radius - R_E;
 
-		SetTextAlign (hDC, TA_RIGHT);
+		skp->SetTextAlign(oapi::Sketchpad::RIGHT);
 		sprintf(buffer, "%.0lf ft/s", length(vel) * 3.2808399);
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.4), buffer, strlen(buffer));
-		sprintf(buffer, "%.0lf ft/s", vvel);
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.45), buffer, strlen(buffer));
-		if(saturn){ sprintf(buffer, "%.1lf nm  ", saturn->GetAltitude() * 0.000539957); }
-		if(lem){    sprintf(buffer, "%.1lf nm  ", lem->GetAltitude() * 0.000539957); }
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.5), buffer, strlen(buffer));
+		skp->Text((int)(width * 0.9), (int)(height * 0.4), buffer, strlen(buffer));
+		sprintf(buffer, "%.0lf ft/s", vvel * 3.2808399);
+		skp->Text((int)(width * 0.9), (int)(height * 0.45), buffer, strlen(buffer));
+		sprintf(buffer, "%.1lf nm  ", alt * 0.000539957);
+		skp->Text((int)(width * 0.9), (int)(height * 0.5), buffer, strlen(buffer));
 		sprintf(buffer, "%.1lf nm  ", apDist * 0.000539957);
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.6), buffer, strlen(buffer));
+		skp->Text((int)(width * 0.9), (int)(height * 0.6), buffer, strlen(buffer));
 		sprintf(buffer, "%.1lf nm  ", peDist * 0.000539957);
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.65), buffer, strlen(buffer));
+		skp->Text((int)(width * 0.9), (int)(height * 0.65), buffer, strlen(buffer));
 		sprintf(buffer, "%.2lf°   ", elem.i * DEG);
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.7), buffer, strlen(buffer));
+		skp->Text((int)(width * 0.9), (int)(height * 0.7), buffer, strlen(buffer));
 		sprintf(buffer, "%.2lf°   ", lat * DEG);
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.8), buffer, strlen(buffer));
+		skp->Text((int)(width * 0.9), (int)(height * 0.8), buffer, strlen(buffer));
 		sprintf(buffer, "%.2lf°   ", lon * DEG);
-		TextOut(hDC, (int) (width * 0.9), (int) (height * 0.85), buffer, strlen(buffer));
+		skp->Text((int)(width * 0.9), (int)(height * 0.85), buffer, strlen(buffer));
 
 		if (g_Data.killrot) {
-			SetTextColor (hDC, RGB(255, 0, 0));
-			SetTextAlign (hDC, TA_CENTER);
-			TextOut(hDC, width / 2, (int) (height * 0.9), "*** KILL ROTATION ACTIVE ***", 28);
+			skp->SetTextColor(RGB(255, 0, 0));
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text(width / 2, (int)(height * 0.9), "*** KILL ROTATION ACTIVE ***", 28);
 		}
 
-	//Draw Socket details.
+		char buffer2[100];
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->SetTextColor(RGB(128, 128, 128));
+		oapiGetObjectName(planet, buffer2, 100);
+		sprintf(buffer, "Reference: %s", buffer2);
+		skp->Text((int)(width * 0.05), (int)(height * 0.95), buffer, strlen(buffer));
 	}
-	else if (screen == PROG_SOCK) {
-		TextOut(hDC, width / 2, (int) (height * 0.3), "Socket details", 14);
-		sprintf(buffer, "Socket: %i", close_Socket);
-		TextOut(hDC, width / 2, (int) (height * 0.4), buffer, strlen(buffer));
-	}
+
 	// Draw ECS
-	else if (screen == PROG_ECS) {
-		TextOut(hDC, width / 2, (int) (height * 0.3), "Environmental Control System", 28);
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.4), "Crew status:", 12);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.45),  "Crew number:", 12);
+	else if (screen == m_buttonPages.page.ECS) {
+		skp->Text(width / 2, (int)(height * 0.3), "Environmental Control System", 28);
 
-		ECSStatus ecs;
-		saturn->GetECSStatus(ecs);
+		if (saturn)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.4), "Crew status:", 12);
+			skp->Text((int)(width * 0.1), (int)(height * 0.45), "Crew number:", 12);
 
-		SetTextAlign (hDC, TA_CENTER);
-		if (ecs.crewStatus == ECS_CREWSTATUS_OK) {
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.4), "OK", 2);	
-		} else if (ecs.crewStatus == ECS_CREWSTATUS_CRITICAL) {
-			SetTextColor (hDC, RGB(255, 255, 0));
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.4), "CRITICAL", 8);	
-			SetTextColor (hDC, RGB(0, 255, 0));
-		} else {
-			SetTextColor (hDC, RGB(255, 0, 0));
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.4), "DEAD", 4);	
-			SetTextColor (hDC, RGB(0, 255, 0));
+			ECSStatus ecs;
+			saturn->GetECSStatus(ecs);
+
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			if (ecs.crewStatus == ECS_CREWSTATUS_OK) {
+				skp->Text((int)(width * 0.6), (int)(height * 0.4), "OK", 2);
+			}
+			else if (ecs.crewStatus == ECS_CREWSTATUS_CRITICAL) {
+				skp->SetTextColor(RGB(255, 255, 0));
+				skp->Text((int)(width * 0.6), (int)(height * 0.4), "CRITICAL", 8);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else if (ecs.crewStatus == ECS_CREWSTATUS_CRITICAL_CO2) {
+				skp->SetTextColor(RGB(255, 255, 0));
+				skp->Text((int)(width * 0.6), (int)(height * 0.4), "CRITICAL CO2", 12);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else {
+				skp->SetTextColor(RGB(255, 0, 0));
+				skp->Text((int)(width * 0.6), (int)(height * 0.4), "DEAD", 4);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+
+			sprintf(buffer, "%d", ecs.crewNumber);
+			skp->Text((int)(width * 0.6), (int)(height * 0.45), buffer, strlen(buffer));
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.8), "UCD Percentage:", 16);
+
+			if (ecs.UCTAStatus >= 95.0)
+			{
+				skp->SetTextColor(RGB(255, 0, 0));
+				skp->Text((int)(width * 0.6), (int)(height * 0.8), "FULL", 4);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else if (ecs.UCTAStatus >= 85.0)
+			{
+				skp->SetTextColor(RGB(255, 255, 0));
+				sprintf(buffer, "%.2f%%", ecs.UCTAStatus);
+				skp->Text((int)(width * 0.6), (int)(height * 0.8), buffer, strlen(buffer));
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else
+			{
+				sprintf(buffer, "%.2f%%", ecs.UCTAStatus);
+				skp->Text((int)(width * 0.6), (int)(height * 0.8), buffer, strlen(buffer));
+			}
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.9), "CSM O2 Hose:", 12);
+
+			if (ecs.CSMO2HoseConnected)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.9), "Connected", 9);
+			}
+			else
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.9), "Disconnected", 12);
+			}
+
+		}
+		else if (lem)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.4), "Crew status:", 12);
+			skp->Text((int)(width * 0.1), (int)(height * 0.45), "Crew number:", 12);
+			skp->Text((int)(width * 0.1), (int)(height * 0.5), "CDR:", 4);
+			skp->Text((int)(width * 0.1), (int)(height * 0.55), "LMP:", 4);
+
+			LEMECSStatus ecs;
+			lem->GetECSStatus(ecs);
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.8), "UCD Percentage:", 16);
+
+			if (ecs.UCTAStatus >= 95.0)
+			{
+				skp->SetTextColor(RGB(255, 0, 0));
+				skp->Text((int)(width * 0.6), (int)(height * 0.8), "FULL", 4);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else if (ecs.UCTAStatus >= 85.0)
+			{
+				skp->SetTextColor(RGB(255, 255, 0));
+				sprintf(buffer, "%.2f%%", ecs.UCTAStatus);
+				skp->Text((int)(width * 0.6), (int)(height * 0.8), buffer, strlen(buffer));
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else
+			{
+				sprintf(buffer, "%.2f%%", ecs.UCTAStatus);
+				skp->Text((int)(width * 0.6), (int)(height * 0.8), buffer, strlen(buffer));
+			}
+
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			if (ecs.crewStatus == ECS_CREWSTATUS_OK) {
+				skp->Text((int)(width * 0.7), (int)(height * 0.4), "OK", 2);
+			}
+			else if (ecs.crewStatus == ECS_CREWSTATUS_CRITICAL) {
+				skp->SetTextColor(RGB(255, 255, 0));
+				skp->Text((int)(width * 0.7), (int)(height * 0.4), "CRITICAL", 8);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else if (ecs.crewStatus == ECS_CREWSTATUS_CRITICAL_CO2) {
+				skp->SetTextColor(RGB(255, 255, 0));
+				skp->Text((int)(width * 0.7), (int)(height * 0.4), "CRITICAL CO2", 12);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+			else {
+				skp->SetTextColor(RGB(255, 0, 0));
+				skp->Text((int)(width * 0.7), (int)(height * 0.4), "DEAD", 4);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+
+			sprintf(buffer, "%d", ecs.crewNumber);
+			skp->Text((int)(width * 0.7), (int)(height * 0.45), buffer, strlen(buffer));
+
+			if (ecs.cdrStatus == 0)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.5), "In Cabin", 8);
+			}
+			else if (ecs.cdrStatus == 1)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.5), "Suited (Helmet/Gloves On)", 25);
+			}
+			else if (ecs.cdrStatus == 2)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.5), "EVA", 3);
+			}
+			else if (ecs.cdrStatus == 3)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.5), "PLSS", 4);
+			}
+			else
+			{
+				skp->SetTextColor(RGB(255, 255, 0));
+				skp->Text((int)(width * 0.6), (int)(height * 0.5), "Suited (Helmet/Gloves Off)", 26);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+
+
+			if (ecs.lmpStatus == 0)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.55), "In Cabin", 8);
+			}
+			else if (ecs.lmpStatus == 1)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.55), "Suited (Helmet/Gloves On)", 25);
+			}
+			else if (ecs.lmpStatus == 2)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.55), "EVA", 3);
+			}
+			else if (ecs.lmpStatus == 3)
+			{
+				skp->Text((int)(width * 0.6), (int)(height * 0.55), "PLSS", 4);
+			}
+			else
+			{
+				skp->SetTextColor(RGB(255, 255, 0));
+				skp->Text((int)(width * 0.6), (int)(height * 0.55), "Suited (Helmet/Gloves Off)", 26);
+				skp->SetTextColor(RGB(0, 255, 0));
+			}
+		}
+		else
+		{
+			skp->Text(width / 2, (int)(height * 0.4), "Unsupported vehicle", 19);
+		}
+	}
+
+	// Draw ECS Debug
+	else if (screen == m_buttonPages.page.ECSDBG) {
+		skp->Text(width / 2, (int)(height * 0.3), "ECS Debugging", 28);
+
+		if (saturn)
+		{
+			ECSStatus ecs;
+			saturn->GetECSStatus(ecs);
+
+			skp->Text((int)(width * 0.5), (int)(height * 0.4), "Glycol Coolant Loops", 20);
+			skp->Text((int)(width * 0.6), (int)(height * 0.5), "Prim.", 5);
+			skp->Text((int)(width * 0.8), (int)(height * 0.5), "Sec.", 4);
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.5), "Heating:", 8);
+			skp->Text((int)(width * 0.1), (int)(height * 0.55), "Actual:", 7);
+			skp->Text((int)(width * 0.1), (int)(height * 0.6), "Test:", 5);
+			skp->Text((int)(width * 0.1), (int)(height * 0.675), "Total:", 6);
+
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			sprintf(buffer, "%.0lfW", ecs.PrimECSHeating);
+			skp->Text((int)(width * 0.6), (int)(height * 0.55), buffer, strlen(buffer));
+			sprintf(buffer, "%.0lfW", ecs.PrimECSTestHeating);
+			skp->Text((int)(width * 0.6), (int)(height * 0.6), buffer, strlen(buffer));
+			sprintf(buffer, "%.0lfW", ecs.PrimECSHeating + ecs.PrimECSTestHeating);
+			skp->Text((int)(width * 0.6), (int)(height * 0.675), buffer, strlen(buffer));
+			sprintf(buffer, "%.0lfW", ecs.SecECSHeating);
+			skp->Text((int)(width * 0.8), (int)(height * 0.55), buffer, strlen(buffer));
+			sprintf(buffer, "%.0lfW", ecs.SecECSTestHeating);
+			skp->Text((int)(width * 0.8), (int)(height * 0.6), buffer, strlen(buffer));
+			sprintf(buffer, "%.0lfW", ecs.SecECSHeating + ecs.SecECSTestHeating);
+			skp->Text((int)(width * 0.8), (int)(height * 0.675), buffer, strlen(buffer));
+
+			skp->MoveTo((int)(width * 0.5), (int)(height * 0.65));
+			skp->LineTo((int)(width * 0.9), (int)(height * 0.65));
 		}
 
-		sprintf(buffer, "%d", ecs.crewNumber);
-		TextOut(hDC, (int) (width * 0.7), (int) (height * 0.45), buffer, strlen(buffer)); 
-
-		TextOut(hDC, (int) (width * 0.5), (int) (height * 0.525), "Glycol Coolant Loops", 20);
-		TextOut(hDC, (int) (width * 0.6), (int) (height * 0.6), "Prim.", 5);
-		TextOut(hDC, (int) (width * 0.8), (int) (height * 0.6), "Sec.", 4);
-
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.6), "Heating:", 8);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.65), "Actual:", 7);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.7), "Test:", 5);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.8), "Total:", 6);
-
-		SetTextAlign (hDC, TA_CENTER);
-		sprintf(buffer, "%.0lfW", ecs.PrimECSHeating);
-		TextOut(hDC, (int) (width * 0.6), (int) (height * 0.65), buffer, strlen(buffer));
-		sprintf(buffer, "%.0lfW", ecs.PrimECSTestHeating);
-		TextOut(hDC, (int) (width * 0.6), (int) (height * 0.7), buffer, strlen(buffer));
-		sprintf(buffer, "%.0lfW", ecs.PrimECSHeating + ecs.PrimECSTestHeating);
-		TextOut(hDC, (int) (width * 0.6), (int) (height * 0.8), buffer, strlen(buffer));
-		sprintf(buffer, "%.0lfW", ecs.SecECSHeating);
-		TextOut(hDC, (int) (width * 0.8), (int) (height * 0.65), buffer, strlen(buffer));
-		sprintf(buffer, "%.0lfW", ecs.SecECSTestHeating);
-		TextOut(hDC, (int) (width * 0.8), (int) (height * 0.7), buffer, strlen(buffer));
-		sprintf(buffer, "%.0lfW", ecs.SecECSHeating + ecs.SecECSTestHeating);
-		TextOut(hDC, (int) (width * 0.8), (int) (height * 0.8), buffer, strlen(buffer));
-
-		MoveToEx (hDC, (int) (width * 0.5), (int) (height * 0.775), 0);
-		LineTo (hDC, (int) (width * 0.9), (int) (height * 0.775));
-	// Draw IMFD
-	} else if (screen == PROG_IMFD) {
-		TextOut(hDC, width / 2, (int) (height * 0.3), "IMFD Burn Data", 14);
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.35), "Status:", 7);
-		SetTextAlign (hDC, TA_CENTER);
-		if (g_Data.isRequestingManually && saturn->GetIMFDClient()->IsBurnDataValid()) {
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.35), "REQUESTING", 10);	
-		} else if ( g_Data.isRequestingManually && !saturn->GetIMFDClient()->IsBurnDataValid()) {
-			SetTextColor (hDC, RGB(255, 0, 0));
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.35), "NO DATA", 7);	
-			SetTextColor (hDC, RGB(0, 255, 0));
-		} else {
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.35), "NONE", 4);
+		else
+		{
+			skp->Text(width / 2, (int)(height * 0.4), "Unsupported vehicle", 19);
 		}
-		if (saturn->GetIMFDClient()->IsBurnDataValid() && g_Data.isRequestingManually) {
-			IMFD_BURN_DATA bd = saturn->GetIMFDClient()->GetBurnData();
-			if (bd.p30mode && !bd.impulsive) {
-				SetTextAlign (hDC, TA_LEFT);
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.45), "GET Ignition:", 13);
+	}
 
-				SetTextAlign (hDC, TA_RIGHT);				
-				mt = ((bd.IgnMJD - oapiGetSimMJD()) * 24. * 3600.) + saturn->GetMissionTime();
-				secs = abs((int) mt);
-				hours = (secs / 3600);
-				secs -= (hours * 3600);
-				minutes = (secs / 60);
-				secs -= 60 * minutes;
-				if (mt < 0)
-					sprintf(buffer, "-%d:%02d:%02d", hours, minutes, secs);
-				else
-					sprintf(buffer, "%d:%02d:%02d", hours, minutes, secs);
-				TextOut(hDC, (int) (width * 0.9), (int) (height * 0.45), buffer, strlen(buffer));
+	// Draw IU Page
+	else if (screen == m_buttonPages.page.IU) {
+		skp->Text(width / 2, (int)(height * 0.3), "IU Uplink Data", 14);
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->Text((int)(width * 0.1), (int)(height * 0.35), "Type:", 5);
 
-				SetTextAlign (hDC, TA_LEFT);
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.5), "dV x:", 5);
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.55), "dV y:", 5);
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.6), "dV z:", 5);
+		if (g_Data.iuUplinkType == DCSUPLINK_SWITCH_SELECTOR)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "Switch Selector", 15);
 
-				SetTextAlign (hDC, TA_RIGHT);				
-				sprintf(buffer, "%.1lf ft/s", bd._dV_LVLH.x * FPS);
-				TextOut(hDC, (int) (width * 0.9), (int) (height * 0.5), buffer, strlen(buffer));
-				sprintf(buffer, "%.1lf ft/s", bd._dV_LVLH.y * FPS);
-				TextOut(hDC, (int) (width * 0.9), (int) (height * 0.55), buffer, strlen(buffer));
-				sprintf(buffer, "%.1lf ft/s", bd._dV_LVLH.z * FPS);
-				TextOut(hDC, (int) (width * 0.9), (int) (height * 0.6), buffer, strlen(buffer));
-			} else {
-				SetTextAlign (hDC, TA_CENTER);
-				SetTextColor (hDC, RGB(255, 0, 0));
-				TextOut(hDC, (int) (width * 0.5), (int) (height * 0.5), "IMFD not in P30 Mode", 20);
-				SetTextColor (hDC, RGB(0, 255, 0));
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.45), "1: Stage:", 9);
+
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			if (g_Data.iuUplinkSwitSelStage == 0)
+			{
+				skp->Text((int)(width * 0.7), (int)(height * 0.45), "IU", 2);
+			}
+			else if (g_Data.iuUplinkSwitSelStage == 1)
+			{
+				skp->Text((int)(width * 0.7), (int)(height * 0.45), "S-I", 3);
+			}
+			else if (g_Data.iuUplinkSwitSelStage == 2)
+			{
+				skp->Text((int)(width * 0.7), (int)(height * 0.45), "S-II", 4);
+			}
+			else if (g_Data.iuUplinkSwitSelStage == 3)
+			{
+				skp->Text((int)(width * 0.7), (int)(height * 0.45), "S-IVB", 5);
+			}
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.5), "2: Channel:", 11);
+
+			sprintf(buffer, "%d", g_Data.iuUplinkSwitSelChannel);
+			skp->Text((int)(width * 0.7), (int)(height * 0.5), buffer, strlen(buffer));
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_TIMEBASE_UPDATE)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "Timebase Update", 15);
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.45), "1: Delta T:", 11);
+
+			sprintf(buffer, "%+.1f s", g_Data.iuUplinkTimebaseUpdateTime);
+			skp->Text((int)(width * 0.7), (int)(height * 0.45), buffer, strlen(buffer));
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_LM_ABORT)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "LM Abort (Apollo 5)", 19);
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_TDE_ENABLE)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "TD&E Enable", 11);
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_RESTART_MANEUVER_ENABLE)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "Restart Maneuver Enable", 23);
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_TIMEBASE_8_ENABLE)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "Timebase 8 Enable", 17);
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_EVASIVE_MANEUVER_ENABLE)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "Evasive Yaw Mnvr Enable", 23);
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_EXECUTE_COMM_MANEUVER)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "Execute Comm Maneuver", 21);
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_SIVBIU_LUNAR_IMPACT)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "S-IVB/IU Lunar Impact", 21);
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.45), "1: TIG:", 7);
+			skp->Text((int)(width * 0.1), (int)(height * 0.5), "2: BT:", 6);
+			skp->Text((int)(width * 0.1), (int)(height * 0.55), "3: Pitch:", 9);
+			skp->Text((int)(width * 0.1), (int)(height * 0.6), "4: Yaw:", 7);
+
+			sprintf(buffer, "TB8+%.0f s", g_Data.iuUplinkTIG);
+			skp->Text((int)(width * 0.7), (int)(height * 0.45), buffer, strlen(buffer));
+			sprintf(buffer, "%.1f s", g_Data.iuUplinkDT);
+			skp->Text((int)(width * 0.7), (int)(height * 0.5), buffer, strlen(buffer));
+			sprintf(buffer, "%.01f°", g_Data.iuUplinkPitch*DEG);
+			skp->Text((int)(width * 0.7), (int)(height * 0.55), buffer, strlen(buffer));
+			sprintf(buffer, "%.01f°", g_Data.iuUplinkYaw*DEG);
+			skp->Text((int)(width * 0.7), (int)(height * 0.6), buffer, strlen(buffer));
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_REMOVE_INHIBIT_MANEUVER4)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.7), (int)(height * 0.35), "Remove Inhibit Mnv. 4", 21);
+		}
+		else if (g_Data.iuUplinkType == DCSUPLINK_GENERALIZED_MANEUVER)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * 0.65), (int)(height * 0.35), "SIB Generalized Maneuver", 24);
+
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.1), (int)(height * 0.45), "1: Type", 7);
+
+			switch (g_Data.iuUplinkGenManType)
+			{
+			case 0:
+				skp->Text((int)(width * 0.5), (int)(height * 0.45), "Local Reference", 15);
+				break;
+			case 1:
+				skp->Text((int)(width * 0.5), (int)(height * 0.45), "Inertial Reference", 18);
+				break;
+			case 2:
+				skp->Text((int)(width * 0.5), (int)(height * 0.45), "Return to Timeline", 18);
+				break;
+			case 3:
+				skp->Text((int)(width * 0.5), (int)(height * 0.45), "Special Maneuver A", 18);
+				break;
+			case 4:
+				skp->Text((int)(width * 0.5), (int)(height * 0.45), "Special Maneuver B", 18);
+				break;
+			}
+
+			skp->Text((int)(width * 0.1), (int)(height * 0.5), "2: Time", 7);
+
+			sprintf(buffer, "TB4+%.0f s", g_Data.iuUplinkTIG);
+			skp->Text((int)(width * 0.5), (int)(height * 0.5), buffer, strlen(buffer));
+
+			if (g_Data.iuUplinkGenManType == 0 || g_Data.iuUplinkGenManType == 1)
+			{
+				skp->Text((int)(width * 0.1), (int)(height * 0.55), "3: Attitude", 11);
+
+				sprintf(buffer, "%.1f %.1f %.1f", g_Data.iuUplinkGenManAtt.x*DEG, g_Data.iuUplinkGenManAtt.y*DEG, g_Data.iuUplinkGenManAtt.z*DEG);
+				skp->Text((int)(width * 0.5), (int)(height * 0.55), buffer, strlen(buffer));
 			}
 		}
 
-		SetTextAlign (hDC, TA_CENTER);
-		TextOut(hDC, width / 2, (int) (height * 0.7), "S-IVB Burn Program", 18);
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.75), "Status:", 7);
+		skp->SetTextAlign(oapi::Sketchpad::CENTER);
+		skp->Text(width / 2, (int)(height * 0.75), "IU Uplink Result", 16);
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->Text((int)(width * 0.1), (int)(height * 0.8), "Status:", 7);
 
-		SetTextAlign (hDC, TA_CENTER);
-		if (g_Data.progState == PROGSTATE_NONE) {
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.75), "IDLE", 4);
-
-		} else if (g_Data.progState == PROGSTATE_TLI_REQUESTING) {
-			SetTextColor (hDC, RGB(255, 255, 0));
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.75), "REQUESTING", 10);
-			SetTextColor (hDC, RGB(0, 255, 0));
-
-		} else if (g_Data.progState == PROGSTATE_TLI_WAITING) {
-			SetTextColor (hDC, RGB(255, 255, 0));
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.75), "WAITING", 7);
-			SetTextColor (hDC, RGB(0, 255, 0));
-
-		} else if (g_Data.progState == PROGSTATE_TLI_RUNNING) {
-			SetTextColor (hDC, RGB(255, 255, 0));
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.75), "RUNNING", 7);
-			SetTextColor (hDC, RGB(0, 255, 0));
-
-		} else if (g_Data.progState == PROGSTATE_TLI_ERROR) {
-			SetTextColor (hDC, RGB(255, 0, 0));
-			TextOut(hDC, (int) (width * 0.7), (int) (height * 0.75), "ERROR", 5);
-			TextOut(hDC, (int) (width * 0.5), (int) (height * 0.8), g_Data.errorMessage, strlen(g_Data.errorMessage));
-			SetTextColor (hDC, RGB(0, 255, 0));
+		skp->SetTextAlign(oapi::Sketchpad::CENTER);
+		if (g_Data.iuUplinkResult == 1)
+		{
+			skp->Text((int)(width * 0.7), (int)(height * 0.8), "Uplink accepted", 15);
 		}
-		if (g_Data.progState == PROGSTATE_TLI_WAITING || g_Data.progState == PROGSTATE_TLI_RUNNING) {
-			SetTextAlign (hDC, TA_LEFT);
-			if (g_Data.burnData.IgnMJD != 0) {
-				if (oapiGetSimMJD() < g_Data.burnData.IgnMJD) {
-					TextOut(hDC, (int) (width * 0.1), (int) (height * 0.8), "Time to Ignition:", 17);
-					sprintf(buffer, "%.0lf s", (oapiGetSimMJD() - g_Data.burnData.IgnMJD) * 24. * 3600.);
-				} else {
-					TextOut(hDC, (int) (width * 0.1), (int) (height * 0.8), "Remaining Burn Time:", 20);
-					sprintf(buffer, "%.0lf s", g_Data.burnData.BT - ((oapiGetSimMJD() - g_Data.burnData.IgnMJD) * 24. * 3600.));
-				}
-				SetTextAlign (hDC, TA_RIGHT);
-				TextOut(hDC, (int) (width * 0.9), (int) (height * 0.8), buffer, strlen(buffer));
-			}
+		else if (g_Data.iuUplinkResult == 2)
+		{
+			skp->Text((int)(width * 0.7), (int)(height * 0.8), "Vessel has no IU", 16);
 		}
+		else if (g_Data.iuUplinkResult == 3)
+		{
+			skp->Text((int)(width * 0.7), (int)(height * 0.8), "Uplink rejected", 15);
+		}
+
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->SetTextColor(RGB(128, 128, 128));
+		if (g_Data.uplinkVessel)
+		{
+			oapiGetObjectName(g_Data.uplinkVessel->GetHandle(), buffer, 100);
+		}
+		else
+		{
+			sprintf(buffer, "No Target!");
+		}
+		skp->Text((int)(width * 0.05), (int)(height * 0.95), buffer, strlen(buffer));
 	}
 	//Draw Telemetry
-	else if (screen == PROG_TELE) {
-		SetTextAlign (hDC, TA_LEFT);
+	else if (screen == m_buttonPages.page.TELE) {
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
 		sprintf(buffer, "Telemetry: %s", debugWinsock);
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.30), "Telemetry:", 10);
-		TextOut(hDC, (int) (width * 0.6), (int) (height * 0.30), debugWinsock, strlen(debugWinsock));
-		TextOut(hDC, (int) (width * 0.1), (int) (height * 0.35), "IMFD Burn Data:", 15);
-		if (saturn){
-			if ( g_Data.isRequestingManually && saturn->GetIMFDClient()->IsBurnDataValid()) {
-				TextOut(hDC, (int) (width * 0.6), (int) (height * 0.35), "REQUESTING", 10);
-			} else if ( g_Data.isRequestingManually && !saturn->GetIMFDClient()->IsBurnDataValid()) {
-				SetTextColor (hDC, RGB(255, 0, 0));
-				TextOut(hDC, (int) (width * 0.6), (int) (height * 0.35), "NO DATA", 7);	
-				SetTextColor (hDC, RGB(0, 255, 0));
-			} else {
-				TextOut(hDC, (int) (width * 0.6), (int) (height * 0.35), "NONE", 4);
-			}
-		} else {
-			TextOut(hDC, (int) (width * 0.6), (int) (height * 0.35), "N/A", 3);
-		}
-		if (g_Data.hasError) {
-			if (saturn && saturn->GetIMFDClient()->IsBurnDataValid()) {
-				IMFD_BURN_DATA bd = saturn->GetIMFDClient()->GetBurnData();				
-				if (!bd.p30mode || bd.impulsive)
-					g_Data.errorMessage ="IMFD not in Off-Axis, P30 Mode";
-				else if (bd.LAP_MJD==0.0)
-					g_Data.errorMessage ="IMFD does not have Lambert Data";
-			} else {
-				g_Data.errorMessage ="IMFD data not available";
-			}
-			SetTextAlign (hDC, TA_CENTER);
-			SetTextColor (hDC, RGB(255, 0, 0));
-			TextOut(hDC, width / 2, (int) (height * 0.45), "ERROR", 5);
-			TextOut(hDC, width / 2, (int) (height * 0.5), g_Data.errorMessage, strlen(g_Data.errorMessage));
-		} else if (g_Data.uplinkDataReady == 1 || g_Data.updateClockReady == 1) {
+		skp->Text((int)(width * 0.1), (int)(height * 0.30), "Telemetry:", 10);
+		skp->Text((int)(width * 0.6), (int)(height * 0.30), debugWinsock, strlen(debugWinsock));
+
+		if (g_Data.uplinkDataReady == 1 || g_Data.updateClockReady == 1) {
 			if (lem) {
-				SetTextAlign (hDC, TA_CENTER);
+				skp->SetTextAlign(oapi::Sketchpad::CENTER);
 				sprintf(buffer, "Checklist");
-				TextOut(hDC, width / 2, (int) (height * 0.45), buffer, strlen(buffer));
-				SetTextAlign (hDC, TA_LEFT);
+				skp->Text(width / 2, (int)(height * 0.45), buffer, strlen(buffer));
+				skp->SetTextAlign(oapi::Sketchpad::LEFT);
 				sprintf(buffer, "LGC: IDLE (P00 DESIRED)");
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.55), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.1), (int)(height * 0.55), buffer, strlen(buffer));
 				sprintf(buffer, "P12: UPDATA LINK - DATA (down)");
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.60), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.1), (int)(height * 0.60), buffer, strlen(buffer));
 				sprintf(buffer, "P11: UP DATA LINK CB - IN");
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.65), buffer, strlen(buffer));
-				SetTextAlign (hDC, TA_CENTER);				
+				skp->Text((int)(width * 0.1), (int)(height * 0.65), buffer, strlen(buffer));
+				skp->SetTextAlign(oapi::Sketchpad::CENTER);
 			} else {
-				SetTextAlign (hDC, TA_CENTER);
+				skp->SetTextAlign(oapi::Sketchpad::CENTER);
 				sprintf(buffer, "Checklist");
-				TextOut(hDC, width / 2, (int) (height * 0.45), buffer, strlen(buffer));
-				SetTextAlign (hDC, TA_LEFT);
+				skp->Text(width / 2, (int)(height * 0.45), buffer, strlen(buffer));
+				skp->SetTextAlign(oapi::Sketchpad::LEFT);
 				sprintf(buffer, "DSKY - V37E 00E");
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.55), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.1), (int)(height * 0.55), buffer, strlen(buffer));
 				sprintf(buffer, "UPTLM CM - ACCEPT (up)   2, 122");
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.60), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.1), (int)(height * 0.60), buffer, strlen(buffer));
 				sprintf(buffer, "UP TLM - DATA (up)            3");
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.65), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.1), (int)(height * 0.65), buffer, strlen(buffer));
 				sprintf(buffer, "PCM BIT RATE - HIGH (up)      3");
-				TextOut(hDC, (int) (width * 0.1), (int) (height * 0.7), buffer, strlen(buffer));
-				SetTextAlign (hDC, TA_CENTER);
+				skp->Text((int)(width * 0.1), (int)(height * 0.7), buffer, strlen(buffer));
+				skp->SetTextAlign(oapi::Sketchpad::CENTER);
 			}
 			if (g_Data.uplinkDataReady == 1) {
 				if (g_Data.uplinkDataType == UPLINK_SV)
 					sprintf(buffer, "Press SV to start upload");
-				else if (g_Data.uplinkDataType == UPLINK_P30)
-					sprintf(buffer, "Press P30 to start upload");
-				else if (g_Data.uplinkDataType == UPLINK_P31)
-					sprintf(buffer, "Press P31 to start upload");
 			}
 			else
 				sprintf(buffer, "Press CLK to start upload");
-			TextOut(hDC, width / 2, (int) (height * 0.8), buffer, strlen(buffer));
+			skp->Text(width / 2, (int)(height * 0.8), buffer, strlen(buffer));
 		}
 		else if(g_Data.uplinkDataReady == 2) {
 			double linepos = 0.4;
-			SetTextAlign (hDC, TA_LEFT);
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
 			sprintf(buffer, "304   %ld", g_Data.emem[0]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "305   %ld", g_Data.emem[1]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "306   %ld", g_Data.emem[2]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "307   %ld", g_Data.emem[3]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "310   %ld", g_Data.emem[4]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "311   %ld", g_Data.emem[5]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "312   %ld", g_Data.emem[6]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "313   %ld", g_Data.emem[7]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
-			sprintf(buffer, "314   %ld", g_Data.emem[8]);		
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
+			sprintf(buffer, "314   %ld", g_Data.emem[8]);
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			sprintf(buffer, "315   %ld", g_Data.emem[9]);
-			TextOut(hDC, (int) (width * 0.1), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));		
+			skp->Text((int)(width * 0.1), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			linepos = 0.4;
-			if (g_Data.uplinkDataType != UPLINK_P30) {
-				sprintf(buffer, "316   %ld", g_Data.emem[10]);
-				TextOut(hDC, (int) (width * 0.55), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
-				sprintf(buffer, "317   %ld", g_Data.emem[11]);
-				TextOut(hDC, (int) (width * 0.55), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
-				sprintf(buffer, "320   %ld", g_Data.emem[12]);
-				TextOut(hDC, (int) (width * 0.55), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
-			}
+			sprintf(buffer, "316   %ld", g_Data.emem[10]);
+			skp->Text((int)(width * 0.55), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
+			sprintf(buffer, "317   %ld", g_Data.emem[11]);
+			skp->Text((int)(width * 0.55), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
+			sprintf(buffer, "320   %ld", g_Data.emem[12]);
+			skp->Text((int)(width * 0.55), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			if (g_Data.uplinkDataType >= UPLINK_SV) {
 				sprintf(buffer, "321   %ld", g_Data.emem[13]);
-				TextOut(hDC, (int) (width * 0.55), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.55), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 				sprintf(buffer, "322   %ld", g_Data.emem[14]);
-				TextOut(hDC, (int) (width * 0.55), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.55), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 				sprintf(buffer, "323   %ld", g_Data.emem[15]);
-				TextOut(hDC, (int) (width * 0.55), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.55), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 				sprintf(buffer, "324   %ld", g_Data.emem[16]);
-				TextOut(hDC, (int) (width * 0.55), (int) (height * (linepos+=0.05)), buffer, strlen(buffer));
+				skp->Text((int)(width * 0.55), (int)(height* (linepos += 0.05)), buffer, strlen(buffer));
 			}
 		}
-		SetTextAlign (hDC, TA_LEFT);
-		SetTextColor (hDC, RGB(128, 128, 128));
+		else if (g_Data.uplinkDataReady == 3)
+		{
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+
+			if (g_Data.uplinkBuffer.size() > 0)
+			{
+				sprintf(buffer, "Uplink word: %d", g_Data.uplinkBuffer.front());
+				skp->Text((int)(width * 0.1), (int)(height * 0.4), buffer, strlen(buffer));
+			}
+		}
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->SetTextColor(RGB(128, 128, 128));
 		oapiGetObjectName(g_Data.vessel->GetHandle(), buffer, 100);
-		TextOut(hDC, (int) (width * 0.05), (int) (height * 0.95), buffer, strlen(buffer));
-		SetTextAlign (hDC, TA_CENTER);
+		skp->Text((int)(width * 0.05), (int)(height * 0.95), buffer, strlen(buffer));
+		skp->SetTextAlign(oapi::Sketchpad::CENTER);
 		oapiGetObjectName(g_Data.planet, buffer, 100);
-		TextOut(hDC, (int) (width * 0.5), (int) (height * 0.95), buffer, strlen(buffer));
-		SetTextAlign (hDC, TA_RIGHT);
+		skp->Text((int)(width * 0.5), (int)(height * 0.95), buffer, strlen(buffer));
+		skp->SetTextAlign(oapi::Sketchpad::RIGHT);
 		if (g_Data.uplinkSlot == 0) {
 			sprintf(buffer, "This");
 		} else {
 			sprintf(buffer, "Other");
 		}		
-		TextOut(hDC, (int) (width * 0.95), (int) (height * 0.95), buffer, strlen(buffer));
+		skp->Text((int)(width * 0.95), (int)(height * 0.95), buffer, strlen(buffer));
 
 	}
-	else if (screen == PROG_DEBUG)
+	else if (screen == m_buttonPages.page.Debug)
 	{
 
 		if ((strcmp(debugString,debugStringBuffer)!= 0) && (strlen(debugStringBuffer) != 0) && !debug_frozen)
@@ -1538,7 +1436,7 @@ void ProjectApolloMFD::Update (HDC hDC)
 			strcpy(debugString, debugStringBuffer);
 			sprintf(debugStringBuffer,"");
 		}
-		TextOut(hDC, width / 2, (int)(height * 0.3), "Debug Data",10);
+		skp->Text(width / 2, (int)(height * 0.3), "Debug Data", 10);
 		if (strlen(debugString) > 35)
 		{
 			int i = 0;
@@ -1548,115 +1446,288 @@ void ProjectApolloMFD::Update (HDC hDC)
 			{
 				if (strlen(&debugString[i]) > 35)
 				{
-					TextOut(hDC, width / 2, (int) (height * h), &debugString[i], 35);
+					skp->Text(width / 2, (int)(height* h), &debugString[i], 35);
 					i = i + 35;
 					h = h + 0.05;
 				}
 				else
 				{
-					TextOut(hDC, width / 2, (int) (height * h), &debugString[i], strlen(&debugString[i]));
+					skp->Text(width / 2, (int)(height* h), &debugString[i], strlen(&debugString[i]));
 					done = true;
 				}
 			}
 		}
-		else TextOut(hDC, width / 2, (int) (height * 0.4), debugString, strlen(debugString));
+		else skp->Text(width / 2, (int)(height * 0.4), debugString, strlen(debugString));
 	}
 	// Draw LGC Setup screen
-	else if (screen == PROG_LGC) {
-		OBJHANDLE object;
-		VESSEL *vessel;
-		TextOut(hDC, width / 2, (int) (height * 0.3), "LGC Docked Init Data", 20);
+	else if (screen == m_buttonPages.page.LGC) {
+		skp->Text(width / 2, (int)(height * 0.3), "LGC Docked Init Data", 20);
 		// What's our status?
 		if(saturn == NULL){
-			// TextOut(hDC, width / 2, (int) (height * 0.4), "We are in the LM", 16);
-			// We need to find the CM.
-			// In all of the scenarios in which the LM is present and selectable, the CM is already separated from the S4B.
-			object = oapiGetVesselByName("Gumdrop"); // A9
-			if (object == NULL) {
-				object = oapiGetVesselByName("AS-504"); // A9
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("Charlie Brown"); // A10
-			}
-			if (object == NULL) {
-				object = oapiGetVesselByName("AS-505"); // A10
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("Columbia"); // A11
-			}
-			if (object == NULL) {
-				object = oapiGetVesselByName("AS-506"); // A11
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("Yankee Clipper"); // A12
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("Odyssey"); // A13
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("Kitty Hawk"); // A14
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("Endeavour"); // A15
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("Casper"); // A16
-			}
-			if(object == NULL){
-				object = oapiGetVesselByName("America"); // A17
-			}
-			if(object != NULL){
-				vessel = oapiGetVesselInterface(object);
-				// If some jerk names the S4B a CM name instead this will probably screw up, but who would do that?
-				if (!stricmp(vessel->GetClassName(), "ProjectApollo\\Saturn5") ||
-					!stricmp(vessel->GetClassName(), "ProjectApollo/Saturn5") ||
-					!stricmp(vessel->GetClassName(), "ProjectApollo\\Saturn1b") ||
-					!stricmp(vessel->GetClassName(), "ProjectApollo/Saturn1b")) {
-						saturn = (Saturn *)vessel;
-						// Is this a vAGC CM?
-						if(saturn->IsVirtualAGC() == FALSE){
-							TextOut(hDC, width / 2, (int) (height * 0.4), "Only for Virtual AGC mode", 25);
-						}else{
-							// Yes
-							VECTOR3 CMattitude,LMattitude;
-							unsigned short tephem[3]; 
-							// Obtain CM attitude.
-							// It would be better to call GetTotalAttitude() but for some reason VC++ refuses to link it properly. Sigh.
-							CMattitude.x = saturn->imu.Gimbal.X*DEG; // OUTER
-							CMattitude.y = saturn->imu.Gimbal.Y*DEG; // INNER
-							CMattitude.z = saturn->imu.Gimbal.Z*DEG; // MIDDLE
-							// Docking tunnel angle is assumed to be zero.
-							LMattitude.x = 300-CMattitude.x; if(LMattitude.x < 0){ LMattitude.x += 360; }
-							LMattitude.y = 180+CMattitude.y; if(LMattitude.y > 360){ LMattitude.y -= 360; }
-							LMattitude.z = 360-CMattitude.z; if(LMattitude.z < 0){ LMattitude.x += 360; }
-							// We should obtain and print CSM time, but...
-							// the update delay of the MFD makes time correction less than one second a pain at best, so we won't bother for now.
-							// Just initialize from the mission timer.
-							// Obtain TEPHEM
-							tephem[0] = saturn->agc.vagc.Erasable[0][01706];
-							tephem[1] = saturn->agc.vagc.Erasable[0][01707];
-							tephem[2] = saturn->agc.vagc.Erasable[0][01710];
-							sprintf(buffer,"TEPHEM: %05o %05o %05o",tephem[0],tephem[1],tephem[2]);
-							TextOut(hDC, width / 2, (int) (height * 0.4), buffer, strlen(buffer));
-							// Format gimbal angles and print them
-							sprintf(buffer, "CSM O/I/M: %3.2f %3.2f %3.2f", CMattitude.x, CMattitude.y, CMattitude.z);
-							TextOut(hDC, width / 2, (int) (height * 0.45), buffer, strlen(buffer));
-							sprintf(buffer, "LM O/I/M: %3.2f %3.2f %3.2f", LMattitude.x, LMattitude.y, LMattitude.z);
-							TextOut(hDC, width / 2, (int) (height * 0.5), buffer, strlen(buffer));
+			// skp->Text(width / 2, (int) (height * 0.4), "We are in the LM", 16);
 
-						}
-						saturn = NULL; // Clobber
+			// We need to find the CM.
+			GetCSM();
+
+			if (saturn) {
+				VECTOR3 CMattitude, LMattitude;
+				unsigned short tephem[3];
+				// Obtain CM attitude.
+				// It would be better to call GetTotalAttitude() but for some reason VC++ refuses to link it properly. Sigh.
+				CMattitude.x = saturn->imu.Gimbal.X; // OUTER
+				CMattitude.y = saturn->imu.Gimbal.Y; // INNER
+				CMattitude.z = saturn->imu.Gimbal.Z; // MIDDLE
+				// Docking tunnel angle is assumed to be zero.
+				LMattitude = OrbMech::LMDockedCoarseAlignment(CMattitude, g_Data.lmAlignType);
+				// We should obtain and print CSM time, but...
+				// the update delay of the MFD makes time correction less than one second a pain at best, so we won't bother for now.
+				// Just initialize from the mission timer.
+				// Obtain TEPHEM
+				tephem[0] = saturn->agc.vagc.Erasable[0][01706];
+				tephem[1] = saturn->agc.vagc.Erasable[0][01707];
+				tephem[2] = saturn->agc.vagc.Erasable[0][01710];
+				sprintf(buffer, "TEPHEM: %05o %05o %05o", tephem[0], tephem[1], tephem[2]);
+				skp->Text(width / 2, (int)(height * 0.4), buffer, strlen(buffer));
+				// Format gimbal angles and print them
+				sprintf(buffer, "CSM O/I/M: %+07.2f %+07.2f %+07.2f", CMattitude.x*DEG, CMattitude.y*DEG, CMattitude.z*DEG);
+				skp->Text(width / 2, (int)(height * 0.45), buffer, strlen(buffer));
+				sprintf(buffer, "LM O/I/M: %+07.2f %+07.2f %+07.2f", LMattitude.x*DEG, LMattitude.y*DEG, LMattitude.z*DEG);
+				skp->Text(width / 2, (int)(height * 0.5), buffer, strlen(buffer));
+
+				//Docked IMU Fine Alignment
+				skp->Text(width / 2, (int)(height * 0.6), "Docked IMU Fine Alignment", 25);
+
+				sprintf(buffer, "V42: %+07.3f %+07.3f %+07.3f", g_Data.V42angles.x*DEG, g_Data.V42angles.y*DEG, g_Data.V42angles.z*DEG);
+				skp->Text(width / 2, (int)(height * 0.7), buffer, strlen(buffer));
+
+				if (g_Data.lmAlignType)
+				{
+					skp->Text(width / 2, (int)(height * 0.85), "Alignment: Identical", 20);
 				}
+				else
+				{
+					skp->Text(width / 2, (int)(height * 0.85), "Alignment: LVLH", 15);
+				}
+
+				saturn = NULL; // Clobber
+			}
+			else {
+				skp->Text(width / 2, (int)(height * 0.4), "CSM is not docked", 17);
 			}
 		}else{
-			TextOut(hDC, width / 2, (int) (height * 0.4), "Do this from the LM", 19);
+			skp->Text(width / 2, (int)(height * 0.4), "Do this from the LM", 19);
 		}
 		/*
 		sprintf(buffer, "Socket: %i", close_Socket);
 		TextOut(hDC, width / 2, (int) (height * 0.4), buffer, strlen(buffer));
 		*/
 	}
+	else if (screen == m_buttonPages.page.Failures)
+	{
+		skp->Text(width / 2, (int)(height * 0.3), "Failure Simulation", 18);
 
+		if (saturn)
+		{
+			if (saturn->GetDamageModel() == false)
+			{
+				skp->Text(width / 2, (int)(height * 0.6), "Failures disabled in Orbiter Launchpad", 38);
+			}
+			else
+			{
+				skp->SetTextAlign(oapi::Sketchpad::LEFT);
+
+				unsigned int offset = FailureSubpage * 10U; //Per per page
+				unsigned j, len = 0;
+
+				for (unsigned i = 0; i < 10; i++)
+				{
+					j = i + offset;
+
+					if (j >= saturn->Failures.GetNumberOfMalfunctions()) break;
+
+					len = sprintf(buffer, "%d: %s: ", j + 1, saturn->Failures.GetName(j).c_str());// , saturn->Failures.IsFailureArmed(j));
+
+					if (saturn->Failures.IsFailureArmed(j))
+					{
+						switch (saturn->Failures.GetCondition(j))
+						{
+						case 0:
+							len += sprintf(buffer + len, "MT+");
+							break;
+						case 1:
+							len += sprintf(buffer + len, "SimT+");
+							break;
+						case 2:
+							len += sprintf(buffer + len, "S-II+");
+							break;
+						case 3:
+							len += sprintf(buffer + len, "S-IVB+");
+							break;
+						case 4:
+							len += sprintf(buffer + len, "Ins+");
+							break;
+						case 5:
+							len += sprintf(buffer + len, "TB6+");
+							break;
+						case 6:
+							len += sprintf(buffer + len, "TLI+");
+							break;
+						}
+						len += sprintf(buffer + len, " %.0lf s", saturn->Failures.GetConditionValue(j));
+					}
+					else
+					{
+						len += sprintf(buffer + len, "Off");
+					}
+
+					skp->Text(width / 16, (9 + i)*height / 20, buffer, strlen(buffer));
+				}
+			}
+		}
+		else
+		{
+			skp->Text(width / 2, (int)(height * 0.5), "Failures not supported!", 23);
+		}
+	}
+
+	// Draw Skylab Screen
+	else if (screen == m_buttonPages.page.SL)
+	{
+		if (g_Data.uplinkVessel && utils::IsVessel(g_Data.uplinkVessel, utils::Skylab))
+		{
+			Skylab* sl = (Skylab*)g_Data.uplinkVessel;
+
+			skp->Text(width / 2, (int)(height * 0.3), "Skylab Interface", 16);
+			skp->Text(width / 2, (int)(height * 0.65), "Uplinks", 7);
+
+			//Status Displays
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * 0.04), (int)(height * 0.4), "Lighting Status:", 16);
+			skp->Text((int)(width * 0.04), (int)(height * 0.5), "Attitude Control:", 17);
+
+			//Lighting Status
+			if (sl->GetTrackLightStatus() == true) //needs to look for current light status
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.4), "Enabled", 7);
+			}
+			else
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.4), "Disabled", 8);
+			}
+			
+			//Attitude Control Status
+			if (sl->GetATMDC()->GetAttitudeControlMode() == 0) //needs to look for current attitude control mode
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.5), "Free Drift", 10);
+			}
+			else if (sl->GetATMDC()->GetAttitudeControlMode() == 1)
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.5), "Attitude Hold", 13);
+			}
+			else if (sl->GetATMDC()->GetAttitudeControlMode() == 2)
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.5), "Solar Inertial", 14);
+			}
+			else if (sl->GetATMDC()->GetAttitudeControlMode() == 3)
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.5), "Local Vertical (+)", 20);
+			}
+			else if (sl->GetATMDC()->GetAttitudeControlMode() == 4)
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.5), "Local Vertical (-)", 20);
+			}
+			else if (sl->GetATMDC()->GetAttitudeControlMode() == 5)
+			{
+				skp->Text((int)(width * 0.5), (int)(height * 0.5), "Manual", 6);
+			}
+
+			//Uplink Type
+			skp->Text((int)(width * 0.04), (int)(height * 0.75), "Uplink Type:", 12);
+			if (g_Data.SLUplinkType == 0)
+			{
+				skp->Text((int)(width * 0.4), (int)(height * 0.75), "Lighting", 8);
+			}
+
+			else if (g_Data.SLUplinkType == 1)
+			{
+				skp->Text((int)(width * 0.4), (int)(height * 0.75), "Attitude Control", 16);
+			}
+
+			//Uplink Option
+			skp->Text((int)(width * 0.04), (int)(height * 0.8), "Option:", 7);
+
+			//Lighting
+			if (g_Data.SLUplinkType == 0)
+			{
+				if (g_Data.SLLtgMode == 0)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "Off", 3);
+				}
+				else if (g_Data.SLLtgMode == 1)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "On", 2);
+				}
+			}
+
+			//Attitude Control
+			else if (g_Data.SLUplinkType == 1)
+			{
+				if (g_Data.SLAttCtrlMode == 0)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "Free Drift", 10);
+				}
+				else if (g_Data.SLAttCtrlMode == 1)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "Attitude Hold", 13);
+				}
+				else if (g_Data.SLAttCtrlMode == 2)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "Solar Inertial", 14);
+				}
+				else if (g_Data.SLAttCtrlMode == 3)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "Local Vertical (+)", 20);
+				}
+				else if (g_Data.SLAttCtrlMode == 4)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "Local Vertical (-)", 20);
+				}
+				else if (g_Data.SLAttCtrlMode == 5)
+				{
+					skp->Text((int)(width * 0.4), (int)(height * 0.8), "Manual", 6);
+				}
+			}
+
+			//Uplink Displays
+			if (g_Data.SLUplinkResult == 1)
+			{
+				skp->Text((int)(width * 0.04), (int)(height * 0.9), "Uplink accepted", 15);
+			}
+			else if (g_Data.SLUplinkResult == 2)
+			{
+				skp->Text((int)(width * 0.04), (int)(height * 0.9), "Uplink rejected", 15);
+			}
+		}
+		else
+		{
+			skp->SetTextColor(RGB(255, 0, 0));
+			skp->Text(width / 2, (int)(height * 0.3), "Skylab Not Selected", 19);
+			skp->SetTextColor(RGB(0, 255, 0));
+		}
+		// Target Selection
+		skp->SetTextAlign(oapi::Sketchpad::RIGHT);
+		skp->SetTextColor(RGB(128, 128, 128));
+		if (g_Data.uplinkVessel)
+		{
+			oapiGetObjectName(g_Data.uplinkVessel->GetHandle(), buffer, 100);
+		}
+		else
+		{
+			sprintf(buffer, "No Target!");
+		}
+		skp->Text((int)(width * 0.95), (int)(height * 0.90), buffer, strlen(buffer));
+	}
+	return true;
 }
 
 // =============================================================================================
@@ -1782,110 +1853,14 @@ void ProjectApolloMFD::GetStateVector (void)
 	g_Data.uplinkDataReady = 0; // Abort uplink
 }
 
-void ProjectApolloMFD::IMFDP30Uplink(void)
-{
-	double get;
-	IMFD_BURN_DATA bd;
-	IMFD_BURN_DATA *pbd;
-
-	if (g_Data.isRequestingManually) {
-		bd = saturn->GetIMFDClient()->GetBurnData();
-		pbd = &bd;
-	}
-	else pbd = &g_Data.burnData;
-	
-	if (pbd->DataMJD==0.0) {
-		g_Data.uplinkDataReady = 0;		// Abort uplink
-		return;
-	}
-
-	if (saturn){ get = fabs(saturn->GetMissionTime()); }
-	if(crawler){ get = fabs(crawler->GetMissionTime()); }
-	if(lem){     get = fabs(lem->GetMissionTime()); }
-
-	double liftoff = oapiGetSimMJD()-get/86400.0;
-	double getign  = (pbd->IgnMJD - liftoff) * 86400.0;
-
-	g_Data.emem[0] = 12;
-	g_Data.emem[1] = 3404;
-	g_Data.emem[2] = DoubleToBuffer(pbd->_dV_LVLH.x/100.0, 7, 1);
-	g_Data.emem[3] = DoubleToBuffer(pbd->_dV_LVLH.x/100.0, 7, 0);
-	g_Data.emem[4] = DoubleToBuffer(pbd->_dV_LVLH.y/100.0, 7, 1);
-	g_Data.emem[5] = DoubleToBuffer(pbd->_dV_LVLH.y/100.0, 7, 0);
-	g_Data.emem[6] = DoubleToBuffer(pbd->_dV_LVLH.z/100.0, 7, 1);
-	g_Data.emem[7] = DoubleToBuffer(pbd->_dV_LVLH.z/100.0, 7, 0);
-	g_Data.emem[8] = DoubleToBuffer(getign*100.0, 28, 1);
-	g_Data.emem[9] = DoubleToBuffer(getign*100.0, 28, 0);
-
-	g_Data.uplinkDataReady = 2;
-	UplinkData(); // Go for uplink
-}
-
-void ProjectApolloMFD::IMFDP31Uplink(void)
-{
-	double get;
-	IMFD_BURN_DATA bd;
-	IMFD_BURN_DATA *pbd;
-
-	if (g_Data.isRequestingManually) {
-		bd = saturn->GetIMFDClient()->GetBurnData();
-		pbd = &bd;
-	}
-	else pbd = &g_Data.burnData;
-	
-	if (pbd->DataMJD==0.0 || pbd->LAP_MJD==0.0) {
-		g_Data.uplinkDataReady = 0;		// Abort uplink
-		return;
-	}
-
-	if (saturn){ get = fabs(saturn->GetMissionTime()); }
-	if(crawler){ get = fabs(crawler->GetMissionTime()); }
-	if(lem){     get = fabs(lem->GetMissionTime()); }
-
-	double liftoff    = oapiGetSimMJD()-get/86400.0;
-	double getign     = (pbd->IgnMJD - liftoff) * 86400.0;
-	double delta      = (pbd->LAP_MJD - pbd->IgnMJD) * 86400.0;
-	double ecsteer    = 0.9;  // Cross-product steering constant
-	
-	VECTOR3 _L  = pbd->_LAP;
-
-	MATRIX3 Rot = J2000EclToBRCS(40221.525);
-
-	_L = mul(Rot, _V(_L.x, _L.z, _L.y));
-
-	g_Data.emem[0] = 15;
-	g_Data.emem[1] = 3412;
-	g_Data.emem[2] = DoubleToBuffer(getign*100.0, 28, 1);
-	g_Data.emem[3] = DoubleToBuffer(getign*100.0, 28, 0);
-	g_Data.emem[4] = DoubleToBuffer(_L.x, 29, 1);
-	g_Data.emem[5] = DoubleToBuffer(_L.x, 29, 0);
-	g_Data.emem[6] = DoubleToBuffer(_L.y, 29, 1);
-	g_Data.emem[7] = DoubleToBuffer(_L.y, 29, 0);
-	g_Data.emem[8] = DoubleToBuffer(_L.z, 29, 1);
-	g_Data.emem[9] = DoubleToBuffer(_L.z, 29, 0);
-	g_Data.emem[10] = DoubleToBuffer(delta*100.0, 28, 1);
-	g_Data.emem[11] = DoubleToBuffer(delta*100.0, 28, 0);
-	g_Data.emem[12] = DoubleToBuffer(ecsteer, 2, 1);
-
-	g_Data.uplinkDataReady = 2;
-	UplinkData(); // Go for uplink
-}
-
 void ProjectApolloMFD::WriteStatus (FILEHANDLE scn) const
 {
 	oapiWriteScenario_int(scn, "SCREEN", screen);
 	oapiWriteScenario_int(scn, "PROGNO", g_Data.prog);
-	oapiWriteScenario_int(scn, "PROGSTATE", g_Data.progState);
 	if (g_Data.progVessel)
 		oapiWriteScenario_string(scn, "PROGVESSEL", g_Data.progVessel->GetName());
 	if (g_Data.gorpVessel)
 		oapiWriteScenario_string(scn, "GORPVESSEL", g_Data.gorpVessel->GetName());
-	papiWriteScenario_double(scn, "NEXTREQUESTTIME", g_Data.nextRequestTime);
-	papiWriteScenario_double(scn, "BURNDATA_IGNMJD", g_Data.burnData.IgnMJD);
-	papiWriteScenario_double(scn, "BURNDATA_BT", g_Data.burnData.BT);
-	papiWriteScenario_vec(scn, "BURNDATA_RIGN", g_Data.burnData._RIgn);
-	papiWriteScenario_vec(scn, "BURNDATA_VIGN", g_Data.burnData._VIgn);
-	papiWriteScenario_vec(scn, "BURNDATA_DVLVLH", g_Data.burnData._dV_LVLH);
 }
 
 void ProjectApolloMFD::ReadStatus (FILEHANDLE scn)
@@ -1894,7 +1869,10 @@ void ProjectApolloMFD::ReadStatus (FILEHANDLE scn)
 
 	while (oapiReadScenario_nextline (scn, line)) {
 		if (!strnicmp(line, "END_MFD", 7))
+		{
+			m_buttonPages.SelectPage(this, screen);
 			return;
+		}
 
 		if (!strnicmp (line, "PROGVESSEL", 10)) {
 			sscanf (line + 10, "%s", name);
@@ -1910,13 +1888,6 @@ void ProjectApolloMFD::ReadStatus (FILEHANDLE scn)
 		} 
 		papiReadScenario_int(line, "SCREEN", screen);
 		papiReadScenario_int(line, "PROGNO", g_Data.prog);
-		papiReadScenario_int(line, "PROGSTATE", g_Data.progState);
-		papiReadScenario_double(line, "NEXTREQUESTTIME", g_Data.nextRequestTime);
-		papiReadScenario_double(line, "BURNDATA_IGNMJD", g_Data.burnData.IgnMJD);
-		papiReadScenario_double(line, "BURNDATA_BT", g_Data.burnData.BT);
-		papiReadScenario_vec(line, "BURNDATA_RIGN", g_Data.burnData._RIgn);
-		papiReadScenario_vec(line, "BURNDATA_VIGN", g_Data.burnData._VIgn);
-		papiReadScenario_vec(line, "BURNDATA_DVLVLH", g_Data.burnData._dV_LVLH);
 	}
 }
 
@@ -1941,6 +1912,26 @@ bool ProjectApolloMFD::SetReferencePlanet (char *rstr)
 	return false;
 }
 
+bool ProjectApolloMFD::SetLaunchTime(char *rstr)
+{
+	double DT;
+
+	if (sscanf(rstr, "%lf", &DT) == 1)
+	{
+		if (saturn)
+		{
+			saturn->UpdateLaunchTime(DT);
+			return true;
+		}
+		else if (sivb)
+		{
+			sivb->UpdateLaunchTime(DT);
+			return true;
+		}
+	}
+	return false;
+}
+
 bool ProjectApolloMFD::SetCrewNumber (char *rstr)
 {
 	int n;
@@ -1948,6 +1939,8 @@ bool ProjectApolloMFD::SetCrewNumber (char *rstr)
 	if (sscanf (rstr, "%d", &n) == 1 && n >= 0 && n <= 3) {
 		if (saturn)
 			saturn->SetCrewNumber(n);
+		else if (lem)
+			lem->SetCrewNumber(n);
 		InvalidateDisplay();
 		return true;
 	}
@@ -1980,6 +1973,903 @@ bool ProjectApolloMFD::SetSecECSTestHeaterPower (char *rstr)
 	return false;
 }
 
+bool ProjectApolloMFD::SetSwitchSelectorChannel(char *rstr)
+{
+	int n;
+
+	if (sscanf(rstr, "%d", &n) == 1 && n >= 1 && n <= 112) {
+		g_Data.iuUplinkSwitSelChannel = n;
+		InvalidateDisplay();
+		return true;
+	}
+	return false;
+}
+
+bool ProjectApolloMFD::SetTimebaseUpdate(char *rstr)
+{
+	double f;
+
+	if (sscanf(rstr, "%lf", &f) == 1 && abs(f) > 4.0 && abs(f) < 124.0) {
+		g_Data.iuUplinkTimebaseUpdateTime = f;
+		InvalidateDisplay();
+		return true;
+	}
+	return false;
+}
+
+bool ProjectApolloMFD::SaturnSetFailureInput(unsigned n, int Condition, double ConditionValue)
+{
+	if (saturn)
+	{
+		if (n >= 1 && n <= saturn->Failures.GetNumberOfMalfunctions())
+		{
+			saturn->Failures.ArmFailure(n - 1, Condition, ConditionValue);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool ProjectApolloMFD::SaturnResetFailureInput(unsigned n)
+{
+	if (saturn)
+	{
+		if (n >= 1 && n <= saturn->Failures.GetNumberOfMalfunctions())
+		{
+			saturn->Failures.ResetFailureArm(n - 1);
+			return true;
+		}
+	}
+	return false;
+}
+
+void ProjectApolloMFD::SetRandomFailures(double FailureMultiplier)
+{
+	if (saturn == false) return;
+
+	saturn->Failures.SetRandomFailures(FailureMultiplier);
+}
+
+void ProjectApolloMFD::SetAEAACommands(int arm, int set)
+{
+	g_Data.uplinkLEM = 1;
+	UplinkLMRTC(arm == 1, set == 1);
+}
+
+void ProjectApolloMFD::GetCSM()
+{
+	//Get pointer to CSM vessel while in LM
+
+	//Only do this in the LM
+	if (lem == NULL) return;
+
+	//Get dock handle
+	DOCKHANDLE dock = lem->GetDockHandle(0);
+	if (dock == NULL) return;
+
+	//Get object handle
+	OBJHANDLE object = lem->GetDockStatus(dock);
+
+	VESSEL *vessel;
+
+	if (object != NULL) {
+		vessel = oapiGetVesselInterface(object);
+		// If some jerk names the S4B a CM name instead this will probably screw up, but who would do that?
+		if (utils::IsVessel(vessel, utils::Saturn)) {
+			saturn = (Saturn *)vessel;
+		}
+	}
+}
+
+void ProjectApolloMFD::CalculateV42Angles()
+{
+	//Only do this in the LM
+	if (lem == NULL) return;
+
+	GetCSM();
+	
+	if (saturn && lem)
+	{
+		VECTOR3 lmn20, csmn20;
+
+		csmn20.x = saturn->imu.Gimbal.X;
+		csmn20.y = saturn->imu.Gimbal.Y;
+		csmn20.z = saturn->imu.Gimbal.Z;
+
+		lmn20.x = lem->imu.Gimbal.X;
+		lmn20.y = lem->imu.Gimbal.Y;
+		lmn20.z = lem->imu.Gimbal.Z;
+
+		g_Data.V42angles = OrbMech::LMDockedFineAlignment(lmn20, csmn20, g_Data.lmAlignType);
+	}
+
+	saturn = NULL;
+}
+
+void ProjectApolloMFD::menuPressEnterOnDSKYDEDA()
+{
+	if (lem)
+	{
+		lem->DskySwitchEnter.SetState(true);
+		lem->DedaSwitchEnter.SetState(true);
+	}
+}
+
+void ProjectApolloMFD::menuPressEnterOnCMCLGC()
+{
+	//Only do this in the LM
+	if (lem == NULL) return;
+
+	GetCSM();
+
+	if (lem && saturn)
+	{
+		lem->DskySwitchEnter.SetState(true);
+		saturn->DskySwitchEnter.SetState(true);
+	}
+
+	saturn = NULL;
+}
+
+void ProjectApolloMFD::menuPressPROOnCMCLGC()
+{
+	//Only do this in the LM
+	if (lem == NULL) return;
+
+	GetCSM();
+
+	if (lem && saturn)
+	{
+		lem->DskySwitchProceed.SetState(true);
+		saturn->DskySwitchProceed.SetState(true);
+	}
+
+	saturn = NULL;
+}
+
+void ProjectApolloMFD::menuCycleLMAlignType()
+{
+	g_Data.lmAlignType = !g_Data.lmAlignType;
+}
+
+void ProjectApolloMFD::menuVoid(){}
+
+void ProjectApolloMFD::menuSetMainPage()
+{
+	screen = m_buttonPages.page.None;
+	m_buttonPages.SelectPage(this, screen);
+}
+
+void ProjectApolloMFD::menuSetGNCPage()
+{
+	screen = m_buttonPages.page.GNC;
+	m_buttonPages.SelectPage(this, screen);
+}
+
+void ProjectApolloMFD::menuSetECSPage()
+{
+	if (saturn != NULL || lem != NULL)
+	{
+		screen = m_buttonPages.page.ECS;
+		m_buttonPages.SelectPage(this, screen);
+	}
+}
+
+void ProjectApolloMFD::menuSetECSDebugPage()
+{
+	if (saturn != NULL || lem != NULL)
+	{
+		screen = m_buttonPages.page.ECSDBG;
+		m_buttonPages.SelectPage(this, screen);
+	}
+}
+
+void ProjectApolloMFD::menuSetIUPage()
+{
+	if (saturn != NULL || lem != NULL)
+	{
+		screen = m_buttonPages.page.IU;
+		m_buttonPages.SelectPage(this, screen);
+	}
+}
+
+void ProjectApolloMFD::menuSetTELEPage()
+{
+	screen = m_buttonPages.page.TELE;
+	m_buttonPages.SelectPage(this, screen);
+}
+
+void ProjectApolloMFD::menuSetLGCPage()
+{
+	screen = m_buttonPages.page.LGC;
+	m_buttonPages.SelectPage(this, screen);
+}
+
+void ProjectApolloMFD::menuSetFailuresPage()
+{
+	FailureSubpage = 0;
+
+	screen = m_buttonPages.page.Failures;
+	m_buttonPages.SelectPage(this, screen);
+}
+
+void ProjectApolloMFD::menuSetDebugPage()
+{
+	screen = m_buttonPages.page.Debug;
+	m_buttonPages.SelectPage(this, screen);
+}
+
+void ProjectApolloMFD::menuSetSLPage()
+{
+	screen = m_buttonPages.page.SL;
+	m_buttonPages.SelectPage(this, screen);
+}
+//Kill rotation function; retained commented out in the event the function is needed later for debugging
+/*
+void ProjectApolloMFD::menuKillRot()
+{
+	g_Data.killrot ? g_Data.killrot = 0 : g_Data.killrot = 1;
+}
+*/
+void ProjectApolloMFD::menuSaveEMSScroll()
+{
+	if (saturn)
+		saturn->SaveEMSScroll();
+}
+
+void ProjectApolloMFD::menuVAGCCoreDump()
+{
+	if (saturn)
+		saturn->VirtualAGCCoreDump();
+	else if (lem)
+		lem->VirtualAGCCoreDump();
+}
+
+void ProjectApolloMFD::menuChangeLaunchTime()
+{
+	bool LaunchTimeInput(void *id, char *str, void *data);
+	oapiOpenInputBox("Choose delay in launch time (positive value):", LaunchTimeInput, 0, 20, (void*)this);
+}
+
+void ProjectApolloMFD::menuSetCrewNumber()
+{
+	bool CrewNumberInput(void *id, char *str, void *data);
+	oapiOpenInputBox("Crew number in cabin [0-3]:", CrewNumberInput, 0, 20, (void*)this);
+}
+
+void ProjectApolloMFD::menuSetCDRInSuit()
+{
+	if (lem)
+	{
+		lem->SetCDRInSuit();
+	}
+}
+
+void ProjectApolloMFD::menuSetLMPInSuit()
+{
+	if (lem)
+	{
+		lem->SetLMPInSuit();
+	}
+}
+
+void ProjectApolloMFD::menuCDRHelmetGloves()
+{
+	if (lem)
+	{
+		lem->CDRHelmetGloves();
+	}
+}
+
+void ProjectApolloMFD::menuLMPHelmetGloves()
+{
+	if (lem)
+	{
+		lem->LMPHelmetGloves();
+	}
+}
+
+void ProjectApolloMFD::menuStartEVA()
+{
+	if (lem)
+	{
+		lem->StartEVA();
+	}
+	else if (saturn)
+	{
+		saturn->StartCMPEVA();
+	}
+}
+
+void ProjectApolloMFD::menuConnectCSMO2Hose()
+{
+	if (saturn)
+	{
+		ECSStatus ecs;
+		saturn->GetECSStatus(ecs);
+
+		if (ecs.CSMO2HoseConnected)
+		{
+			saturn->lemECSConnector.DisconnectCSMO2Hose();
+		}
+		else
+		{
+			if (saturn->ForwardHatch.IsOpen()) //TBD: Require LM hatch to be open as well
+			{
+				saturn->lemECSConnector.ConnectCSMO2Hose();
+			}
+		}
+	}
+}
+
+void ProjectApolloMFD::menuJettisonEquipment()
+{
+	if (lem)
+	{
+		if (!lem->ForwardHatch.GetJettisonStatus())
+		{
+			lem->ForwardHatch.JettisonEquipment();
+		}
+	}
+}
+
+void ProjectApolloMFD::menuSetPrimECSTestHeaterPower()
+{
+	if (saturn != NULL)
+	{
+		bool PrimECSTestHeaterPowerInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Primary coolant loop test heater power [-3000 to 3000 Watt]:", PrimECSTestHeaterPowerInput, 0, 20, (void*)this);
+	}
+}
+
+void ProjectApolloMFD::menuSetSecECSTestHeaterPower()
+{
+	if (saturn != NULL)
+	{
+		bool SecECSTestHeaterPowerInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Secondary coolant loop test heater power [-3000 to 3000 Watt]:", SecECSTestHeaterPowerInput, 0, 20, (void*)this);
+	}
+}
+
+void ProjectApolloMFD::menuAbortUplink()
+{
+	if (g_Data.uplinkDataReady == 0 && g_Data.updateClockReady == 0) {
+		screen = m_buttonPages.page.None;
+		m_buttonPages.SelectPage(this, screen);
+	}
+	else {
+		if (g_Data.uplinkDataReady == 1)
+			g_Data.uplinkDataReady -= 1;
+		if (g_Data.updateClockReady == 1)
+			g_Data.updateClockReady -= 1;
+	}
+}
+
+void ProjectApolloMFD::menuStateVectorUpdate()
+{
+	if (saturn || lem) {
+		if (g_Data.uplinkDataReady == 0 && g_Data.updateClockReady == 0) {
+			g_Data.uplinkDataReady = 1;
+			g_Data.uplinkDataType = UPLINK_SV;
+		}
+		else if (g_Data.uplinkDataReady == 1 && g_Data.uplinkDataType == UPLINK_SV) {
+			if (!saturn) { g_Data.uplinkLEM = 1; }
+			else { g_Data.uplinkLEM = 0; } // LEM flag
+			GetStateVector();
+		}
+	}
+}
+
+void ProjectApolloMFD::menuClockUpdate()
+{
+	if (saturn || lem) {
+		if (g_Data.updateClockReady == 0 && g_Data.uplinkDataReady == 0) {
+			g_Data.updateClockReady = 1;
+		}
+		else if (g_Data.updateClockReady == 1) {
+			g_Data.updateClockReady = 2;
+			if (!saturn) { g_Data.uplinkLEM = 1; }
+			else { g_Data.uplinkLEM = 0; } // LEM flag
+			UpdateClock();
+		}
+	}
+}
+
+void ProjectApolloMFD::menuSunburstSuborbitalAbort()
+{
+	if (lem && lem->ApolloNo == 5) {
+		g_Data.uplinkLEM = 1;
+		UplinkSunburstSuborbitalAbort();
+	}
+}
+
+void ProjectApolloMFD::menuSunburstCOI()
+{
+	if (lem && lem->ApolloNo == 5) {
+		g_Data.uplinkLEM = 1;
+		UplinkSunburstCOI();
+	}
+}
+
+void ProjectApolloMFD::menuAEAACommands()
+{
+	if (g_Data.uplinkDataReady == 0) {
+		bool AEAACommandsInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Ascent Engine Arming Assembly. Input: X X. First digit: 1 = Arm APS, 2 = AGS guidance control. Second digit: 1 = set, 2 = reset", AEAACommandsInput, 0, 20, (void*)this);
+	}
+}
+
+void ProjectApolloMFD::menuSetSource()
+{
+	if (g_Data.uplinkDataReady == 0) {
+		bool SourceInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Set Source", SourceInput, 0, 20, (void*)this);
+	}
+}
+
+void ProjectApolloMFD::menuSetReference()
+{
+	if (g_Data.uplinkDataReady == 0) {
+		bool ReferencePlanetInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Set Reference", ReferencePlanetInput, 0, 20, (void*)this);
+	}
+}
+
+void ProjectApolloMFD::menuSetSVSlot()
+{
+	if (g_Data.uplinkDataReady == 0) {
+		if (g_Data.uplinkSlot == 0) {
+			g_Data.uplinkSlot = 1;
+		}
+		else {
+			g_Data.uplinkSlot = 0;
+		}
+	}
+}
+
+void ProjectApolloMFD::menuClearDebugLine()
+{
+	sprintf(debugString, "");
+}
+
+void ProjectApolloMFD::menuFreezeDebugLine()
+{
+	if (debug_frozen)
+		debug_frozen = false;
+	else
+		debug_frozen = true;
+}
+
+void ProjectApolloMFD::menuSetUplinkVessel()
+{
+	int vesselcount;
+
+	vesselcount = oapiGetVesselCount();
+
+	if (g_Data.targetnumber < vesselcount - 1)
+	{
+		g_Data.targetnumber++;
+	}
+	else
+	{
+		g_Data.targetnumber = 0;
+	}
+
+	g_Data.uplinkVessel = oapiGetVesselInterface(oapiGetVesselByIndex(g_Data.targetnumber));
+}
+
+void ProjectApolloMFD::menuCycleIUUplinkType()
+{
+	if (g_Data.iuUplinkType < 10)
+	{
+		g_Data.iuUplinkType++;
+	}
+	else
+	{
+		g_Data.iuUplinkType = 0;
+	}
+
+	g_Data.iuUplinkResult = 0;
+}
+
+void ProjectApolloMFD::menuSetIUUplinkInp1()
+{
+	if (g_Data.iuUplinkType == DCSUPLINK_SWITCH_SELECTOR)
+	{
+		if (g_Data.iuUplinkSwitSelStage < 3)
+		{
+			g_Data.iuUplinkSwitSelStage++;
+		}
+		else
+		{
+			g_Data.iuUplinkSwitSelStage = 0;
+		}
+	}
+	else if (g_Data.iuUplinkType == DCSUPLINK_TIMEBASE_UPDATE)
+	{
+		bool TimebaseUpdateInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Increment the current LVDC timebase time [4-124 seconds]:", TimebaseUpdateInput, 0, 20, (void*)this);
+	}
+	else if (g_Data.iuUplinkType == DCSUPLINK_SIVBIU_LUNAR_IMPACT)
+	{
+		bool ImpactTIGInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Time of ignition of S-IVB/IU impact burn:", ImpactTIGInput, 0, 20, (void*)this);
+	}
+	else if (g_Data.iuUplinkType == DCSUPLINK_GENERALIZED_MANEUVER)
+	{
+		if (g_Data.iuUplinkGenManType < 4)
+		{
+			g_Data.iuUplinkGenManType++;
+		}
+		else
+		{
+			g_Data.iuUplinkGenManType = 0;
+		}
+	}
+
+	g_Data.iuUplinkResult = 0;
+}
+
+void ProjectApolloMFD::menuSetIUUplinkInp2()
+{
+	if (g_Data.iuUplinkType == DCSUPLINK_SWITCH_SELECTOR)
+	{
+		bool SwitchSelectorChannelInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Switch selector channel [1-112]:", SwitchSelectorChannelInput, 0, 20, (void*)this);
+	}
+	else if (g_Data.iuUplinkType == DCSUPLINK_SIVBIU_LUNAR_IMPACT)
+	{
+		bool ImpactBTInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Burntime of S-IVB/IU impact burn:", ImpactBTInput, 0, 20, (void*)this);
+	}
+	else if (g_Data.iuUplinkType == DCSUPLINK_GENERALIZED_MANEUVER)
+	{
+		bool ImpactTIGInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Time of maneuver in TB4:", ImpactTIGInput, 0, 20, (void*)this);
+	}
+
+	g_Data.iuUplinkResult = 0;
+}
+
+void ProjectApolloMFD::menuSetIUUplinkInp3()
+{
+	if (g_Data.iuUplinkType == DCSUPLINK_SIVBIU_LUNAR_IMPACT)
+	{
+		bool ImpactPitchInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Pitch of S-IVB/IU impact burn:", ImpactPitchInput, 0, 20, (void*)this);
+	}
+	else if (g_Data.iuUplinkType == DCSUPLINK_GENERALIZED_MANEUVER)
+	{
+		bool GeneralizedManeuverAttitudeInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Enter attitude in degrees:", GeneralizedManeuverAttitudeInput, 0, 20, (void*)this);
+	}
+
+	g_Data.iuUplinkResult = 0;
+}
+
+void ProjectApolloMFD::menuSetIUUplinkInp4()
+{
+	if (g_Data.iuUplinkType == DCSUPLINK_SIVBIU_LUNAR_IMPACT)
+	{
+		bool ImpactYawInput(void *id, char *str, void *data);
+		oapiOpenInputBox("Yaw of S-IVB/IU impact burn:", ImpactYawInput, 0, 20, (void*)this);
+	}
+
+	g_Data.iuUplinkResult = 0;
+}
+
+bool ProjectApolloMFD::SetImpactTIG(char *rstr)
+{
+	double f;
+
+	if (sscanf(rstr, "%lf", &f) == 1) {
+		g_Data.iuUplinkTIG = f;
+		InvalidateDisplay();
+		return true;
+	}
+	return false;
+}
+
+bool ProjectApolloMFD::SetImpactBT(char *rstr)
+{
+	double f;
+
+	if (sscanf(rstr, "%lf", &f) == 1) {
+		g_Data.iuUplinkDT = f;
+		InvalidateDisplay();
+		return true;
+	}
+	return false;
+}
+
+bool ProjectApolloMFD::SetImpactPitch(char *rstr)
+{
+	double f;
+
+	if (sscanf(rstr, "%lf", &f) == 1) {
+		g_Data.iuUplinkPitch = f*RAD;
+		InvalidateDisplay();
+		return true;
+	}
+	return false;
+}
+
+bool ProjectApolloMFD::SetImpactYaw(char *rstr)
+{
+	double f;
+
+	if (sscanf(rstr, "%lf", &f) == 1) {
+		g_Data.iuUplinkYaw = f*RAD;
+		InvalidateDisplay();
+		return true;
+	}
+	return false;
+}
+
+bool  ProjectApolloMFD::SetGeneralizedManeuverAttitude(char *rstr)
+{
+	VECTOR3 Att;
+
+	if (sscanf(rstr, "%lf %lf %lf", &Att.x, &Att.y, &Att.z) == 3) {
+		g_Data.iuUplinkGenManAtt = Att * RAD;
+		InvalidateDisplay();
+		return true;
+	}
+	return false;
+}
+
+void ProjectApolloMFD::menuIUUplink()
+{
+	if (g_Data.uplinkVessel == NULL)
+	{
+		g_Data.iuUplinkResult = 2;
+		return;
+	}
+
+	IU *iu = NULL;
+
+	bool uplinkaccepted = false;
+
+	if (utils::IsVessel(g_Data.uplinkVessel, utils::Saturn)) {
+		Saturn *iuv = (Saturn *)g_Data.uplinkVessel;
+
+		iu = iuv->GetIU();
+	}
+	else if (utils::IsVessel(g_Data.uplinkVessel, utils::SIVB))
+	{
+		SIVB *iuv = (SIVB *)g_Data.uplinkVessel;
+
+		iu = iuv->GetIU();
+	}
+
+	if (iu == NULL)
+	{
+		g_Data.iuUplinkResult = 2;
+		return;
+	}
+
+	void *uplink = NULL;
+
+	switch (g_Data.iuUplinkType)
+	{
+	case DCSUPLINK_SWITCH_SELECTOR:
+	{
+		DCSSWITSEL upl;
+
+		upl.channel = g_Data.iuUplinkSwitSelChannel;
+		upl.stage = g_Data.iuUplinkSwitSelStage;
+
+		uplink = &upl;
+		uplinkaccepted = iu->DCSUplink(g_Data.iuUplinkType, uplink);
+	}
+	break;
+	case DCSUPLINK_TIMEBASE_UPDATE:
+	{
+		DCSTBUPDATE upl;
+
+		upl.dt = g_Data.iuUplinkTimebaseUpdateTime;
+
+		uplink = &upl;
+		uplinkaccepted = iu->DCSUplink(g_Data.iuUplinkType, uplink);
+	}
+	break;
+	case DCSUPLINK_LM_ABORT:
+	case DCSUPLINK_TDE_ENABLE:
+	case DCSUPLINK_RESTART_MANEUVER_ENABLE:
+	case DCSUPLINK_TIMEBASE_8_ENABLE:
+	case DCSUPLINK_EVASIVE_MANEUVER_ENABLE:
+	case DCSUPLINK_EXECUTE_COMM_MANEUVER:
+	case DCSUPLINK_REMOVE_INHIBIT_MANEUVER4:
+	{
+		uplinkaccepted = iu->DCSUplink(g_Data.iuUplinkType, uplink);
+	}
+	break;
+	case DCSUPLINK_SIVBIU_LUNAR_IMPACT:
+	{
+		DCSLUNARIMPACT upl;
+
+		upl.tig = g_Data.iuUplinkTIG;
+		upl.dt = g_Data.iuUplinkDT;
+		upl.pitch = g_Data.iuUplinkPitch;
+		upl.yaw = g_Data.iuUplinkYaw;
+
+		uplink = &upl;
+		uplinkaccepted = iu->DCSUplink(g_Data.iuUplinkType, uplink);
+	}
+	break;
+	case DCSUPLINK_GENERALIZED_MANEUVER:
+	{
+		DCSGENMANEUVER upl;
+
+		upl.T = g_Data.iuUplinkTIG;
+		upl.X = g_Data.iuUplinkGenManAtt.x;
+		upl.Y = g_Data.iuUplinkGenManAtt.y;
+		upl.Z = g_Data.iuUplinkGenManAtt.z;
+
+		switch (g_Data.iuUplinkGenManType)
+		{
+		case 0:
+			upl.Type = 16;
+			break;
+		case 1:
+			upl.Type = 8;
+			break;
+		case 2:
+			upl.Type = 4;
+			break;
+		case 3:
+			upl.Type = 2;
+			break;
+		case 4:
+			upl.Type = 1;
+			break;
+		}
+
+		uplink = &upl;
+		uplinkaccepted = iu->DCSUplink(g_Data.iuUplinkType, uplink);
+	}
+	break;
+	}
+
+	if (uplinkaccepted)
+	{
+		g_Data.iuUplinkResult = 1;
+	}
+	else
+	{
+		g_Data.iuUplinkResult = 3;
+	}
+}
+
+void ProjectApolloMFD::menuSetFailure()
+{
+	bool SaturnFailureInput(void *id, char *str, void *data);
+	oapiOpenInputBox("Enter the number of failure type. Optional: condition for failure (0 = mission time, 1 = simulation time, 2+ vessel specific) and condition (time)", SaturnFailureInput, 0, 30, (void*)this);
+}
+
+void ProjectApolloMFD::menuResetFailure()
+{
+	bool SaturnResetFailureInput(void *id, char *str, void *data);
+	oapiOpenInputBox("Enter the number of failure type to reset:", SaturnResetFailureInput, 0, 30, (void*)this);
+}
+
+void ProjectApolloMFD::menuSetRandomFailures()
+{
+	bool RandomFailuresInput(void *id, char *str, void *data);
+	oapiOpenInputBox("Randomize failures, input multiplier (1.0 for standard failure rate):", RandomFailuresInput, 0, 20, (void*)this);
+}
+
+void ProjectApolloMFD::menuClearAllFailures()
+{
+	if (saturn) saturn->Failures.ClearAllFailures();
+}
+
+void ProjectApolloMFD::menuCycleFailuresSubpage()
+{
+	if (saturn)
+	{
+		unsigned num = saturn->Failures.GetNumberOfMalfunctions();
+		if (num == 0) return;
+
+		unsigned pages = (num - 1) / 10;
+
+		if (FailureSubpage < pages)
+		{
+			FailureSubpage++;
+		}
+		else
+		{
+			FailureSubpage = 0;
+		}
+	}
+}
+
+void ProjectApolloMFD::menuSLUplinkType()
+{
+	if (g_Data.SLUplinkType < 1)
+	{
+		g_Data.SLUplinkType++;
+	}
+	else
+	{
+		g_Data.SLUplinkType = 0;
+	}
+
+	g_Data.SLUplinkResult = 0;
+}
+
+void ProjectApolloMFD::menuSLUplinkOption()
+{
+	if (g_Data.SLUplinkType == 0)
+	{
+		if (g_Data.SLLtgMode < 1)
+		{
+			g_Data.SLLtgMode++;
+		}
+		else
+		{
+			g_Data.SLLtgMode = 0;
+		}
+	}
+	else if (g_Data.SLUplinkType == 1)
+	{
+		if (g_Data.SLAttCtrlMode < 5)
+		{
+			g_Data.SLAttCtrlMode++;
+		}
+		else
+		{
+			g_Data.SLAttCtrlMode = 0;
+		}
+	}
+
+	g_Data.SLUplinkResult = 0;
+}
+
+void ProjectApolloMFD::menuSendSLUplink()
+{
+	if (g_Data.uplinkVessel && utils::IsVessel(g_Data.uplinkVessel, utils::Skylab))
+	{
+		Skylab* sl = (Skylab*)g_Data.uplinkVessel;
+
+		if (g_Data.SLUplinkType == 0)
+		{
+			int mode = g_Data.SLLtgMode;
+			sl->SetTrackLights(mode);
+		}
+
+		else
+		{
+			int state = g_Data.SLAttCtrlMode;
+			sl->GetATMDC()->SetAttitudeControlMode(state);
+		}
+
+		g_Data.SLUplinkResult = 1;
+	}
+
+	else
+	{
+		return;
+	}
+}
+
+
+OBJHANDLE ProjectApolloMFD::AGCGravityRef(VESSEL *vessel) const
+{
+	//Returns either the object handle to Earth or Moon, depending on the current sphere of influence as defined by the AGC constant for the lunar SOI radius
+	OBJHANDLE gravref;
+	VECTOR3 rsph;
+
+	gravref = oapiGetGbodyByName("Moon");
+	vessel->GetRelativePos(gravref, rsph);
+	if (length(rsph) > 64373760.0)
+	{
+		gravref = oapiGetGbodyByName("Earth");
+	}
+	return gravref;
+}
+
 void ProjectApolloMFD::StoreStatus (void) const
 {
 	screenData.screen = screen;
@@ -1988,6 +2878,7 @@ void ProjectApolloMFD::StoreStatus (void) const
 void ProjectApolloMFD::RecallStatus (void)
 {
 	screen = screenData.screen;
+	m_buttonPages.SelectPage(this, screen);
 }
 
 // MFD message parser
@@ -2012,6 +2903,11 @@ bool ReferencePlanetInput (void *id, char *str, void *data)
 	return ((ProjectApolloMFD*)data)->SetReferencePlanet(str);
 }
 
+bool LaunchTimeInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SetLaunchTime(str);
+}
+
 bool CrewNumberInput (void *id, char *str, void *data)
 {
 	return ((ProjectApolloMFD*)data)->SetCrewNumber(str);
@@ -2027,14 +2923,82 @@ bool SecECSTestHeaterPowerInput (void *id, char *str, void *data)
 	return ((ProjectApolloMFD*)data)->SetSecECSTestHeaterPower(str);
 }
 
-ProjectApolloMFD::ScreenData ProjectApolloMFD::screenData = {PROG_NONE};
-
-
-DLLCLBK bool pacDefineSocket(SOCKET sockettoclose)
+bool SwitchSelectorChannelInput(void *id, char *str, void *data)
 {
-	close_Socket = sockettoclose;
-	return true;
+	return ((ProjectApolloMFD*)data)->SetSwitchSelectorChannel(str);
 }
+
+bool TimebaseUpdateInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SetTimebaseUpdate(str);
+}
+
+bool ImpactTIGInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SetImpactTIG(str);
+}
+
+bool ImpactBTInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SetImpactBT(str);
+}
+
+bool ImpactPitchInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SetImpactPitch(str);
+}
+
+bool ImpactYawInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SetImpactYaw(str);
+}
+
+bool GeneralizedManeuverAttitudeInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SetGeneralizedManeuverAttitude(str);
+}
+
+bool SaturnFailureInput(void *id, char *str, void *data)
+{
+	unsigned type;
+	int Condition = 1; //Simulation Time
+	double ConditionValue = 0.0; //Immediately
+
+	if (sscanf(str, "%d %d %lf", &type, &Condition, &ConditionValue) >= 1)
+	{
+		return ((ProjectApolloMFD*)data)->SaturnSetFailureInput(type, Condition, ConditionValue);
+	}
+	return false;
+}
+
+bool SaturnResetFailureInput(void *id, char *str, void *data)
+{
+	return ((ProjectApolloMFD*)data)->SaturnResetFailureInput(atoi(str));
+}
+
+bool RandomFailuresInput(void *id, char *str, void *data)
+{
+	double failmult;
+	if (sscanf(str, "%lf", &failmult) == 1)
+	{
+		((ProjectApolloMFD*)data)->SetRandomFailures(failmult);
+		return true;
+	}
+	return false;
+}
+
+bool AEAACommandsInput(void *id, char *str, void *data)
+{
+	int arm, set;
+	if (sscanf(str, "%d %d", &arm, &set) == 2)
+	{
+		((ProjectApolloMFD*)data)->SetAEAACommands(arm, set);
+		return true;
+	}
+	return false;
+}
+
+ProjectApolloMFD::ScreenData ProjectApolloMFD::screenData = {0};
 
 DLLCLBK char *pacMFDGetDebugString()
 {

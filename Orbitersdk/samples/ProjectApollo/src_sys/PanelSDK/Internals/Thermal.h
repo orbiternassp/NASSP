@@ -25,10 +25,11 @@
 #ifndef __THERMAL_H_
 #define __THERMAL_H_
 
-#include "../matrix.h"
-// To force orbitersdk.h to use <fstream> in any compiler version
+#include "../Matrix.h"
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
+
 
 class therm_obj			//thermal object.an object that can receive thermal energy
 { public:
@@ -36,51 +37,72 @@ class therm_obj			//thermal object.an object that can receive thermal energy
   therm_obj();
   therm_obj *next_t;			//the objects are linked..
   int external;				//1/0 is this object radiating heat into outerspace
-  double energy;			//Q ,or termic energy in Joules ??
+  double energy;			//Q ,or thermic energy in Joules ??
   double c;					//c - material constant in J/gr*K
   double isolation;			//0..1 isolation factor
   double Area;
-  vector3 pos;				//position in ship (in centimeters.. 0,0,0 is offset from GC
+  vector3 pos;				//position in ship (in centimeters.. 0,0,0 is offset from CG
   double  mass;				//total mass , in grams
   double Temp;				//duh!, in K (default constrctor =273+ 12
   virtual void thermic( double _en);//thermic function.. negative values, if this looses energy
   void SetTemp(double _t);	//this is a hack, shouldn't be used. Violates energy conservation
   double GetTemp();			//get temp
+
+  enum thermalPolar {
+	  directional,
+	  cardioid,
+	  subcardioid,
+	  omni
+  };
+
+  thermalPolar polar;
 };
 
 class Thermal_engine  //main thermal parent. Handles most thermic problems
 {
 public:
-  Thermal_engine();		//basic constructor
-  ~Thermal_engine();	//basic destructor
+	Thermal_engine();		//basic constructor
+	~Thermal_engine();	//basic destructor
 
-  void InitThermal();	//builds a bunch of tables we'll need at runtime
+	void InitThermal();	//builds a bunch of tables we'll need at runtime
 
-  void GetSun();
-  void Conductive(double dt);	//runs the conductive calculations inbetween the thermal objects
-  void Radiative(double dt);	//- II -   radiative   - II -, only for external objects..
+	void Conductive(double dt);	//runs the conductive calculations inbetween the thermal objects
+	void Radiative(double dt);	//- II -   radiative   - II -, only for external objects..
 
-  float *distance_matrix;	//table holding distances from item x to item y
-  int NumberOfObjects;		//in thr engine
-  therm_obj List;
-  therm_obj* AddThermalObject(therm_obj *n_obj, bool debug = false);
-  void RemoveThermalObject(therm_obj *n_obj);
-  therm_obj* GetElement(int i);
-  void Save(FILEHANDLE scn);
-  void Load(FILEHANDLE scn);
+	float* distance_matrix;	//table holding distances from item x to item y
+	int NumberOfObjects;		//in thr engine
+	therm_obj List;
+	therm_obj* AddThermalObject(therm_obj* n_obj, bool debug = false, therm_obj::thermalPolar ThermPolar = therm_obj::thermalPolar::directional);
+	void RemoveThermalObject(therm_obj* n_obj);
+	therm_obj* GetElement(int i);
+	void Save(FILEHANDLE scn);
+	void Load(FILEHANDLE scn);
+	VESSEL* v;
 
-  VESSEL *v;
-  OBJHANDLE Planet;
-  float pl_radius;
-  vector3 myr;
-  vector3 sun;
-  VECTOR3 ToPlanet;
-  VECTOR3 ToSun;
-  int InSun;
-  double InPlanet;
-  double PlanetDistanceFactor;
+private:
+	enum PlanetBondAlbedoIndex {
+		rhoMercury,
+		rhoVenus,
+		rhoEarth,
+		rhoMoon,
+		rhoMars,
+		rhoJupiter,
+		rhoSaturn,
+	};
 
-  therm_obj* ObjToDebug;
+	double PlanetBondAlbedo[7];
+	OBJHANDLE Planet;
+	double PlanetRadius;
+	MATRIX3 VesselRotationMatrix;
+	VECTOR3 VesselPosition;
+	VECTOR3 PlanetGlobalPos;
+	VECTOR3 PlanetRelPos, PlanetRelPosNorm;
+	VECTOR3 SunRelPos, SunRelPosNorm;
+	int InSun;
+	double InPlanet;
+	double PlanetDistanceFactor;
+
+	therm_obj* ObjToDebug;
 };
 
 ///

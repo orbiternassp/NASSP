@@ -29,7 +29,9 @@
 typedef struct {
 
 	int MissionNo;			///< Apollo mission number.
-	int Realism;			///< Realism level.
+	bool isCDR;				///< Flag for CDR vs. LMP.
+	char LEMName[256];		///< LM Name
+	char SuitName[256];		///< Name to print on suit
 
 } LEVASettings;
 
@@ -68,8 +70,9 @@ public:
 	void clbkSetClassCaps (FILEHANDLE cfg);
 	void clbkVisualCreated (VISHANDLE vis, int refcount);
 	void clbkVisualDestroyed (VISHANDLE vis, int refcount);
+	void clbkPostCreation();
 
-	void SetAstroStage ();
+	void SetAstroStage();
 
 	///
 	/// \brief Initialise state.
@@ -81,13 +84,13 @@ public:
 	/// \param scn Scenario file to load from.
 	/// \param vs Pointer to current vessel status.
 	///
-	void LoadState(FILEHANDLE scn, VESSELSTATUS *vs);
+	void clbkLoadStateEx(FILEHANDLE scn, void *vs);
 
 	///
 	/// \brief State saving function.
 	/// \param scn Scenario file to save to.
 	///
-	void SaveState(FILEHANDLE scn);
+	void clbkSaveState(FILEHANDLE scn);
 
 	///
 	/// Set up the astronaut state. Virtual so it can be called from the LEM without needing to link in all the code
@@ -102,6 +105,11 @@ private:
 	void ScanMotherShip();
 	void MoveEVA(double SimDT, VESSELSTATUS *eva, double heading);
 	void SetFlag();
+	void SetEquip();
+	OBJHANDLE GetLRVHandle();
+	void BoardLRV(OBJHANDLE lrvHandle);
+	void DeboardLRV(OBJHANDLE lrvHandle);
+	void DrawName();
 	void SetMissionPath();
 	void DoFirstTimestep();
 	void SetMainState(int s);
@@ -111,18 +119,16 @@ protected:
 
 	int ApolloNo;
 	int StepCount;
-	int Realism;
 
 	OBJHANDLE hMaster;
 	bool GoDock1;
 	bool starthover;
-	bool LRVDeployed;
 	void ToggleLRV();
 	bool Astro;						
 	bool MotherShip;
-	char EVAName[256];
+	bool isCDR;
 	char LEMName[256];
-	char MSName[256];
+	char SuitName[256];
 	bool KEY1;
 	bool KEY2;
 	bool KEY3;
@@ -136,6 +142,21 @@ protected:
 	bool KEYSUBTRACT;
 	bool GoFlag;		 
 	bool FlagPlanted;
+
+	bool GoEquip;
+	bool TvPlanted;
+	bool EasepSwcPlanted;
+	bool EasepPsepPlanted;
+	bool EasepLr3Planted;
+	bool AlsepStationPlanted;
+	bool AlsepRTGPlanted;
+	bool AlsepSBndPlanted;
+	bool AlsepSWSPlanted;
+	bool AlsepPSEPlanted;
+	bool AlsepLSMPlanted;
+	bool AlsepSIDEPlanted;
+
+	ATTACHMENTHANDLE lrvSeat;
 
 	bool FirstTimestep;
 	bool SLEVAPlayed;

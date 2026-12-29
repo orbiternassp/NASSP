@@ -24,9 +24,9 @@
 
 #define ORBITER_MODULE
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "stdio.h"
 #include "math.h"
 #include "nasspsound.h"
@@ -36,16 +36,8 @@
 #include "VAB.h"
 #include "ML.h"
 #include "nasspdefs.h"
-#include "toggleswitch.h"
-#include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
 #include "saturn.h"
 #include "papi.h"
-
-#include "CollisionSDK/CollisionSDK.h"
 
 HINSTANCE g_hDLL;
 char trace_file[] = "ProjectApollo VAB.log";
@@ -53,7 +45,6 @@ char trace_file[] = "ProjectApollo VAB.log";
 
 DLLCLBK void InitModule(HINSTANCE hModule) {
 	g_hDLL = hModule;
-	InitCollisionSDK();
 }
 
 
@@ -102,8 +93,6 @@ VAB::VAB(OBJHANDLE hObj, int fmodel) : VESSEL2 (hObj, fmodel) {
 		for (int j = 0; j < 8; j++) 
 			mgroupCrane2[i][j] = 0;
 	}
-
-	soundlib.InitSoundLib(hObj, SOUND_DIRECTORY);
 }
 
 VAB::~VAB() {
@@ -539,6 +528,8 @@ void VAB::clbkPostCreation() {
 	if (lav && !LVVisible) {
 		SetSaturnMeshVisibilityMode(lav->GetBuildStatus(), MESHVIS_NEVER);	
 	}
+
+	soundlib.InitSoundLib(this, SOUND_DIRECTORY);
 }
 
 void VAB::clbkPreStep(double simt, double simdt, double mjd) {
@@ -743,12 +734,6 @@ void VAB::SetSaturnMeshVisibilityMode(int buildStatus, WORD mode) {
 }
 
 void VAB::DoFirstTimestep() {
-
-	soundlib.SoundOptionOnOff(PLAYCOUNTDOWNWHENTAKEOFF, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINAIRCONDITIONING, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINRANDOMAMBIANCE, FALSE);
-	soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-	soundlib.SoundOptionOnOff(DISPLAYTIMER, FALSE);
 
 	firstTimestepDone = true;
 }

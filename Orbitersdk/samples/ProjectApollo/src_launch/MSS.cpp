@@ -24,9 +24,9 @@
 
 #define ORBITER_MODULE
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include "stdio.h"
 #include "math.h"
 #include "nasspsound.h"
@@ -37,10 +37,7 @@
 #include "nasspdefs.h"
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
+#include "CSMcomputer.h"
 #include "saturn.h"
 #include "papi.h"
 
@@ -82,8 +79,6 @@ MSS::MSS(OBJHANDLE hObj, int fmodel) : VESSEL2 (hObj, fmodel) {
 	moveLVToPad = false;
 	touchdownPointHeight = -67.25;		// park height
 	hLV = 0;
-
-	soundlib.InitSoundLib(hObj, SOUND_DIRECTORY);
 }
 
 MSS::~MSS() {
@@ -106,6 +101,7 @@ void MSS::clbkSetClassCaps(FILEHANDLE cfg) {
 }
 
 void MSS::clbkPostCreation() {
+	soundlib.InitSoundLib(this, SOUND_DIRECTORY);
 }
 
 void MSS::clbkPreStep(double simt, double simdt, double mjd) {
@@ -158,12 +154,6 @@ void MSS::DoFirstTimestep() {
 			hLV = h;
 		}
 	}
-
-	soundlib.SoundOptionOnOff(PLAYCOUNTDOWNWHENTAKEOFF, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINAIRCONDITIONING, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINRANDOMAMBIANCE, FALSE);
-	soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-	soundlib.SoundOptionOnOff(DISPLAYTIMER, FALSE);
 
 	firstTimestepDone = true;
 }

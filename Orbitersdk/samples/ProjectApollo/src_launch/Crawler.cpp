@@ -24,9 +24,9 @@
 
 #define ORBITER_MODULE
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 
 #include "stdio.h"
 #include "math.h"
@@ -36,19 +36,11 @@
 
 #include "Crawler.h"
 #include "nasspdefs.h"
-#include "toggleswitch.h"
-#include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
 #include "saturn.h"
 #include "VAB.h"
 #include "ML.h"
 #include "MSS.h"
 #include "papi.h"
-
-#include "CollisionSDK/CollisionSDK.h"
 
 // View positions
 #define VIEWPOS_FRONTCABIN				0
@@ -65,7 +57,6 @@ char trace_file[] = "ProjectApollo Crawler.log";
 DLLCLBK void InitModule(HINSTANCE hModule) {
 
 	g_hDLL = hModule;
-	InitCollisionSDK();
 }
 
 DLLCLBK VESSEL *ovcInit(OBJHANDLE hvessel, int flightmodel) {
@@ -114,9 +105,6 @@ Crawler::Crawler(OBJHANDLE hObj, int fmodel) : VESSEL2 (hObj, fmodel) {
 	meshidxPanel = 0;
 	meshidxPanelReverse = 0;
 
-	soundlib.InitSoundLib(hObj, SOUND_DIRECTORY);
-	soundlib.LoadSound(soundEngine, "CrawlerEngine.wav", BOTHVIEW_FADED_MEDIUM);
-
 	panelMeshoffset = _V(0,0,0);
     panelMeshidx = 0;
 }
@@ -134,7 +122,7 @@ void Crawler::clbkSetClassCaps(FILEHANDLE cfg) {
 	SetRotDrag (_V(0, 0, 0));
 	SetCW(0, 0, 0, 0);
 	SetPitchMomentScale(0);
-	SetBankMomentScale(0);
+	SetYawMomentScale(0);
 	SetLiftCoeffFunc(0); 
 
     ClearMeshes();
@@ -220,10 +208,8 @@ void Crawler::clbkSetClassCaps(FILEHANDLE cfg) {
 
 	CreateAttachment(false, _V(0.0, 6.3, 0.0), _V(0, 1, 0), _V(1, 0, 0), "ML", false);
 
-	VSEnableCollisions(GetHandle(),"ProjectApollo");
 	double tph = -0.01;
 	SetTouchdownPoints(_V(  0, tph,  10), _V(-10, tph, -10), _V( 10, tph, -10));
-	VSSetTouchdownPoints(GetHandle(), _V(  0, tph,  10), _V(-10, tph, -10), _V( 10, tph, -10));
 }
 
 void Crawler::clbkPreStep(double simt, double simdt, double mjd) {
@@ -367,20 +353,16 @@ void Crawler::clbkPostStep(double simt, double simdt, double mjd) {
 	}
 }
 
+void Crawler::clbkPostCreation() {
+	soundlib.InitSoundLib(this, SOUND_DIRECTORY);
+	soundlib.LoadSound(soundEngine, "CrawlerEngine.wav", BOTHVIEW_FADED_MEDIUM);
+}
+
 void Crawler::DoFirstTimestep() {
 
 	SetView();
 
 	oapiGetHeading(GetHandle(), &targetHeading);
-	
-	// Turn off pretty much everything that Orbitersound does by default.
-	soundlib.SoundOptionOnOff(PLAYCOUNTDOWNWHENTAKEOFF, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINAIRCONDITIONING, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINRANDOMAMBIANCE, FALSE);
-	soundlib.SoundOptionOnOff(PLAYLANDINGANDGROUNDSOUND, FALSE);
-	soundlib.SoundOptionOnOff(PLAYRADIOATC, FALSE);
-	soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-	soundlib.SoundOptionOnOff(DISPLAYTIMER, FALSE);
 
 	if (!standalone) {
 		if (LVName[0])

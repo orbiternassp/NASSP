@@ -24,7 +24,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include "stdio.h"
@@ -40,18 +40,12 @@
 #include "LEMcomputer.h"
 #include "lm_channels.h"
 #include "dsky.h"
-#include "IMU.h"
 #include "PanelSDK/Internals/Esystems.h"
 
 #include "LEM.h"
 
-#include "CollisionSDK/CollisionSDK.h"
 #include "papi.h"
-
-
-#define RR_SHAFT_STEP 0.000191747598876953125 
-#define RR_TRUNNION_STEP 0.00004793689959716796875
-
+#include "Mission.h"
 
 void LEM::ResetThrusters()
 
@@ -65,145 +59,73 @@ void LEM::ResetThrusters()
 	ActivateNavmode(NAVMODE_KILLROT);
 }
 
-void LEM::AddRCS_LMH(double TRANZ)
+void LEM::AddRCS_LMH(double TRANY)
 {
-	const double ATTCOOR = 1.78;
-	const double ATTCOOR2 = 1.35;
-	const double ATTZ = 2.85;
-	const double TRANCOOR = 0;
-	const double TRANCOOR2 = 0.1;
-	const double ATTWIDTH=.15;
-	const double ATTHEIGHT=3;
-	const double TRANWIDTH=.2;
-	const double TRANHEIGHT=1;
-	const double RCSOFFSET=0.75;
-	const double RCSOFFSETM=0.30;
-	const double RCSOFFSETM2=0.47;
+	const double ATTCOOR = 66.1*0.0254;
+	const double ATTCOORY = 254.0*0.0254;
+	const double RCSOFFSET = 4.6*0.0254;
+	const double QUADTOTHRUSTER1 = 5.3*0.0254;
+	const double QUADTOTHRUSTER2 = 4.8*0.0254;
+	const double QUADTOTHRUSTER3 = 0.25*0.0254;
+	const double ATTWIDTH = .15;
+	const double ATTHEIGHT = 3;
+	const double LOFS = 0.12;
 
-	double MaxThrust=445.0;
-	double RCSISP=2840.0;
+	double MaxThrust = 444.82;
+	double RCSISP = 2840.0;
 
 	// A1U
-	th_rcs[0]=CreateThruster(_V(-ATTCOOR,ATTCOOR2+0.3,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[0],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[0] = CreateThruster(_V(-ATTCOOR, ATTCOORY + TRANY + QUADTOTHRUSTER2, ATTCOOR), _V(0, -1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[0], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
+
 	// A1F
-	th_rcs[1]=CreateThruster(_V(-ATTCOOR+.05,ATTCOOR2-0.18,TRANZ+RCSOFFSET+3.10), _V(0,0,-1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[1],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[1] = CreateThruster(_V(-ATTCOOR + RCSOFFSET, ATTCOORY + TRANY, ATTCOOR + QUADTOTHRUSTER3), _V(0, 0, -1), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[1], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// B1L
-	th_rcs[2]=CreateThruster(_V(-ATTCOOR-0.30,ATTCOOR2-0.18,TRANZ+RCSOFFSETM2+3.17), _V(1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[2],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[2] = CreateThruster(_V(-ATTCOOR - QUADTOTHRUSTER3, ATTCOORY + TRANY, ATTCOOR - RCSOFFSET), _V(1, 0, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[2], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// B1D
-	th_rcs[3]=CreateThruster(_V(-ATTCOOR,ATTCOOR2-.55,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[3],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[3] = CreateThruster(_V(-ATTCOOR, ATTCOORY + TRANY - QUADTOTHRUSTER1, ATTCOOR), _V(0, 1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[3], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 
 	// B2U
-	th_rcs[4]=CreateThruster(_V(-ATTCOOR+.05,ATTCOOR2+0.0,TRANZ+RCSOFFSETM2-0.30), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[4],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[4] = CreateThruster(_V(-ATTCOOR, ATTCOORY + TRANY + QUADTOTHRUSTER2, -ATTCOOR), _V(0, -1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[4], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// B2L
-	th_rcs[5]=CreateThruster(_V(-ATTCOOR-0.2,ATTCOOR2-0.35,TRANZ+RCSOFFSETM2-.25), _V(1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[5],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[5] = CreateThruster(_V(-ATTCOOR - QUADTOTHRUSTER3, ATTCOORY + TRANY, -ATTCOOR + RCSOFFSET), _V(1, 0, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[5], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// A2A
-	th_rcs[6]=CreateThruster(_V(-ATTCOOR+.10,ATTCOOR2-0.35,TRANZ+RCSOFFSET-0.8), _V(0,0,1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[6],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[6] = CreateThruster(_V(-ATTCOOR + RCSOFFSET, ATTCOORY + TRANY, -ATTCOOR - QUADTOTHRUSTER3), _V(0, 0, 1), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[6], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// A2D
-	th_rcs[7]=CreateThruster(_V(-ATTCOOR+.1,ATTCOOR2-.65,TRANZ+RCSOFFSETM2-0.3), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[7],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[7] = CreateThruster(_V(-ATTCOOR, ATTCOORY + TRANY - QUADTOTHRUSTER1, -ATTCOOR), _V(0, 1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[7], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 
 	// A3U
-	th_rcs[8]=CreateThruster(_V(ATTCOOR-0.05,ATTCOOR2+0.0,TRANZ+RCSOFFSETM2-0.35), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[8],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[8] = CreateThruster(_V(ATTCOOR, ATTCOORY + TRANY + QUADTOTHRUSTER2, -ATTCOOR), _V(0, -1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[8], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// A3R
-	th_rcs[9]=CreateThruster(_V(ATTCOOR+0.2,ATTCOOR2-0.35,TRANZ+RCSOFFSETM2-.25), _V(-1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[9],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[9] = CreateThruster(_V(ATTCOOR + QUADTOTHRUSTER3, ATTCOORY + TRANY, -ATTCOOR + RCSOFFSET), _V(-1, 0, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[9], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// B3A
-	th_rcs[10]=CreateThruster(_V(ATTCOOR-.10,ATTCOOR2-0.35,TRANZ+RCSOFFSET-0.8), _V(0,0,1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[10],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[10] = CreateThruster(_V(ATTCOOR - RCSOFFSET, ATTCOORY + TRANY, -ATTCOOR - QUADTOTHRUSTER3), _V(0, 0, 1), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[10], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// B3D
-	th_rcs[11]=CreateThruster(_V(ATTCOOR-0.1,ATTCOOR2-.65,TRANZ+RCSOFFSETM2-0.35), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[11],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[11] = CreateThruster(_V(ATTCOOR, ATTCOORY + TRANY - QUADTOTHRUSTER1, -ATTCOOR), _V(0, 1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[11], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 
 	// B4U
-	th_rcs[12]=CreateThruster(_V(ATTCOOR,ATTCOOR2+0.3,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[12],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[12] = CreateThruster(_V(ATTCOOR, ATTCOORY + TRANY + QUADTOTHRUSTER2, ATTCOOR), _V(0, -1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[12], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// B4F
-	th_rcs[13]=CreateThruster(_V(ATTCOOR-.001,ATTCOOR2-0.18,TRANZ+RCSOFFSET+3.10), _V(0,0,-1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[13],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[13] = CreateThruster(_V(ATTCOOR - RCSOFFSET, ATTCOORY + TRANY, ATTCOOR + QUADTOTHRUSTER3), _V(0, 0, -1), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[13], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// A4R
-	th_rcs[14]=CreateThruster(_V(ATTCOOR+0.30,ATTCOOR2-0.18,TRANZ+RCSOFFSETM2+3.17), _V(-1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[14],ATTHEIGHT,ATTWIDTH, exhaustTex);
+	th_rcs[14] = CreateThruster(_V(ATTCOOR + QUADTOTHRUSTER3, ATTCOORY + TRANY, ATTCOOR - RCSOFFSET), _V(-1, 0, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[14], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 	// A4D
-	th_rcs[15]=CreateThruster(_V(ATTCOOR,ATTCOOR2-.55,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[15],ATTHEIGHT,ATTWIDTH, exhaustTex);
-
-	/*
-	// Setup Orbiter thruster groups
-	th_rcs_orbiter_rot[0] = th_rcs[0];  // A1U
-	th_rcs_orbiter_rot[1] = th_rcs[12]; // B4U
-	th_rcs_orbiter_rot[2] = th_rcs[11]; // B3D
-	th_rcs_orbiter_rot[3] = th_rcs[7];  // A2D
-	
-	th_rcs_orbiter_rot[4] = th_rcs[15]; // A4D
-	th_rcs_orbiter_rot[5] = th_rcs[3];  // B1D
-	th_rcs_orbiter_rot[6] = th_rcs[8];  // A3U
-	th_rcs_orbiter_rot[7] = th_rcs[4];  // B2U
-	
-	th_rcs_orbiter_rot[8] = th_rcs[0];  // A1U
-	th_rcs_orbiter_rot[9] = th_rcs[4];  // B2U
-	th_rcs_orbiter_rot[10]= th_rcs[11]; // B3D
-	th_rcs_orbiter_rot[11]= th_rcs[15]; // A4D
-	
-	th_rcs_orbiter_rot[12]= th_rcs[3];  // B1D
-	th_rcs_orbiter_rot[13]= th_rcs[7];  // A2D
-	th_rcs_orbiter_rot[14]= th_rcs[12]; // B4U
-	th_rcs_orbiter_rot[15]= th_rcs[8];  // A3U
-	
-	th_rcs_orbiter_rot[16]= th_rcs[1];  // A1F
-	th_rcs_orbiter_rot[17]= th_rcs[14]; // A4R
-	th_rcs_orbiter_rot[18]= th_rcs[10]; // B3A
-	th_rcs_orbiter_rot[19]= th_rcs[5];  // B2L
-	
-	th_rcs_orbiter_rot[20]= th_rcs[2];  // B1L
-	th_rcs_orbiter_rot[21]= th_rcs[9];  // A3R
-	th_rcs_orbiter_rot[22]= th_rcs[13]; // B4F
-	th_rcs_orbiter_rot[23]= th_rcs[6];  // A2A
-	
-
-	th_rcs_orbiter_lin[0] = th_rcs[3];  // B1D
-	th_rcs_orbiter_lin[1] = th_rcs[7];  // A2D
-	th_rcs_orbiter_lin[2] = th_rcs[11]; // B3D
-	th_rcs_orbiter_lin[3] = th_rcs[15]; // A4D
-	
-	th_rcs_orbiter_lin[4] = th_rcs[0];  // A1U
-	th_rcs_orbiter_lin[5] = th_rcs[4];  // B2U
-	th_rcs_orbiter_lin[6] = th_rcs[8];  // A3U
-	th_rcs_orbiter_lin[7] = th_rcs[12]; // B4U
-	
-	th_rcs_orbiter_lin[8] = th_rcs[9];  // A3R
-	th_rcs_orbiter_lin[9] = th_rcs[14]; // A4R
-	
-	th_rcs_orbiter_lin[10] = th_rcs[2];  // B1L
-	th_rcs_orbiter_lin[11] = th_rcs[5];  // B2L
-	
-	th_rcs_orbiter_lin[12] = th_rcs[6];  // A2A
-	th_rcs_orbiter_lin[13] = th_rcs[10]; // B3A
-	
-	th_rcs_orbiter_lin[14] = th_rcs[1];  // A1F
-	th_rcs_orbiter_lin[15] = th_rcs[13]; // B4F
-
-	if (!OrbiterAttitudeDisabled) {
-		CreateThrusterGroup(th_rcs_orbiter_rot + 0, 4, THGROUP_ATT_PITCHDOWN);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 4, 4, THGROUP_ATT_PITCHUP);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 8, 4, THGROUP_ATT_BANKLEFT);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 12, 4, THGROUP_ATT_BANKRIGHT);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 16, 4, THGROUP_ATT_YAWLEFT);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 20, 4, THGROUP_ATT_YAWRIGHT);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 0, 4, THGROUP_ATT_UP);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 4, 4, THGROUP_ATT_DOWN);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 8, 2, THGROUP_ATT_LEFT);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 10, 2, THGROUP_ATT_RIGHT);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 12, 2, THGROUP_ATT_FORWARD);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 14, 2, THGROUP_ATT_BACK);
-	}*/
+	th_rcs[15] = CreateThruster(_V(ATTCOOR, ATTCOORY + TRANY - QUADTOTHRUSTER1, ATTCOOR), _V(0, 1, 0), MaxThrust, NULL, RCSISP, RCSISP);
+	AddExhaust(th_rcs[15], ATTHEIGHT, ATTWIDTH, LOFS, exhaustTex);
 
 	/* THRUSTER TABLE:
 		0	A1U		8	A3U
@@ -217,161 +139,18 @@ void LEM::AddRCS_LMH(double TRANZ)
 		7	A2D		15	A4D
 	*/
 
-//	CreateThrusterGroup (th_rcs,   1, THGROUP_ATT_YAWLEFT);
+	//	CreateThrusterGroup (th_rcs,   1, THGROUP_ATT_YAWLEFT);
 }
 
-void LEM::AddRCS_LMH2(double TRANZ)
+void LEM::SetLmDockingPort(double offs)
 {
-	const double ATTCOOR = 1.78;
-	const double ATTCOOR2 = -0.50;
-	const double ATTZ = 2.85;
-	const double TRANCOOR = 0;
-	const double TRANCOOR2 = 0.1;
-	const double ATTWIDTH=.15;
-	const double ATTHEIGHT=3;
-	const double TRANWIDTH=.2;
-	const double TRANHEIGHT=1;
-	const double RCSOFFSET=0.75;
-	const double RCSOFFSETM=0.30;
-	const double RCSOFFSETM2=0.47;
+	VECTOR3 dockpos = { 0.0 ,offs, 0.0 };
+	VECTOR3 dockdir = { 0,1,0 };
 
-	double MaxThrust=445.0;
-	double RCSISP=2840.0;
-
-	// A1U
-	th_rcs[0]=CreateThruster(_V(-ATTCOOR,ATTCOOR2+0.3,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[0],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// A1F
-	th_rcs[1]=CreateThruster(_V(-ATTCOOR+.05,ATTCOOR2-0.18,TRANZ+RCSOFFSET+3.10), _V(0,0,-1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[1],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// B1L
-	th_rcs[2]=CreateThruster(_V(-ATTCOOR-0.30,ATTCOOR2-0.18,TRANZ+RCSOFFSETM2+3.17), _V(1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[2],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// B1D
-	th_rcs[3]=CreateThruster(_V(-ATTCOOR,ATTCOOR2-.55,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[3],ATTHEIGHT,ATTWIDTH, exhaustTex);
-
-	// B2U
-	th_rcs[4]=CreateThruster(_V(-ATTCOOR+.05,ATTCOOR2+0.0,TRANZ+RCSOFFSETM2-0.30), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[4],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// B2L
-	th_rcs[5]=CreateThruster(_V(-ATTCOOR-0.2,ATTCOOR2-0.35,TRANZ+RCSOFFSETM2-.25), _V(1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[5],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// A2A
-	th_rcs[6]=CreateThruster(_V(-ATTCOOR+.10,ATTCOOR2-0.35,TRANZ+RCSOFFSET-0.8), _V(0,0,1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[6],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// A2D
-	th_rcs[7]=CreateThruster(_V(-ATTCOOR+.1,ATTCOOR2-.65,TRANZ+RCSOFFSETM2-0.3), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[7],ATTHEIGHT,ATTWIDTH, exhaustTex);
-
-	// A3U
-	th_rcs[8]=CreateThruster(_V(ATTCOOR-0.05,ATTCOOR2+0.0,TRANZ+RCSOFFSETM2-0.35), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[8],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// A3R
-	th_rcs[9]=CreateThruster(_V(ATTCOOR+0.2,ATTCOOR2-0.35,TRANZ+RCSOFFSETM2-.25), _V(-1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[9],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// B3A
-	th_rcs[10]=CreateThruster(_V(ATTCOOR-.10,ATTCOOR2-0.35,TRANZ+RCSOFFSET-0.8), _V(0,0,1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[10],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// B3D
-	th_rcs[11]=CreateThruster(_V(ATTCOOR-0.1,ATTCOOR2-.65,TRANZ+RCSOFFSETM2-0.35), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[11],ATTHEIGHT,ATTWIDTH, exhaustTex);
-
-	// B4U
-	th_rcs[12]=CreateThruster(_V(ATTCOOR,ATTCOOR2+0.3,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,-1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[12],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// B4F
-	th_rcs[13]=CreateThruster(_V(ATTCOOR-.001,ATTCOOR2-0.18,TRANZ+RCSOFFSET+3.10), _V(0,0,-1), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[13],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// A4R
-	th_rcs[14]=CreateThruster(_V(ATTCOOR+0.30,ATTCOOR2-0.18,TRANZ+RCSOFFSETM2+3.17), _V(-1,0,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[14],ATTHEIGHT,ATTWIDTH, exhaustTex);
-	// A4D
-	th_rcs[15]=CreateThruster(_V(ATTCOOR,ATTCOOR2-.55,TRANZ+RCSOFFSETM2-0.12+3.3), _V(0,1,0), MaxThrust, NULL, RCSISP, RCSISP);
-	AddExhaust(th_rcs[15],ATTHEIGHT,ATTWIDTH, exhaustTex);
-
-	// Setup Orbiter thruster groups
-	/*th_rcs_orbiter_rot[0] = th_rcs[0];  // A1U
-	th_rcs_orbiter_rot[1] = th_rcs[12]; // B4U
-	th_rcs_orbiter_rot[2] = th_rcs[11]; // B3D
-	th_rcs_orbiter_rot[3] = th_rcs[7];  // A2D
-
-	th_rcs_orbiter_rot[4] = th_rcs[15]; // A4D
-	th_rcs_orbiter_rot[5] = th_rcs[3];  // B1D
-	th_rcs_orbiter_rot[6] = th_rcs[8];  // A3U
-	th_rcs_orbiter_rot[7] = th_rcs[4];  // B2U
-
-	th_rcs_orbiter_rot[8] = th_rcs[0];  // A1U
-	th_rcs_orbiter_rot[9] = th_rcs[4];  // B2U
-	th_rcs_orbiter_rot[10]= th_rcs[11]; // B3D
-	th_rcs_orbiter_rot[11]= th_rcs[15]; // A4D
-
-	th_rcs_orbiter_rot[12]= th_rcs[3];  // B1D
-	th_rcs_orbiter_rot[13]= th_rcs[7];  // A2D
-	th_rcs_orbiter_rot[14]= th_rcs[12]; // B4U
-	th_rcs_orbiter_rot[15]= th_rcs[8];  // A3U
-
-	th_rcs_orbiter_rot[16]= th_rcs[1];  // A1F
-	th_rcs_orbiter_rot[17]= th_rcs[14]; // A4R
-	th_rcs_orbiter_rot[18]= th_rcs[10]; // B3A
-	th_rcs_orbiter_rot[19]= th_rcs[5];  // B2L
-
-	th_rcs_orbiter_rot[20]= th_rcs[2];  // B1L
-	th_rcs_orbiter_rot[21]= th_rcs[9];  // A3R
-	th_rcs_orbiter_rot[22]= th_rcs[13]; // B4F
-	th_rcs_orbiter_rot[23]= th_rcs[6];  // A2A
-
-
-	th_rcs_orbiter_lin[0] = th_rcs[3];  // B1D
-	th_rcs_orbiter_lin[1] = th_rcs[7];  // A2D
-	th_rcs_orbiter_lin[2] = th_rcs[11]; // B3D
-	th_rcs_orbiter_lin[3] = th_rcs[15]; // A4D
-
-	th_rcs_orbiter_lin[4] = th_rcs[0];  // A1U
-	th_rcs_orbiter_lin[5] = th_rcs[4];  // B2U
-	th_rcs_orbiter_lin[6] = th_rcs[8];  // A3U
-	th_rcs_orbiter_lin[7] = th_rcs[12]; // B4U
-
-	th_rcs_orbiter_lin[8] = th_rcs[9];  // A3R
-	th_rcs_orbiter_lin[9] = th_rcs[14]; // A4R
-
-	th_rcs_orbiter_lin[10] = th_rcs[2];  // B1L
-	th_rcs_orbiter_lin[11] = th_rcs[5];  // B2L
-
-	th_rcs_orbiter_lin[12] = th_rcs[6];  // A2A
-	th_rcs_orbiter_lin[13] = th_rcs[10]; // B3A
-
-	th_rcs_orbiter_lin[14] = th_rcs[1];  // A1F
-	th_rcs_orbiter_lin[15] = th_rcs[13]; // B4F
-
-	if (!OrbiterAttitudeDisabled) {
-		CreateThrusterGroup(th_rcs_orbiter_rot + 0, 4, THGROUP_ATT_PITCHDOWN);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 4, 4, THGROUP_ATT_PITCHUP);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 8, 4, THGROUP_ATT_BANKLEFT);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 12, 4, THGROUP_ATT_BANKRIGHT);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 16, 4, THGROUP_ATT_YAWLEFT);
-		CreateThrusterGroup(th_rcs_orbiter_rot + 20, 4, THGROUP_ATT_YAWRIGHT);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 0, 4, THGROUP_ATT_UP);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 4, 4, THGROUP_ATT_DOWN);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 8, 2, THGROUP_ATT_LEFT);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 10, 2, THGROUP_ATT_RIGHT);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 12, 2, THGROUP_ATT_FORWARD);
-		CreateThrusterGroup(th_rcs_orbiter_lin + 14, 2, THGROUP_ATT_BACK);
-	}*/
+	VECTOR3 dockrot = { -0.8660254, 0, 0.5 };
+	SetDockParams(dockpos, dockdir, dockrot);
+	hattDROGUE = CreateAttachment(true, dockpos, dockdir, dockrot, "PADROGUE");
 }
-
-bool LEM::CabinFansActive()
-
-{
-	return CABFswitch;
-}
-
-bool LEM::AscentEngineArmed()
-
-{
-	return (EngineArmSwitch.IsUp()); //&& !ASCHE1switch && !ASCHE2switch && ED1switch && ED6switch && ED7switch && ED8switch;
-}
-
 
 void LEM::SystemsInit()
 
@@ -388,48 +167,31 @@ void LEM::SystemsInit()
 	Battery4 = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_D");
 	Battery5 = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:ASC_BATTERY_A");
 	Battery6 = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:ASC_BATTERY_B");
-	LunarBattery = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:LUNAR_BATTERY");
+	//LunarBattery = (Battery *) Panelsdk.GetPointerByString("ELECTRIC:LUNAR_BATTERY");  //Lunar battery not used on early LM's and will stay commented out until a J Mission LM is created
+	EDBatteryA = (Battery *)Panelsdk.GetPointerByString("ELECTRIC:BATTERY_ED_A");
+	EDBatteryB = (Battery *)Panelsdk.GetPointerByString("ELECTRIC:BATTERY_ED_B");
+
 	// Batteries 1-4 and the Lunar Stay Battery are jettisoned with the descent stage.
 
-	// ECA #1 (DESCENT stage, LMP DC bus)
-	ECA_1a.Init(this, Battery1, 2); // Battery 1 starts on LV
-	ECA_1b.Init(this, Battery2, 0);
-	ECA_1a.dc_source_tb = &DSCBattery1TB;
-	ECA_1a.dc_source_tb->SetState(2); // Initialize to LV
-	ECA_1b.dc_source_tb = &DSCBattery2TB;
-	ECA_1b.dc_source_tb->SetState(0); // Initialize to off
+	// ECA #1 (DESCENT stage, LMP 28V DC bus)
+	ECA_1.Init(this, Battery1, Battery2, &DSCSEBat1HVSwitch, &DSCSEBat1LVSwitch, &DSCSEBat2HVSwitch, &DSCSEBat2LVSwitch, 2);
 
-	// ECA #2 (DESCENT stage, CDR DC bus)
-	ECA_2a.Init(this, Battery3, 0);
-	ECA_2b.Init(this, Battery4, 2); 
-	ECA_2a.dc_source_tb = &DSCBattery3TB;
-	ECA_2a.dc_source_tb->SetState(0); 
-	ECA_2b.dc_source_tb = &DSCBattery4TB;
-	ECA_2b.dc_source_tb->SetState(2);
+	// ECA #2 (DESCENT stage, CDR 28V DC bus)
+	ECA_2.Init(this, Battery3, Battery4, &DSCCDRBat3HVSwitch, &DSCCDRBat3LVSwitch, &DSCCDRBat4HVSwitch, &DSCCDRBat4LVSwitch, 2);
 
 	// ECA #1 and #2 are JETTISONED with the descent stage.
 	// ECA #3 and #4 have no low voltage taps and can feed either bus.
-	ECA_3a.Init(this, Battery5, 0);
-	ECA_3b.Init(this, Battery5, 0);
-	ECA_3a.dc_source_tb = &ASCBattery5ATB;
-	ECA_3a.dc_source_tb->SetState(0); // Initialize to off
-	ECA_3b.dc_source_tb = &ASCBattery5BTB;
-	ECA_3b.dc_source_tb->SetState(0); // Initialize to off
-	ECA_4a.Init(this, Battery6, 0);
-	ECA_4b.Init(this, Battery6, 0);
-	ECA_4a.dc_source_tb = &ASCBattery6ATB;
-	ECA_4a.dc_source_tb->SetState(0); // Initialize to off
-	ECA_4b.dc_source_tb = &ASCBattery6BTB;
-	ECA_4b.dc_source_tb->SetState(0); // Initialize to off
+	ECA_3.Init(this, &ASCBat5SESwitch, &ASCBat5CDRSwitch, Battery5);
+	ECA_4.Init(this, &ASCBat6CDRSwitch, &ASCBat6SESwitch, Battery6);
 
 	// Descent Stage Deadface Bus Stubs wire to the ECAs
 	// stage is not defined here, so we can't do this.
 
 	// Bus Tie Blocks (Not real objects)
-	BTB_LMP_B.Init(this,&DES_LMPs28VBusA,&ECA_4b);
-	BTB_LMP_C.Init(this,&DES_LMPs28VBusB,&ECA_3a);
-	BTB_CDR_B.Init(this,&DES_CDRs28VBusA,&ECA_3b);
-	BTB_CDR_C.Init(this,&DES_CDRs28VBusB,&ECA_4a);
+	BTB_LMP_B.Init(this,&DES_LMPs28VBusA,&ECA_4.AFChannel);
+	BTB_LMP_C.Init(this,&DES_LMPs28VBusB,&ECA_3.MFChannel);
+	BTB_CDR_B.Init(this,&DES_CDRs28VBusA,&ECA_3.AFChannel);
+	BTB_CDR_C.Init(this,&DES_CDRs28VBusB,&ECA_4.MFChannel);
 
 	// Bus feed tie breakers are sourced from the descent busses AND from ECA 3/4
 	// via ficticious Bus Tie Blocks
@@ -445,9 +207,13 @@ void LEM::SystemsInit()
 	// Set up XLunar system
 	BTC_XLunar.Init(this);
 
+	//Relay Junction Box and Deadface Relay Box
+	rjb.Init(this, true);
+	drb.Init(this, true);
+
 	// Main busses can be fed from the ECAs via the BAT FEED TIE CBs,
 	// the other bus via the CROSS TIE BUS / CROSS TIE BAL LOADS CBs,
-	// or the CSM via the XLUNAR bus and associated etcetera.
+	// or the CSM via the XLUNAR bus floating ground return.
 	// At this point, we have the sum of all battery feeds on BTB D and the XLUNAR feeds on BTB A
 	BTB_CDR_D.Init(this,&CDRBatteryFeedTieCB1,&CDRBatteryFeedTieCB2); // Tie dual CBs together for CDR bus
 	BTB_LMP_D.Init(this,&LMPBatteryFeedTieCB1,&LMPBatteryFeedTieCB2); // Tie dual CBs together for LMP bus
@@ -513,10 +279,10 @@ void LEM::SystemsInit()
 	// REACTION CONTROL SYSTEM
 	RCS_B_PQGS_DISP_CB.MaxAmps = 2.0;
 	RCS_B_PQGS_DISP_CB.WireTo(&LMPs28VBus);
-	LMRCSATempInd.WireTo(&RCS_B_PQGS_DISP_CB);
-	LMRCSBTempInd.WireTo(&RCS_B_PQGS_DISP_CB);
-	LMRCSAPressInd.WireTo(&RCS_B_PQGS_DISP_CB);
-	LMRCSBPressInd.WireTo(&RCS_B_PQGS_DISP_CB);
+	LMRCSATempInd.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	LMRCSBTempInd.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	LMRCSAPressInd.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	LMRCSBPressInd.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
 	LMRCSAQtyInd.WireTo(&RCS_B_PQGS_DISP_CB);
 	LMRCSBQtyInd.WireTo(&RCS_B_PQGS_DISP_CB);
 	
@@ -538,7 +304,9 @@ void LEM::SystemsInit()
 	LMPInverter2CB.WireTo(&LMPs28VBus);
 	// AC Inverters
 	INV_1.dc_input = &CDRInverter1CB;	
-	INV_2.dc_input = &LMPInverter2CB; 	
+	INV_2.dc_input = &LMPInverter2CB; 
+	INV_1.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:INVHEAT"));
+	INV_2.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:INVHEAT"));
 	// AC bus voltmeter breaker
 	AC_A_BUS_VOLT_CB.MaxAmps = 2.0;
 	AC_A_BUS_VOLT_CB.WireTo(&ACBusA);
@@ -560,56 +328,90 @@ void LEM::SystemsInit()
 	// AC bus attenuator.
 	ACVoltsAttenuator.WireTo(&AC_A_BUS_VOLT_CB);
 
-	// RCS Main Shutoff valves
-	RCSMainSovASwitch.WireTo(&CDRs28VBus);
-	RCSMainSovATB.WireTo(&CDRs28VBus);
-	RCSMainSovBTB.WireTo(&LMPs28VBus);
-	RCSMainSovBSwitch.WireTo(&LMPs28VBus);
+	//Descent ECA power mergers
+	DescentECAMainFeeder.WireToBuses(&CDRDesECAMainCB, &LMPDesECAMainCB);
+	DescentECAContFeeder.WireToBuses(&CDRDesECAContCB, &LMPDesECAContCB);
+	AscentECAMainFeeder.WireToBuses(&CDRAscECAMainCB, &LMPAscECAMainCB);
+	AscentECAContFeeder.WireToBuses(&CDRAscECAContCB, &LMPAscECAContCB);
+
+	// RCS valves
+	RCSMainSovASwitch.WireTo(&RCS_A_MAIN_SOV_CB);
+	RCSMainSovBSwitch.WireTo(&RCS_B_MAIN_SOV_CB);
+	RCSMainSovATB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSMainSovBTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+
+	RCSQuad1ACmdEnableSwitch.WireTo(&RCS_A_ISOL_VLV_CB);
+	RCSQuad2ACmdEnableSwitch.WireTo(&RCS_A_ISOL_VLV_CB);
+	RCSQuad3ACmdEnableSwitch.WireTo(&RCS_A_ISOL_VLV_CB);
+	RCSQuad4ACmdEnableSwitch.WireTo(&RCS_A_ISOL_VLV_CB);
+	RCSQuad1BCmdEnableSwitch.WireTo(&RCS_B_ISOL_VLV_CB);
+	RCSQuad2BCmdEnableSwitch.WireTo(&RCS_B_ISOL_VLV_CB);
+	RCSQuad3BCmdEnableSwitch.WireTo(&RCS_B_ISOL_VLV_CB);
+	RCSQuad4BCmdEnableSwitch.WireTo(&RCS_B_ISOL_VLV_CB);
+	RCSQuad1ACmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSQuad2ACmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSQuad3ACmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSQuad4ACmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSQuad1BCmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSQuad2BCmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSQuad3BCmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSQuad4BCmdEnableTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+
+	RCSAscFeed1ASwitch.WireTo(&RCS_A_ASC_FEED_1_CB);
+	RCSAscFeed2ASwitch.WireTo(&RCS_A_ASC_FEED_2_CB);
+	RCSAscFeed1BSwitch.WireTo(&RCS_B_ASC_FEED_1_CB);
+	RCSAscFeed2BSwitch.WireTo(&RCS_B_ASC_FEED_2_CB);
+	RCSAscFeed1ATB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSAscFeed2ATB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSAscFeed1BTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSAscFeed2BTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
+	RCSXFeedSwitch.WireTo(&RCS_B_CRSFD_CB);
+	RCSXFeedTB.WireTo(&RCS_B_TEMP_PRESS_DISP_FLAGS_CB);
 
 	// Lighting
-	CDR_LTG_UTIL_CB.MaxAmps = 2.0;
-	CDR_LTG_UTIL_CB.WireTo(&CDRs28VBus);
-	CDR_LTG_ANUN_DOCK_COMPNT_CB.MaxAmps = 2.0;
-	CDR_LTG_ANUN_DOCK_COMPNT_CB.WireTo(&CDRs28VBus);
-	LTG_ANUN_DOCK_COMPNT_CB.MaxAmps = 2.0;
-	LTG_ANUN_DOCK_COMPNT_CB.WireTo(&LMPs28VBus);
-	LTG_FLOOD_CB.MaxAmps = 5.0;
-	LTG_FLOOD_CB.WireTo(&LMPs28VBus);
-	NUM_LTG_AC_CB.MaxAmps = 2.0;
-	NUM_LTG_AC_CB.WireTo(&ACBusB);
+	DockingLightSwitchConnector.WireTo(&CDR_LTG_ANUN_DOCK_COMPNT_CB);
+	tle.Init(this, &LTG_TRACK_CB, &ExteriorLTGSwitch, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:TLEHEAT"));
+	DockLights.Init(this, &lca.Fixed_5_5VDC_Output, &ExteriorLTGSwitch);
+	lca.Init(this, &DockingLightSwitchConnector, &LTG_ANUN_DOCK_COMPNT_CB, &NUM_LTG_AC_CB, &INTGL_LTG_AC_CB, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:LCAHEAT"));
+	UtilLights.Init(this, &CDR_LTG_UTIL_CB, &UtilityLightSwitchCDR, &UtilityLightSwitchLMP, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CABINHEAT"));
+	COASLights.Init(this, &COAS_DC_CB, &CDRCOASSwitch, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CABINHEAT"));
+	FloodLights.Init(this, &LTG_FLOOD_CB, &FloodSwitch, &FloodRotary, &LtgFloodOhdFwdKnob, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CABINHEAT"));
+	AOTLampFeeder.WireToBuses(&AOT_LAMP_ACA_CB, &AOT_LAMP_ACB_CB);
+	pfira.Init(this);
+	ComponentLights.Init(this, &LtgORideAnunSwitch, &lca.Fixed_5_5VDC_Output, &BTB_CDR_B, &BTB_LMP_B);
 
 	// LGC and DSKY
-	LGC_DSKY_CB.MaxAmps = 7.5;
-	LGC_DSKY_CB.WireTo(&CDRs28VBus);
-	agc.WirePower(&LGC_DSKY_CB,&LGC_DSKY_CB);
+	agc.WirePower(&LGC_DSKY_CB, NULL);
 	// The DSKY brightness IS controlled by the ANUN/NUM knob on panel 5, but by means of an isolated section of it.
-	// The source of the isolated section may be from the LGC supply or AC bus. So this may not be correct. If the CB pops, investigate!
-	dsky.Init(&NUM_LTG_AC_CB, &LtgAnunNumKnob);
+	// The source of the isolated section is coming from the LGC supply.
+	dsky.Init(&LtgORideAnunSwitch, &LGC_DSKY_CB, &LtgAnunNumKnob, &lca.Int_Override_15_75VAC_Output);
+	agc.InitHeat((h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:LGCHEAT"));
+
+	//Optics
+	optics.Init(this);
 
 	// AGS stuff
-	asa.Init(this, (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-ASA-Heater"), (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-ASA-HSink"));
-	aea.Init(this);
-	deda.Init(&SCS_AEA_CB);
+	asa.Init(this, &AGSOperateSwitch, (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-ASA-FastHeater"),
+									  (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-ASA-FineHeater"),
+									  (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-ASA-HSink"),
+									  (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:ASAHEAT"));
 
-	// IMU OPERATE power (Logic DC power)
-	IMU_OPR_CB.MaxAmps = 20.0;
-	IMU_OPR_CB.WireTo(&CDRs28VBus);	
-	imu.WireToBuses(&IMU_OPR_CB, NULL, NULL);
-	// IMU STANDBY power (Heater DC power when not operating)
-	IMU_SBY_CB.MaxAmps = 5.0;
-	IMU_SBY_CB.WireTo(&CDRs28VBus);	
+	aea.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:AEAHEAT"));
+	aea.WireToBuses(&CDR_SCS_AEA_CB, &SCS_AEA_CB, &AGSOperateSwitch);
+	deda.Init(&SCS_AEA_CB, &lca.Num_Override_20_110VAC_Output, &LtgORideAnunSwitch);
+	rga.Init(this, &SCS_ATCA_CB, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:RGAHEAT"));
+
 	// Set up IMU heater stuff
 	imucase = (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LM-IMU-Case");
-	imucase->isolation = 1.0; 
+	imucase->isolation = 0.0000001;
 	imucase->Area = 3165.31625; // Surface area of 12.5 inch diameter sphere in cm
-	//imucase.mass = 19050;
-	//imucase.SetTemp(327); 
 	imuheater = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LM-IMU-Heater");
-	imuheater->WireTo(&IMU_SBY_CB);
-	//Panelsdk.AddHydraulic(&imucase);
-	//Panelsdk.AddElectrical(&imuheater,false);
-	imuheater->Enable();
-	imuheater->SetPumpAuto();
+	imublower = (h_HeatExchanger *)Panelsdk.GetPointerByString("HYDRAULIC:IMUBLOWER");
+
+	//IMU
+	imu.WireToBuses(&IMU_OPR_CB, NULL, NULL);
+	imu.WireHeaterToBuses(imuheater, &IMU_SBY_CB, NULL);
+	imu.InitThermals((h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:IMUHEAT"), imucase, (h_HeatLoad*)Panelsdk.GetPointerByString("HYDRAULIC:PTAHEAT"), (h_HeatLoad*)Panelsdk.GetPointerByString("HYDRAULIC:PSAHEAT"), (h_HeatLoad*)Panelsdk.GetPointerByString("HYDRAULIC:CDUHEAT"));
 
 	// Main Propulsion
 	PROP_DISP_ENG_OVRD_LOGIC_CB.MaxAmps = 2.0;
@@ -622,6 +424,9 @@ void LEM::SystemsInit()
 	MainOxidizerPressInd.WireTo(&PROP_DISP_ENG_OVRD_LOGIC_CB);
 	EngineThrustInd.WireTo(&THRUST_DISP_CB);
 	CommandedThrustInd.WireTo(&THRUST_DISP_CB);
+	DPSOxidPercentMeter.WireTo(&HE_PQGS_PROP_DISP_AC_CB);
+	DPSFuelPercentMeter.WireTo(&HE_PQGS_PROP_DISP_AC_CB);
+	MainHeliumPressureMeter.WireTo(&HE_PQGS_PROP_DISP_AC_CB);
 
 	// The FDAI has two CBs, AC and DC, and both are 2 amp CBs
 	// CDR FDAI
@@ -637,47 +442,45 @@ void LEM::SystemsInit()
 	LMP_FDAI_AC_CB.MaxAmps = 2.0;
 	LMP_FDAI_AC_CB.WireTo(&ACBusB);
 	fdaiRight.WireTo(&LMP_EVT_TMR_FDAI_DC_CB,&LMP_FDAI_AC_CB);
-	EventTimerDisplay.WireTo(&LMP_EVT_TMR_FDAI_DC_CB);
+	EventTimerDisplay.Init(&LMP_EVT_TMR_FDAI_DC_CB, NULL, &lca.Num_Override_20_110VAC_Output);
 
 	// HEATERS
-	HTR_RR_STBY_CB.MaxAmps = 7.5;
-	HTR_RR_STBY_CB.WireTo(&CDRs28VBus);
-	HTR_LR_CB.MaxAmps = 5.0;
-	HTR_LR_CB.WireTo(&CDRs28VBus);
-	HTR_DISP_CB.MaxAmps = 2.0;
-	HTR_DISP_CB.WireTo(&LMPs28VBus);
-	HTR_SBD_ANT_CB.MaxAmps = 5.0;
-	HTR_SBD_ANT_CB.WireTo(&LMPs28VBus);
 	TempMonitorInd.WireTo(&HTR_DISP_CB);
 
 	// Landing Radar
-	PGNS_LDG_RDR_CB.MaxAmps = 10.0; // Primary DC power
-	PGNS_LDG_RDR_CB.WireTo(&CDRs28VBus);
-	LR.Init(this,&PGNS_LDG_RDR_CB, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-LR-Antenna"), (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-LR-Antenna-Heater"));
+	LR.Init(this, &PGNS_LDG_RDR_CB, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-LR-Antenna"), (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-LR-Antenna-Heater"), (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:LRHEAT"));
+
 	// Rdz Radar
-	RDZ_RDR_AC_CB.MaxAmps = 5.0;
-	RDZ_RDR_AC_CB.WireTo(&CDRs28VBus);
+	RR.Init(this, &PGNS_RNDZ_RDR_CB, &RDZ_RDR_AC_CB, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-RR-Antenna"), (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-RR-Antenna-Heater"), (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-RR-Antenna-StbyHeater"), (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:RREHEAT"), (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:RRHEAT"));
+	
+	// Panel Relay Boxes
+	Panel1RelayBox.Init(this, &THRUST_DISP_CB, &CDR_XPTR_CB, &THRContSwitch, &RateErrorMonSwitch);
+	Panel2RelayBox.Init(this, &CDR_XPTR_CB, &SE_XPTR_DC_CB, &LMP_EVT_TMR_FDAI_DC_CB, &RightRateErrorMonSwitch, &ModeSelSwitch);
 
-	PGNS_RNDZ_RDR_CB.MaxAmps = 15.0; // Primary DC power
-	PGNS_RNDZ_RDR_CB.WireTo(&CDRs28VBus);
+	// Cross Pointers
+	crossPointerLeft.Init(this, &CDR_XPTR_CB, &lca.Num_Override_20_110VAC_Output, &LeftXPointerSwitch, Panel1RelayBox.Get9K32B(), Panel1RelayBox.Get9K32A());
+	crossPointerRight.Init(this, &SE_XPTR_DC_CB, &lca.Num_Override_20_110VAC_Output, &RightXPointerSwitch, Panel2RelayBox.Get9K30B(), Panel2RelayBox.Get9K30A());
 
-	RDZ_RDR_AC_CB.MaxAmps = 2.0; // Primary AC power
-	RDZ_RDR_AC_CB.WireTo(&ACBusA);
-	RR.Init(this,&PGNS_RNDZ_RDR_CB,&RDZ_RDR_AC_CB, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-RR-Antenna"), (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-RR-Antenna-Heater")); // This goes to the CB instead.
-
-	RadarTape.Init(this, &RNG_RT_ALT_RT_DC_CB, &RNG_RT_ALT_RT_AC_CB);
-	crossPointerLeft.Init(this, &CDR_XPTR_CB, &LeftXPointerSwitch, &RateErrorMonSwitch);
-	crossPointerRight.Init(this, &SE_XPTR_DC_CB, &RightXPointerSwitch, &RightRateErrorMonSwitch);
 	// CWEA
-	CWEA.Init(this);
+	CWEA.Init(this, &INST_CWEA_CB, &LTG_MASTER_ALARM_CB, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CWEAHEAT"));
 
 	// COMM
+	omni_fwd.Init(this);
+	omni_aft.Init(this);
 	// S-Band Steerable Ant
-	SBandSteerable.Init(this, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-SBand-Steerable-Antenna"), (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-SBand-Steerable-Antenna-Heater"));
+	SBandSteerable.Init(this, (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LEM-SBand-Steerable-Antenna"), (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:LEM-SBand-Steerable-Antenna-Heater"), (h_HeatLoad*)Panelsdk.GetPointerByString("HYDRAULIC:SBDANTHEAT"));
+	// Erectable Ant
+	SBandErectable.Init(this);
 	// SBand System
-	SBand.Init(this);
+	SBand.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:SBXHEAT"), (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:SBPHEAT"));
 	// VHF System
-	VHF.Init(this);
+	VHF.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:VHFHEAT"));
+	// PCM
+	PCM.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:PCMHEAT"));
+	// DSEA
+	DSEA.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:DSEHEAT"));
+	TapeRecorderTB.WireTo(&COMM_DISP_CB);
+
 	// CBs
 	INST_SIG_CONDR_1_CB.MaxAmps = 2.0;
 	INST_SIG_CONDR_1_CB.WireTo(&CDRs28VBus);
@@ -703,8 +506,6 @@ void LEM::SystemsInit()
 	COMM_CDR_AUDIO_CB.WireTo(&CDRs28VBus);
 	COMM_SE_AUDIO_CB.MaxAmps = 2.0;
 	COMM_SE_AUDIO_CB.WireTo(&LMPs28VBus);
-	INST_CWEA_CB.MaxAmps = 2.0;
-	INST_CWEA_CB.WireTo(&LMPs28VBus);
 	INST_SIG_SENSOR_CB.MaxAmps = 2.0;
 	INST_SIG_SENSOR_CB.WireTo(&LMPs28VBus);
 	INST_PCMTEA_CB.MaxAmps = 2.0;
@@ -738,50 +539,113 @@ void LEM::SystemsInit()
 	SCS_ATCA_AGS_CB.WireTo(&LMPs28VBus);
 
 	// ENVIRONMENTAL CONTROL SYSTEM
-	ECS_DISP_CB.MaxAmps = 2.0;
-	ECS_DISP_CB.WireTo(&LMPs28VBus);
 	LMSuitTempMeter.WireTo(&ECS_DISP_CB);
 	LMCabinTempMeter.WireTo(&ECS_DISP_CB);
 	LMSuitPressMeter.WireTo(&ECS_DISP_CB);
 	LMCabinPressMeter.WireTo(&ECS_DISP_CB);
-	LMCabinCO2Meter.WireTo(&ECS_DISP_CB);
+	LMCO2Meter.WireTo(&ECS_DISP_CB);
 	LMGlycolTempMeter.WireTo(&ECS_DISP_CB);
 	LMGlycolPressMeter.WireTo(&ECS_DISP_CB);
 	LMOxygenQtyMeter.WireTo(&ECS_DISP_CB);
 	LMWaterQtyMeter.WireTo(&ECS_DISP_CB);
-	ECS_CABIN_REPRESS_CB.MaxAmps = 2.0;
-	ECS_CABIN_REPRESS_CB.WireTo(&LMPs28VBus);
-	ECS_GLYCOL_PUMP_2_CB.MaxAmps = 5.0;
-	ECS_GLYCOL_PUMP_2_CB.WireTo(&CDRs28VBus);
+
+	CrewInCabin = (h_crew *)Panelsdk.GetPointerByString("HYDRAULIC:CREW");
+	CDRSuited = (h_crew *)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUITED");
+	LMPSuited = (h_crew *)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUITED");
+
+	//Initialize LM ECS
+	DesO2Tank = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK");
+	AscO2Tank1 = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:ASCO2TANK1");
+	AscO2Tank2 = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:ASCO2TANK2");
+	DesO2Manifold = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD");
+	O2Manifold = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:O2MANIFOLD");
+	PressRegA = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGA");
+	PressRegB = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGB");
+	DesH2OTank = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:DESH2OTANK");
+	DesBatCooling = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:DESBATCOOLING");
+	CabinFan1 = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:CABINFAN");
+	CabinHeat = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CABINHEAT");
+	SuitFan1 = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:SUITFAN1");
+	SuitFan2 = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:SUITFAN2");
+	SuitFan1Heat = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:SUITFAN1HEAT");
+	SuitFan2Heat = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:SUITFAN2HEAT");
+	PrimGlyPump1 = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP1");
+	PrimGlyPump2 = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP2");
+	SecGlyPump = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:SECGLYCOLPUMP");
+	SecGlyPumpHeat = (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:GLYPUMPSECHEAT");
+	LCGPump = (Pump *)Panelsdk.GetPointerByString("ELECTRIC:LCGPUMP");
+
+	PrimGlyPump1->WireTo(&ECS_GLYCOL_PUMP_1_CB);
+	PrimGlyPump2->WireTo(&ECS_GLYCOL_PUMP_2_CB);
+	CabinFan1->WireTo(&ECS_CABIN_FAN_1_CB);
+	SuitFan1->WireTo(&ECS_SUIT_FAN_1_CB);
+	SuitFan2->WireTo(&ECS_SUIT_FAN_2_CB);
+	SecGlyPump->WireTo(&ECS_GLYCOL_PUMP_SEC_CB);
+	LCGPump->WireTo(&ECS_LGC_PUMP_CB);
+
+	//Initialize LM ECS Tanks
+	DesO2Tank->BoilAllAndSetTemp(294.261);
+	AscO2Tank1->BoilAllAndSetTemp(294.261);
+	AscO2Tank2->BoilAllAndSetTemp(294.261);
+	DesO2Manifold->BoilAllAndSetTemp(283.15);
+	O2Manifold->BoilAllAndSetTemp(283.15);
+	PressRegA->BoilAllAndSetTemp(277.594);
+	PressRegB->BoilAllAndSetTemp(277.594);
+
+	//Tunnel Connection Initialization   
+	SetPipeMaxFlow("HYDRAULIC:LMTUNNELUNDOCKED", 1000.0 / LBH);
+
+	//Oxygen Pipe Initialization   
+	SetPipeMaxFlow("HYDRAULIC:DESO2PIPE1", 660.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:DESO2PIPE2", 660.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:PRESSREGAOUT", 6.75 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:PRESSREGBOUT", 6.75 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:SUITCIRCUITRELIEFVALVE", 7.8 / LBH);
+
+	//Cabin Fan Initialization  
+	SetPipeMaxFlow("HYDRAULIC:CABINFANPIPE", 300.0 / LBH);
+
+	//Primary Glycol Pipe Initialization   
+	//SetPipeMaxFlow("HYDRAULIC:PRIMGLYPUMPMANIFOLDOUT1", 120.0 / LBH);
+	//SetPipeMaxFlow("HYDRAULIC:PRIMGLYPUMPMANIFOLDOUT2", 85.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:PRIMGLYCOLCOOLINGOUT", 120.0 / LBH);
+	//SetPipeMaxFlow("HYDRAULIC:WATERGLYCOLHXOUT", 85.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:HXFLOWCONTROL", 120.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:HXFLOWCONTROLBYPASS", 290.0 / LBH);
+	//SetPipeMaxFlow("HYDRAULIC:HXHOUTFLOW", 120.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:ASCBATINLET", 116.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:DESBATINLET", 174.0 / LBH); 
+
+	//Secondary Glycol Pipe Initialization  
+	SetPipeMaxFlow("HYDRAULIC:SECGLYFLOWREG2", 300.0 / LBH);
+
+	//LCG Pipe Initialization   
+	SetPipeMaxFlow("HYDRAULIC:LCGACCUMULATOROUT", 240.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:LCGFLOWCONTROLBYPASS", 240.0 / LBH);
+	SetPipeMaxFlow("HYDRAULIC:LCGFLOWCONTROL", 240.0 / LBH);
 
 	// Mission timer.
 	MISSION_TIMER_CB.MaxAmps = 2.0;
 	MISSION_TIMER_CB.WireTo(&CDRs28VBus);
-	MissionTimerDisplay.WireTo(&MISSION_TIMER_CB);
+	MissionTimerDisplay.Init(&MISSION_TIMER_CB, NULL, &lca.Num_Override_20_110VAC_Output, &PCM);
 
-	// Arrange for updates of main busses, AC inverters, and the bus balancer
-	Panelsdk.AddElectrical(&ACBusA, false);
-	Panelsdk.AddElectrical(&ACBusB, false);
-	Panelsdk.AddElectrical(&ACVoltsAttenuator, false);
-	Panelsdk.AddElectrical(&INV_1, false);
-	Panelsdk.AddElectrical(&INV_2, false);
-	// The multiplexer will update the main 28V busses
-	Panelsdk.AddElectrical(&BTC_MPX,false);
-	
-	// Arrange for updates of tie points and bus balancer
-	Panelsdk.AddElectrical(&BTB_LMP_E, false); // Sum of BTB-A and bus cross-tie-balancer
-	Panelsdk.AddElectrical(&BTB_LMP_A, false); // Sum of BTB-D and XLUNAR power
-	Panelsdk.AddElectrical(&BTB_LMP_D, false); // Sum of battery feed ties
-	Panelsdk.AddElectrical(&BTB_LMP_B, false); // Sum of ascent and descent feed lines
-	Panelsdk.AddElectrical(&BTB_LMP_C, false); // Sum of ascent and descent feed lines
-	Panelsdk.AddElectrical(&BTB_CDR_E, false);
-	Panelsdk.AddElectrical(&BTB_CDR_A, false);
-	Panelsdk.AddElectrical(&BTB_CDR_D, false);
-	Panelsdk.AddElectrical(&BTB_CDR_B, false);
-	Panelsdk.AddElectrical(&BTB_CDR_C, false);
+	// Pyro Buses
+	Panelsdk.AddElectrical(&ED28VBusA, false);
+	Panelsdk.AddElectrical(&ED28VBusB, false);
 
-	// XLUNAR source
-	Panelsdk.AddElectrical(&BTC_XLunar, false);
+	// Pyros
+	LandingGearPyros.WireTo(&LandingGearPyrosFeeder);
+	CableCuttingPyros.WireTo(&CableCuttingPyrosFeeder);
+	DescentPropVentPyros.WireTo(&DescentPropVentPyrosFeeder);
+	DescentEngineStartPyros.WireTo(&DescentEngineStartPyrosFeeder);
+	DescentEngineOnPyros.WireTo(&DescentEngineOnPyrosFeeder);
+	DescentPropIsolPyros.WireTo(&DescentPropIsolPyrosFeeder);
+	AscentHeliumIsol1Pyros.WireTo(&AscentHeliumIsol1PyrosFeeder);
+	AscentHeliumIsol2Pyros.WireTo(&AscentHeliumIsol2PyrosFeeder);
+	AscentOxidCompValvePyros.WireTo(&AscentOxidCompValvePyrosFeeder);
+	AscentFuelCompValvePyros.WireTo(&AscentFuelCompValvePyrosFeeder);
+	RCSHeliumSupplyAPyros.WireTo(&RCSHeliumSupplyAPyrosFeeder);
+	RCSHeliumSupplyBPyros.WireTo(&RCSHeliumSupplyBPyrosFeeder);
 
 	// Update ECA ties
 	Panelsdk.AddElectrical(&DES_CDRs28VBusA, false);
@@ -790,32 +654,197 @@ void LEM::SystemsInit()
 	Panelsdk.AddElectrical(&DES_LMPs28VBusB, false); 
 
 	// Arrange for updates of ECAs
-	Panelsdk.AddElectrical(&ECA_1a, false);
-	Panelsdk.AddElectrical(&ECA_1b, false);
-	Panelsdk.AddElectrical(&ECA_2a, false);
-	Panelsdk.AddElectrical(&ECA_2b, false);
-	Panelsdk.AddElectrical(&ECA_3a, false);
-	Panelsdk.AddElectrical(&ECA_3b, false);
-	Panelsdk.AddElectrical(&ECA_4a, false);
-	Panelsdk.AddElectrical(&ECA_4b, false);
+	Panelsdk.AddElectrical(&ECA_1.ECAChannelA, false);
+	Panelsdk.AddElectrical(&ECA_1.ECAChannelB, false);
+	Panelsdk.AddElectrical(&ECA_2.ECAChannelA, false);
+	Panelsdk.AddElectrical(&ECA_2.ECAChannelB, false);
+	Panelsdk.AddElectrical(&ECA_3.MFChannel, false);
+	Panelsdk.AddElectrical(&ECA_3.AFChannel, false);
+	Panelsdk.AddElectrical(&ECA_4.MFChannel, false);
+	Panelsdk.AddElectrical(&ECA_4.AFChannel, false);
+
+	// Arrange for updates of tie points and bus balancer
+
+	// Sum of ascent and descent feed lines
+	Panelsdk.AddElectrical(&BTB_CDR_B, false);
+	Panelsdk.AddElectrical(&BTB_CDR_C, false);
+	Panelsdk.AddElectrical(&BTB_LMP_B, false);
+	Panelsdk.AddElectrical(&BTB_LMP_C, false);
+
+	// XLUNAR source
+	Panelsdk.AddElectrical(&BTC_XLunar, false);
+	// Sum of battery feed ties
+	Panelsdk.AddElectrical(&BTB_CDR_D, false);
+	Panelsdk.AddElectrical(&BTB_LMP_D, false);
+
+	// Sum of BTB-D and XLUNAR power
+	Panelsdk.AddElectrical(&BTB_CDR_A, false);
+	Panelsdk.AddElectrical(&BTB_LMP_A, false);
+	// The multiplexer will update the main 28V busses
+	Panelsdk.AddElectrical(&BTC_MPX, false);
+
+	// Sum of BTB-A and bus cross-tie-balancer
+	Panelsdk.AddElectrical(&BTB_CDR_E, false);
+	Panelsdk.AddElectrical(&BTB_LMP_E, false);
+
+	// Arrange for updates of main busses, AC inverters, and the bus balancer
+	Panelsdk.AddElectrical(&ACBusA, false);
+	Panelsdk.AddElectrical(&ACBusB, false);
+	Panelsdk.AddElectrical(&ACVoltsAttenuator, false);
+	Panelsdk.AddElectrical(&INV_1, false);
+	Panelsdk.AddElectrical(&INV_2, false);
+
+	// Lighting wiring
+	Panelsdk.AddElectrical(&lca.CDR_Bus_28V_6V_Converter, false);
+	Panelsdk.AddElectrical(&lca.LMP_Bus_28V_6V_Converter, false);
+	Panelsdk.AddElectrical(&lca.Fixed_5_5VDC_Output, false);
+	Panelsdk.AddElectrical(&lca.Fixed_6VDC_Output, false);
+	Panelsdk.AddElectrical(&lca.Variable_2_5VDC_Output, false);
+
+	Panelsdk.AddElectrical(&lca.Num_Override_20_110VAC_Output, false);
+	Panelsdk.AddElectrical(&lca.Int_Override_15_75VAC_Output, false);
+
+	Panelsdk.AddElectrical(&ComponentLights.Feeder_6VDC_Output, false);
+
+	Panelsdk.AddElectrical(&dsky.Variable_250VAC_Output, false);
 
 	// ECS
+	CabinPressureSwitch.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:CABIN"), 4.70/PSI, 4.07/PSI);
+	SuitPressureSwitch.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT"), 3.50/PSI, 2.90/PSI);
+	CabinRepressValve.Init(this, (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:CABINREPRESS"),
+		&ECS_CABIN_REPRESS_CB, &CabinRepressValveSwitch, &PressRegAValve, &PressRegBValve);
+	CDRSuit.Init(this, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUIT"), (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:CDRHELMET"));
+	LMPSuit.Init(this, (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUIT"), (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:LMPHELMET"));
+	CDRIsolValve.Init(this, &CDRSuitIsolValve, &CDRActuatorOvrd);
+	LMPIsolValve.Init(this, &LMPSuitIsolValve, &LMPActuatorOvrd);
+	SuitCircuitPressureRegulatorA.Init((h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGAOUT"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT"), &PressRegAValve);
+	SuitCircuitPressureRegulatorB.Init((h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGBOUT"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT"), &PressRegBValve);
+	OverheadHatch.Init(this, &UpperHatchHandle, &UpperHatchReliefValve, (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:CABINOVHDHATCHVALVE"));
+	OVHDCabinReliefDumpValve.Init((h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:CABINOVHDHATCHVALVE"),
+		&UpperHatchReliefValve, &OverheadHatch);
+	ForwardHatch.Init(this, &ForwardHatchHandle, &ForwardHatchReliefValve, (h_Tank*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN"), (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:UCDTANK"));
+	FWDCabinReliefDumpValve.Init((h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:CABINFWDHATCHVALVE"),
+		&ForwardHatchReliefValve, &ForwardHatch);
+	SuitCircuitReliefValve.Init((h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITRELIEFVALVE"),
+		&SuitCircuitReliefValveSwitch);
+	SuitGasDiverter.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTER"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:CABIN"),
+		&SuitGasDiverterSwitch, &ECS_DIVERT_VLV_CB, &PressRegAValve, &PressRegBValve);
+	CabinGasReturnValve.Init((h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:CABINGASRETURN"),
+		&CabinGasReturnValveSwitch);
+	CO2CanisterSelect.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER"),
+		&CO2CanisterSelectSwitch);
+	PrimCO2CanisterVent.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER"),
+		&CO2CanisterPrimVent);
+	SecCO2CanisterVent.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER"),
+		&CO2CanisterSecVent);
+	WaterSeparationSelector.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEPMANIFOLDIN"),
+		&WaterSepSelectSwitch);
+	CabinFan.Init(&ECS_CABIN_FAN_1_CB, &ECS_CABIN_FAN_CONT_CB, &PressRegAValve, &PressRegBValve, (Pump *)Panelsdk.GetPointerByString("ELECTRIC:CABINFAN"),
+		(h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:CABINFANHEAT"));
+	WaterTankSelect.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2OTANKSELECT"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:H2OSURGETANK"),
+		&WaterTankSelectValve);
+	PrimGlycolPumpController.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATOR"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLPUMPMANIFOLD"),
+		(Pump *)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP1"),
+		(Pump *)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP2"),
+		&GlycolRotary, &ECS_GLYCOL_PUMP_1_CB, &ECS_GLYCOL_PUMP_2_CB, &ECS_GLYCOL_PUMP_AUTO_XFER_CB,
+		(h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:GLYPUMP1HEAT"),
+		(h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:GLYPUMP2HEAT"));
+	SuitFanDPSensor.Init((h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDIN"),
+		(h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDOUT"),
+		&ECS_SUIT_FAN_DP_CB);
+	CrewStatus.Init(this);
 	ecs.Init(this);
 
 	// EDS initialization
 	eds.Init(this);
+	EDDesFuelVent.WireTo(&PROP_DES_HE_REG_VENT_CB);
+	EDDesOxidVent.WireTo(&PROP_DES_HE_REG_VENT_CB);
+	EDDesFuelVentTB.WireTo(&PROP_DISP_ENG_OVRD_LOGIC_CB);
+	EDDesOxidVentTB.WireTo(&PROP_DISP_ENG_OVRD_LOGIC_CB);
+
+	// S&C Control Assemblies
+	scca1.Init(this);
+	scca2.Init(this);
+	scca3.Init(this);
 
 	// DPS and APS
+	DPSPropellant.Init(this, &PROP_PQGS_CB);
 	DPS.Init(this);
 	DPS.pitchGimbalActuator.Init(this, &EngGimbalEnableSwitch, &DECA_GMBL_AC_CB);
 	DPS.rollGimbalActuator.Init(this, &EngGimbalEnableSwitch, &DECA_GMBL_AC_CB);
+	DESHeReg1Switch.WireTo(&PROP_DES_HE_REG_VENT_CB);
+	DESHeReg2Switch.WireTo(&PROP_DES_HE_REG_VENT_CB);
+	DESHeReg1TB.WireTo(&PROP_DISP_ENG_OVRD_LOGIC_CB);
+	DESHeReg2TB.WireTo(&PROP_DISP_ENG_OVRD_LOGIC_CB);
 	APS.Init(this);
+	ASCHeReg1Switch.WireTo(&PROP_ASC_HE_REG_CB);
+	ASCHeReg2Switch.WireTo(&PROP_ASC_HE_REG_CB);
+	ASCHeReg1TB.WireTo(&PROP_DISP_ENG_OVRD_LOGIC_CB);
+	ASCHeReg2TB.WireTo(&PROP_DISP_ENG_OVRD_LOGIC_CB);
+
+	//RCS
+	RCSA.Init(th_rcs, &RCSHeliumSupplyAPyros, &RCSB, 0, 6, 8, 14);
+	RCSB.Init(th_rcs, &RCSHeliumSupplyBPyros, &RCSA, 2, 4, 10, 12);
+	tca1A.Init(this, 7);
+	tca2A.Init(this, 5);
+	tca3A.Init(this, 3);
+	tca4A.Init(this, 1);
+	tca1B.Init(this, 8);
+	tca2B.Init(this, 6);
+	tca3B.Init(this, 4);
+	tca4B.Init(this, 2);
+
+	RCSHtr1Quad1 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD1HTRSYS1");
+	RCSHtr1Quad2 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD2HTRSYS1");
+	RCSHtr1Quad3 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD3HTRSYS1");
+	RCSHtr1Quad4 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD4HTRSYS1");
+	RCSHtr1Quad1->WireTo(&RCS_QUAD_1_CDR_HTR_CB);
+	RCSHtr1Quad2->WireTo(&RCS_QUAD_2_CDR_HTR_CB);
+	RCSHtr1Quad3->WireTo(&RCS_QUAD_3_CDR_HTR_CB);
+	RCSHtr1Quad4->WireTo(&RCS_QUAD_4_CDR_HTR_CB);
+
+	RCSHtr2Quad1 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD1HTRSYS2");
+	RCSHtr2Quad2 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD2HTRSYS2");
+	RCSHtr2Quad3 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD3HTRSYS2");
+	RCSHtr2Quad4 = (Boiler *)Panelsdk.GetPointerByString("ELECTRIC:QUAD4HTRSYS2");
+	RCSHtr2Quad1->WireTo(&RCS_QUAD_1_LMP_HTR_CB);
+	RCSHtr2Quad2->WireTo(&RCS_QUAD_2_LMP_HTR_CB);
+	RCSHtr2Quad3->WireTo(&RCS_QUAD_3_LMP_HTR_CB);
+	RCSHtr2Quad4->WireTo(&RCS_QUAD_4_LMP_HTR_CB);
+
+	LMQuad1RCS = (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD1");
+	LMQuad2RCS = (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD2");
+	LMQuad3RCS = (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD3");
+	LMQuad4RCS = (h_Radiator *)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD4");
+
+	//ACA and TTCA
+	CDR_ACA.Init(this, &ACAPropSwitch);
+	CDR_TTCA.Init(this);
 
 	//DECA
 	deca.Init(this, &SCS_DECA_PWR_CB);
 
 	//GASTA
-	gasta.Init(this, &GASTA_DC_CB, &GASTA_AC_CB, &imu);
+	gasta.Init(this, &GASTA_DC_CB, &GASTA_AC_CB, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:GASTAHEAT"), &imu);
+
+	//ORDEAL
+	ordeal.Init(&ORDEALEarthSwitch, &ORDEAL_AC_CB, &ORDEAL_DC_CB, &ORDEALAltSetRotary, &ORDEALModeSwitch, &ORDEALSlewSwitch, &ORDEALFDAI1Switch, &ORDEALFDAI2Switch, &ORDEALLightingSwitch);
+
+	//LM Mission Programer
+	lmp.Init(this);
+
+	//Mechanical Accelerometer
+	mechanicalAccelerometer.Init(this);
+
+	//Instrumentation
+	scera1.Init(this, &INST_SIG_CONDR_1_CB, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:SCERAHEAT"));
+	scera2.Init(this, &INST_SIG_CONDR_2_CB, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:SCERAHEAT"));
 
 	// DS20060413 Initialize joystick
 	js_enabled = 0;  // Disabled
@@ -825,45 +854,80 @@ void LEM::SystemsInit()
 	rhc_rzx_id = -1; // Disabled
 	thc_id = -1;     // Disabled
 	thc_rot_id = -1; // Disabled
-	thc_sld_id = -1; // Disabled
 	thc_rzx_id = -1; // Disabled
 	thc_tjt_id = -1; // Disabled
 	thc_debug = -1;
 	rhc_debug = -1;
+	rhc_thctoggle = false;
+	rhc_thctoggle_id = -1;
+	rhc_thctoggle_pressed = false;
 
 	ttca_throttle_pos = 0;
 	ttca_throttle_vel = 0;
 	ttca_throttle_pos_dig = 0;
-	ttca_thrustcmd = 0;
 	
 	// Initialize other systems
-	atca.Init(this);
+	atca.Init(this, (h_HeatLoad *)Panelsdk.GetPointerByString("HYDRAULIC:ATCAHEAT"));
 }
 
 void LEM::JoystickTimestep(double simdt)
 {
-	// Zero ACA and TTCA bits in channel 31
-	ChannelValue val31;
-	val31 = agc.GetInputChannel(031);
-	val31 &= 030000; // Leaves AttitudeHold and AutomaticStab alone
+	// Joystick read
+	if (oapiGetFocusInterface() == this) {
+		if (enableVESIM) vesim.poolDevices();
+		// Invert joystick configuration according to navmode in case of one joystick
+		int tmp_id, tmp_rot_id, tmp_sld_id, tmp_rzx_id, tmp_pov_id, tmp_debug;
+		if (rhc_thctoggle && ((rhc_id != -1 && thc_id == -1 && GetAttitudeMode() == RCS_LIN) ||
+			(rhc_id == -1 && thc_id != -1 && GetAttitudeMode() == RCS_ROT))) {
 
-	int thc_x_pos = 0;
-	int thc_y_pos = 0;
-	int thc_z_pos = 0;
-	int thc_rot_pos = 0;
+			tmp_id = rhc_id;
+			tmp_rot_id = rhc_rot_id;
+			tmp_sld_id = rhc_sld_id;
+			tmp_rzx_id = rhc_rzx_id;
+			tmp_pov_id = rhc_pov_id;
+			tmp_debug = rhc_debug;
 
-	rhc_pos[0] = 0; // Initialize
-	rhc_pos[1] = 0;
-	rhc_pos[2] = 0;
+			rhc_id = thc_id;
+			rhc_rot_id = thc_rot_id;
+			rhc_sld_id = thc_tjt_id;
+			rhc_rzx_id = thc_rzx_id;
+			rhc_pov_id = thc_pov_id;
+			rhc_debug = thc_debug;
 
-					 // Joystick read
-	if ((js_enabled > 0 || OrbiterAttitudeDisabled) && oapiGetFocusInterface() == this) {
+			thc_id = tmp_id;
+			thc_rot_id = tmp_rot_id;
+			thc_tjt_id = tmp_sld_id;
+			thc_rzx_id = tmp_rzx_id;
+			thc_pov_id = tmp_pov_id;
+			thc_debug = tmp_debug;
+		}
+
 		if (thc_id != -1 && !(thc_id < js_enabled)) {
 			sprintf(oapiDebugString(), "DX8JS: Joystick selected as THC does not exist.");
 		}
 		if (rhc_id != -1 && !(rhc_id < js_enabled)) {
 			sprintf(oapiDebugString(), "DX8JS: Joystick selected as RHC does not exist.");
 		}
+
+		// Zero ACA and TTCA bits in channel 31
+		ChannelValue val31;
+		val31 = agc.GetInputChannel(031);
+		val31 &= 030000; // Leaves AttitudeHold and AutomaticStab alone
+
+		int ttca_pos[3];
+		int thc_x_pos = 0;
+		int thc_y_pos = 0;
+		int thc_z_pos = 0;
+		int thc_rot_pos = 32768; // Initialize to centered
+		int thc_tjt_pos = 32768; // Initialize to centered
+		bool ttca_realistic_throttle = false;
+
+		int rhc_pos[3];     // RHC x/y/z positions
+		rhc_pos[0] = 32768; // Initialize
+		rhc_pos[1] = 32768;
+		rhc_pos[2] = 32768;
+
+
 		/* ACA OPERATION:
 
 		The LM ACA is a lot different from the CM RHC.
@@ -882,7 +946,15 @@ void LEM::JoystickTimestep(double simdt)
 		// Read data
 		HRESULT hr;
 		// Handle RHC
-		if (rhc_id != -1 && dx8_joystick[rhc_id] != NULL) {
+		if (enableVESIM) {
+			if (GetAttitudeMode() == RCS_ROT) {
+				rhc_pos[0] = vesim.getInputValue(LM_AXIS_INPUT_ACAR);
+				rhc_pos[1] = vesim.getInputValue(LM_AXIS_INPUT_ACAP);
+				rhc_pos[2] = 65536 - vesim.getInputValue(LM_AXIS_INPUT_ACAY);
+				
+			}
+		}
+		else if (rhc_id != -1 && rhc_id < js_enabled) {
 			// CHECK FOR POWER HERE
 			hr = dx8_joystick[rhc_id]->Poll();
 			if (FAILED(hr)) { // Did that work?
@@ -908,244 +980,276 @@ void LEM::JoystickTimestep(double simdt)
 					rhc_rot_pos = dx8_jstate[rhc_id].lRz; break;
 				}
 			}
-			if (rhc_sld_id != -1) { // If this is a slider
-				rhc_rot_pos = dx8_jstate[rhc_id].rglSlider[rhc_sld_id];
-			}
 			if (rhc_rzx_id != -1 && rhc_rot_id == -1) { // If we use the native Z-axis
 				rhc_rot_pos = dx8_jstate[rhc_id].lZ;
 			}
 
-			if (dx8_jstate[rhc_id].lX > 34028) { // Out of detent RIGHT
-				rhc_pos[0] = dx8_jstate[rhc_id].lX - 34028; // Results are 0 - 31507
-			}
-			if (dx8_jstate[rhc_id].lX < 31508) { // Out of detent LEFT
-				rhc_pos[0] = dx8_jstate[rhc_id].lX - 31508; // Results are 0 - -31508
-			}
-			if (dx8_jstate[rhc_id].lY > 34028) { // Out of detent UP
-				rhc_pos[1] = dx8_jstate[rhc_id].lY - 34028; // Results are 0 - 31507
-			}
-			if (dx8_jstate[rhc_id].lY < 31508) { // Out of detent DOWN
-				rhc_pos[1] = dx8_jstate[rhc_id].lY - 31508; // Results are 0 - -31508
-			}
-			// YAW IS REVERSED
-			if (rhc_rot_pos > 34028) { // Out of detent RIGHT
-				rhc_pos[2] = 34028 - rhc_rot_pos; // Results are 0 - 31507
-			}
-			if (rhc_rot_pos < 31508) { // Out of detent LEFT
-				rhc_pos[2] = 31508 - rhc_rot_pos; // Results are 0 - -31508
+			rhc_pos[0] = dx8_jstate[rhc_id].lX;
+			rhc_pos[1] = dx8_jstate[rhc_id].lY;
+			rhc_pos[2] = 65536 - rhc_rot_pos;
+
+			//Let's cheat and give the ACA a throttle lever, if the joystick has one
+			if (rhc_sld_id != -1)
+			{
+				ttca_throttle_pos = dx8_jstate[rhc_id].rglSlider[rhc_sld_id];
+				ttca_throttle_pos_dig = (65536.0 - (double)ttca_throttle_pos) / 65536.0;
 			}
 
-			//Let's cheat and give the ACA a throttle lever
-			ttca_throttle_pos = dx8_jstate[rhc_id].rglSlider[0];
-			ttca_throttle_pos_dig = (65536.0 - (double)ttca_throttle_pos) / 65536.0;
+			// RCS mode toggle
+			if (rhc_thctoggle && thc_id == -1 && rhc_thctoggle_id != -1) {
+				if (dx8_jstate[rhc_id].rgbButtons[rhc_thctoggle_id]) {
+					if (!rhc_thctoggle_pressed) {
+						SetAttitudeMode(RCS_LIN);
+					}
+					rhc_thctoggle_pressed = true;
+				}
+				else {
+					rhc_thctoggle_pressed = false;
+				}
+			}
 		}
 		else {
 
 			// No JS
 
 			// Roll
-			if (GetManualControlLevel(THGROUP_ATT_BANKLEFT) > 0) {
-				rhc_pos[0] = (int)((-GetManualControlLevel(THGROUP_ATT_BANKLEFT)) * 31508.);
+			double rollLeft = aca_keyboard_deflection[THGROUP_ATT_BANKLEFT - THGROUP_ATT_PITCHUP];
+			double rollRight = aca_keyboard_deflection[THGROUP_ATT_BANKRIGHT - THGROUP_ATT_PITCHUP];
+			if (rollLeft > 0) {
+				rhc_pos[0] = (int)(32768 - rollLeft * 32768);
 			}
-			else if (GetManualControlLevel(THGROUP_ATT_BANKRIGHT) > 0) {
-				rhc_pos[0] = (int)(GetManualControlLevel(THGROUP_ATT_BANKRIGHT) * 31507.);
+			else if (rollRight > 0) {
+				rhc_pos[0] = (int)(32768 + rollRight * 32768);
 			}
 			// Pitch
-			if (GetManualControlLevel(THGROUP_ATT_PITCHDOWN) > 0) {
-				rhc_pos[1] = (int)((-GetManualControlLevel(THGROUP_ATT_PITCHDOWN)) * 31508.);
+			double pitchDown = aca_keyboard_deflection[THGROUP_ATT_PITCHDOWN - THGROUP_ATT_PITCHUP];
+			double pitchUp = aca_keyboard_deflection[THGROUP_ATT_PITCHUP - THGROUP_ATT_PITCHUP];
+			if (pitchDown > 0) {
+				rhc_pos[1] = (int)(32768 - pitchDown * 32768);
 			}
-			else if (GetManualControlLevel(THGROUP_ATT_PITCHUP) > 0) {
-				rhc_pos[1] = (int)(GetManualControlLevel(THGROUP_ATT_PITCHUP) * 31507.);
+			else if (pitchUp > 0) {
+				rhc_pos[1] = (int)(32768 + pitchUp * 32768);
 			}
 			// Yaw
-			if (GetManualControlLevel(THGROUP_ATT_YAWLEFT) > 0) {
-				rhc_pos[2] = (int)((GetManualControlLevel(THGROUP_ATT_YAWLEFT)) * 31507.);
+			double yawLeft = aca_keyboard_deflection[THGROUP_ATT_YAWLEFT - THGROUP_ATT_PITCHUP];
+			double yawRight = aca_keyboard_deflection[THGROUP_ATT_YAWRIGHT - THGROUP_ATT_PITCHUP];
+			if (yawLeft > 0) {
+				rhc_pos[2] = (int)(32768 + yawLeft * 32768);
 			}
-			else if (GetManualControlLevel(THGROUP_ATT_YAWRIGHT) > 0) {
-				rhc_pos[2] = (int)(-GetManualControlLevel(THGROUP_ATT_YAWRIGHT) * 31508.);
+			else if (yawRight > 0) {
+				rhc_pos[2] = (int)(32768 - yawRight * 32768);
 			}
 		}
 
-		if (rhc_pos[0] < 0) {
-			val31[ACAOutOfDetent] = 1;
-			val31[MinusAzimuth] = 1;
-		}
-		if (rhc_pos[1] < 0) {
-			val31[ACAOutOfDetent] = 1;
-			val31[MinusElevation] = 1;
-		}
-		if (rhc_pos[0] > 0) {
-			val31[ACAOutOfDetent] = 1;
-			val31[PlusAzimuth] = 1;
-		}
-		if (rhc_pos[1] > 0) {
-			val31[ACAOutOfDetent] = 1;
-			val31[PlusElevation] = 1;
-		}
-		if (rhc_pos[2] < 0) {
-			val31[ACAOutOfDetent] = 1;
-			val31[MinusYaw] = 1;
-		}
-		if (rhc_pos[2] > 0) {
-			val31[ACAOutOfDetent] = 1;
-			val31[PlusYaw] = 1;
-		}
+		CDR_ACA.Timestep(rhc_pos);
 
-		if (agc.GetInputChannelBit(031, ACAOutOfDetent) == 0 && val31[ACAOutOfDetent] == 1)
+		if (CDR_ACA.GetOutOfDetent())
 		{
-			agc.GenerateHandrupt();
+			val31[ACAOutOfDetent] = 1;
+		}
+
+		if (YawSwitch.IsUp())
+		{
+			if (CDR_ACA.GetMinusYawBreakout())
+			{
+				val31[MinusYaw] = 1;
+			}
+			if (CDR_ACA.GetPlusYawBreakout())
+			{
+				val31[PlusYaw] = 1;
+			}
+		}
+
+		if (PitchSwitch.IsUp())
+		{
+			if (CDR_ACA.GetMinusPitchBreakout())
+			{
+				val31[MinusElevation] = 1;
+			}
+			if (CDR_ACA.GetPlusPitchBreakout())
+			{
+				val31[PlusElevation] = 1;
+			}
+		}
+
+		if (RollSwitch.IsUp())
+		{
+			if (CDR_ACA.GetMinusRollBreakout())
+			{
+				val31[MinusAzimuth] = 1;
+			}
+			if (CDR_ACA.GetPlusRollBreakout())
+			{
+				val31[PlusAzimuth] = 1;
+			}
+		}
+
+		//
+		// HARDOVER
+		//
+
+		if (LeftACA4JetSwitch.IsUp() && SCS_ATT_DIR_CONT_CB.Voltage() > SP_MIN_DCVOLTAGE)
+		{
+			if (CDR_ACA.GetMinusRollHardover()) {
+				// MINUS ROLL
+				SetRCSJet(0, 1);
+				SetRCSJet(4, 1);
+				SetRCSJet(11, 1);
+				SetRCSJet(15, 1);
+
+				SCS_ATT_DIR_CONT_CB.DrawPower(184); // Four thrusters worth
+			}
+			if (CDR_ACA.GetPlusRollHardover()) {
+				// PLUS ROLL
+				SetRCSJet(3, 1);
+				SetRCSJet(7, 1);
+				SetRCSJet(8, 1);
+				SetRCSJet(12, 1);
+
+				SCS_ATT_DIR_CONT_CB.DrawPower(184);
+			}
+			if (CDR_ACA.GetMinusPitchHardover()) {
+				// MINUS PITCH
+				SetRCSJet(0, 1);
+				SetRCSJet(7, 1);
+				SetRCSJet(11, 1);
+				SetRCSJet(12, 1);
+
+				SCS_ATT_DIR_CONT_CB.DrawPower(184);
+			}
+			if (CDR_ACA.GetPlusPitchHardover()) {
+				// PLUS PITCH
+				SetRCSJet(3, 1);
+				SetRCSJet(4, 1);
+				SetRCSJet(8, 1);
+				SetRCSJet(15, 1);
+
+				SCS_ATT_DIR_CONT_CB.DrawPower(184);
+			}
+			if (CDR_ACA.GetMinusYawHardover()) {
+				// MINUS YAW
+				SetRCSJet(2, 1);
+				SetRCSJet(6, 1);
+				SetRCSJet(9, 1);
+				SetRCSJet(13, 1);
+
+				SCS_ATT_DIR_CONT_CB.DrawPower(184);
+			}
+			if (CDR_ACA.GetPlusYawHardover()) {
+				// PLUS YAW
+				SetRCSJet(1, 1);
+				SetRCSJet(5, 1);
+				SetRCSJet(10, 1);
+				SetRCSJet(14, 1);
+
+				SCS_ATT_DIR_CONT_CB.DrawPower(184);
+			}
 		}
 
 		//
 		// DIRECT
 		//
 
-		int rflag = 0, pflag = 0, yflag = 0; // Direct Fire Untriggers
-
-		if (LeftACA4JetSwitch.IsUp() && SCS_ATT_DIR_CONT_CB.Voltage() > SP_MIN_DCVOLTAGE)
+		if (SCS_ATT_DIR_CONT_CB.Voltage() > SP_MIN_DCVOLTAGE)
 		{
-			if (rhc_pos[0] < -28770) {
-				// MINUS ROLL
-				SetRCSJet(3, 0);
-				SetRCSJet(7, 0);
-				SetRCSJet(8, 0);
-				SetRCSJet(12, 0);
-				SetRCSJet(0, 1);
-				SetRCSJet(4, 1);
-				SetRCSJet(11, 1);
-				SetRCSJet(15, 1);
+			if (RollSwitch.IsDown())
+			{
+				if (CDR_ACA.GetMinusRollBreakout()) {
+					// MINUS ROLL
+					SetRCSJet(4, 1);
+					SetRCSJet(11, 1);
 
-				SCS_ATT_DIR_CONT_CB.DrawPower(200); // Four thrusters worth
+					SCS_ATT_DIR_CONT_CB.DrawPower(92);
+				}
+				if (CDR_ACA.GetPlusRollBreakout()) {
+					// PLUS ROLL
+					SetRCSJet(3, 1);
+					SetRCSJet(12, 1);
 
-				atca.SetDirectRollActive(true);
-				rflag = 1;
+					SCS_ATT_DIR_CONT_CB.DrawPower(92);
+				}
 			}
-			if (rhc_pos[0] > 28770) {
-				// PLUS ROLL
-				SetRCSJet(3, 1);
-				SetRCSJet(7, 1);
-				SetRCSJet(8, 1);
-				SetRCSJet(12, 1);
-				SetRCSJet(0, 0);
-				SetRCSJet(4, 0);
-				SetRCSJet(11, 0);
-				SetRCSJet(15, 0);
 
-				SCS_ATT_DIR_CONT_CB.DrawPower(200);
+			if (PitchSwitch.IsDown())
+			{
+				if (CDR_ACA.GetMinusPitchBreakout()) {
+					// MINUS PITCH
+					SetRCSJet(11, 1);
+					SetRCSJet(12, 1);
 
-				atca.SetDirectRollActive(true);
-				rflag = 1;
+					SCS_ATT_DIR_CONT_CB.DrawPower(92);
+				}
+				if (CDR_ACA.GetPlusPitchBreakout()) {
+					// PLUS PITCH
+					SetRCSJet(3, 1);
+					SetRCSJet(4, 1);
+
+					SCS_ATT_DIR_CONT_CB.DrawPower(92);
+				}
 			}
-			if (rhc_pos[1] < -28770) {
-				// MINUS PITCH
-				SetRCSJet(0, 1);
-				SetRCSJet(7, 1);
-				SetRCSJet(11, 1);
-				SetRCSJet(12, 1);
-				SetRCSJet(3, 0);
-				SetRCSJet(4, 0);
-				SetRCSJet(8, 0);
-				SetRCSJet(15, 0);
 
-				SCS_ATT_DIR_CONT_CB.DrawPower(100);
+			if (YawSwitch.IsDown())
+			{
+				if (CDR_ACA.GetMinusYawBreakout()) {
+					// MINUS YAW
+					SetRCSJet(2, 1);
+					SetRCSJet(9, 1);
 
-				atca.SetDirectPitchActive(true);
-				pflag = 1;
-			}
-			if (rhc_pos[1] > 28770) {
-				// PLUS PITCH
-				SetRCSJet(0, 0);
-				SetRCSJet(7, 0);
-				SetRCSJet(11, 0);
-				SetRCSJet(12, 0);
-				SetRCSJet(3, 1);
-				SetRCSJet(4, 1);
-				SetRCSJet(8, 1);
-				SetRCSJet(15, 1);
+					SCS_ATT_DIR_CONT_CB.DrawPower(92);
+				}
+				if (CDR_ACA.GetPlusYawBreakout()) {
+					// PLUS YAW
+					SetRCSJet(1, 1);
+					SetRCSJet(10, 1);
 
-				SCS_ATT_DIR_CONT_CB.DrawPower(100);
-
-				atca.SetDirectPitchActive(true);
-				pflag = 1;
-			}
-			if (rhc_pos[2] < -28770) {
-				// MINUS YAW
-				SetRCSJet(1, 0);
-				SetRCSJet(5, 0);
-				SetRCSJet(10, 0);
-				SetRCSJet(14, 0);
-				SetRCSJet(2, 1);
-				SetRCSJet(6, 1);
-				SetRCSJet(9, 1);
-				SetRCSJet(13, 1);
-
-				SCS_ATT_DIR_CONT_CB.DrawPower(100);
-
-				atca.SetDirectYawActive(true);
-				yflag = 1;
-			}
-			if (rhc_pos[2] > 28770) {
-				// PLUS YAW
-				SetRCSJet(1, 1);
-				SetRCSJet(5, 1);
-				SetRCSJet(10, 1);
-				SetRCSJet(14, 1);
-				SetRCSJet(2, 0);
-				SetRCSJet(6, 0);
-				SetRCSJet(9, 0);
-				SetRCSJet(13, 0);
-
-				SCS_ATT_DIR_CONT_CB.DrawPower(100);
-
-				atca.SetDirectYawActive(true);
-				yflag = 1;
+					SCS_ATT_DIR_CONT_CB.DrawPower(92);
+				}
 			}
 		}
-		if (atca.GetDirectRollActive() == true && rflag == 0) { // Turn off direct roll
-			SetRCSJet(3, 0);
-			SetRCSJet(7, 0);
-			SetRCSJet(8, 0);
-			SetRCSJet(12, 0);
-			SetRCSJet(0, 0);
-			SetRCSJet(4, 0);
-			SetRCSJet(11, 0);
-			SetRCSJet(15, 0);
 
-			atca.SetDirectRollActive(false);
-		}
-		if (atca.GetDirectPitchActive() == true && pflag == 0) { // Turn off direct pitch
-			SetRCSJet(0, 0);
-			SetRCSJet(7, 0);
-			SetRCSJet(11, 0);
-			SetRCSJet(12, 0);
-			SetRCSJet(3, 0);
-			SetRCSJet(4, 0);
-			SetRCSJet(8, 0);
-			SetRCSJet(15, 0);
-
-			atca.SetDirectPitchActive(false);
-		}
-		if (atca.GetDirectYawActive() == true && yflag == 0) { // Turn off direct yaw
-			SetRCSJet(1, 0);
-			SetRCSJet(5, 0);
-			SetRCSJet(10, 0);
-			SetRCSJet(14, 0);
-			SetRCSJet(2, 0);
-			SetRCSJet(6, 0);
-			SetRCSJet(9, 0);
-			SetRCSJet(13, 0);
-
-			atca.SetDirectYawActive(false);
-		}
-
+		//Debug
 		if (rhc_debug != -1)
 		{
-			sprintf(oapiDebugString(), "RHC: X/Y/Z = %d / %d / %d | rzx_id %d rot_id %d, %d, %d, %d", rhc_pos[0], rhc_pos[1], rhc_pos[2], rhc_rzx_id, rhc_rot_id, atca.GetDirectRollActive(), atca.GetDirectPitchActive(), atca.GetDirectYawActive());
+			sprintf(oapiDebugString(), "RHC: X/Y/Z = %d / %d / %d | rzx_id %d rot_id %d sld_id %d", rhc_pos[0], rhc_pos[1], rhc_pos[2], rhc_rzx_id, rhc_rot_id, rhc_sld_id);
 		}
+
+		//
+		// +X TRANSLATION
+		//
+
+		if (PlusXTranslationButton.GetState() == 1 && SCS_ATT_DIR_CONT_CB.IsPowered()) {
+			SetRCSJet(7, true);
+			SetRCSJet(15, true);
+			SetRCSJet(11, true);
+			SetRCSJet(3, true);
+		}
+
 		// And now the THC...
-		if (thc_id != -1 && thc_id < js_enabled) {
-			// CHECK FOR POWER HERE
-			double thc_voltage = SCS_ATCA_AGS_CB.Voltage(); // HAX
+		if (enableVESIM) {
+			if (LeftTTCATranslSwitch.IsUp()) {
+				if (GetAttitudeMode() == RCS_ROT) {
+					thc_x_pos = vesim.getInputValue(LM_AXIS_INPUT_TTCAY) - 32768;
+					thc_y_pos = vesim.getInputValue(LM_AXIS_INPUT_TTCAX) - 32768;
+					thc_z_pos = vesim.getInputValue(LM_AXIS_INPUT_TTCAZ) - 32768;
+				}
+				else {
+					thc_x_pos = vesim.getInputValue(LM_AXIS_INPUT_ACAR) - 32768;
+					thc_y_pos = vesim.getInputValue(LM_AXIS_INPUT_ACAP) - 32768;
+					thc_z_pos = vesim.getInputValue(LM_AXIS_INPUT_ACAY) - 32768;
+				}
+			}
+			if (vesim.getInputValue(LM_AXIS_THR_JET_LEVER) < 32768) 
+				ttca_throttle_pos = vesim.getInputValue(LM_AXIS_INPUT_THROTTLE);				
+			else {
+				if (GetAttitudeMode() == RCS_ROT)			
+					ttca_throttle_pos = vesim.getInputValue(LM_AXIS_INPUT_TTCAX);
+				else			
+					ttca_throttle_pos = vesim.getInputValue(LM_AXIS_INPUT_ACAP);				
+				thc_y_pos = 0;
+			}
+			ttca_throttle_pos_dig = (65536.0 - (double)ttca_throttle_pos) / 65536.0;
+		}
+		else if (thc_id != -1 && thc_id < js_enabled) {
 			hr = dx8_joystick[thc_id]->Poll();
 			if (FAILED(hr)) { // Did that work?
 							  // Attempt to acquire the device
@@ -1157,35 +1261,23 @@ void LEM::JoystickTimestep(double simdt)
 					hr = dx8_joystick[thc_id]->Poll();
 				}
 			}
+
+			if (thc_tjt_id != -1) {
+				ttca_realistic_throttle = true;
+			}
+
 			// Read data
 			dx8_joystick[thc_id]->GetDeviceState(sizeof(dx8_jstate[thc_id]), &dx8_jstate[thc_id]);
-			// The LM TTCA is even wierder than the CM THC...			
-			int thc_tjt_pos = 32768; // Initialize to centered	
+			// The LM TTCA is even wierder than the CM THC...
 
-			if (thc_voltage > 0 && LeftTTCATranslSwitch.IsUp()) {
+			if (LeftTTCATranslSwitch.IsUp()) {
 				if (thc_tjt_id != -1) {                    // If Throttle/Jets lever enabled
-					thc_tjt_pos = dx8_jstate[thc_id].rglSlider[0]; // Read
+					thc_tjt_pos = dx8_jstate[thc_id].rglSlider[thc_tjt_id]; // Read
 				}
-				if (thc_tjt_pos < 10000) {				 // Determine TTCA mode	
-					ttca_mode = TTCA_MODE_THROTTLE;      // THROTTLE MODE					
-					ttca_throttle_pos = dx8_jstate[thc_id].lY; // Relay throttle position
-				}
-				else {
-					ttca_mode = TTCA_MODE_JETS;          // JETS MODE
-					ttca_throttle_pos = 65536;//32768;           // Zero throttle position
-					if (dx8_jstate[thc_id].lY < 16384) {
-						thc_y_pos = dx8_jstate[thc_id].lY - 16384;
-					}
-					if (dx8_jstate[thc_id].lY > 49152) {
-						thc_y_pos = dx8_jstate[thc_id].lY - 49152;
-					}
-				}
-				if (dx8_jstate[thc_id].lX > 49152) {
-					thc_x_pos = dx8_jstate[thc_id].lX - 49152;
-				}
-				if (dx8_jstate[thc_id].lX < 16384) {
-					thc_x_pos = dx8_jstate[thc_id].lX - 16384;
-				}
+
+				thc_y_pos = dx8_jstate[thc_id].lY - 32768;
+				thc_x_pos = dx8_jstate[thc_id].lX - 32768;
+
 				// Z-axis read.
 				if (thc_rot_id != -1) { // If this is a rotator-type axis
 					switch (thc_rot_id) {
@@ -1197,27 +1289,28 @@ void LEM::JoystickTimestep(double simdt)
 						thc_rot_pos = dx8_jstate[thc_id].lRz; break;
 					}
 				}
-				if (thc_sld_id != -1) { // If this is a slider
-					thc_rot_pos = dx8_jstate[thc_id].rglSlider[thc_sld_id];
-				}
 				if (thc_rzx_id != -1 && thc_rot_id == -1) { // If we use the native Z-axis
 					thc_rot_pos = dx8_jstate[thc_id].lZ;
 				}
 
-				if (thc_rot_pos > 49152) {
-					thc_z_pos = thc_rot_pos - 49152;
-				}
-				if (thc_rot_pos < 16384) {
-					thc_z_pos = thc_rot_pos - 16384;
-				}
-
-				//Let's try a throttle lever
-				//ttca_lever_pos = (double)dx8_jstate[thc_id].rglSlider[0];
-				ttca_throttle_pos_dig = (65536.0 - (double)ttca_throttle_pos) / 65536.0;
+				thc_z_pos = thc_rot_pos - 32768;
 
 				if (thc_debug != -1) {
 					sprintf(oapiDebugString(), "THC: X/Y/Z = %d / %d / %d TJT = %d, Test: %d, thc_rot_id: %d, thc_rzx_id: %d", thc_x_pos, thc_y_pos,
 						thc_z_pos, thc_tjt_pos, dx8_jstate[thc_id].rgbButtons[1], thc_rot_id, thc_rzx_id);
+				}
+			}
+
+			// RCS mode toggle
+			if (rhc_thctoggle && rhc_id == -1 && rhc_thctoggle_id != -1) {
+				if (dx8_jstate[thc_id].rgbButtons[rhc_thctoggle_id]) {
+					if (!rhc_thctoggle_pressed) {
+						SetAttitudeMode(RCS_ROT);
+					}
+					rhc_thctoggle_pressed = true;
+				}
+				else {
+					rhc_thctoggle_pressed = false;
 				}
 			}
 		}
@@ -1249,61 +1342,163 @@ void LEM::JoystickTimestep(double simdt)
 			//sprintf(oapiDebugString(), "%f %f", ttca_throttle_pos_dig, ttca_thrustcmd);
 		}
 
-		if (thc_y_pos < 0) {
-			val31[MinusX] = 1;
-		}
-		if (thc_x_pos < 0) {
-			val31[MinusY] = 1;
-		}
-		if (thc_y_pos > 0) {
-			val31[PlusX] = 1;
-		}
-		if (thc_x_pos > 0) {
-			val31[PlusY] = 1;
-		}
-		if (thc_z_pos < 0) {
-			val31[MinusZ] = 1;
-		}
-		if (thc_z_pos > 0) {
-			val31[PlusZ] = 1;
+		ttca_pos[0] = thc_y_pos;
+		ttca_pos[1] = thc_x_pos;
+		ttca_pos[2] = thc_z_pos;
+
+		CDR_TTCA.Timestep(ttca_pos, thc_tjt_pos, ttca_realistic_throttle, ttca_throttle_pos_dig);
+
+		if (LeftTTCATranslSwitch.IsUp())
+		{
+			if (CDR_TTCA.GetMinusXTrans()) {
+				val31[MinusX] = 1;
+			}
+			if (CDR_TTCA.GetMinusYTrans()) {
+				val31[MinusY] = 1;
+			}
+			if (CDR_TTCA.GetPlusXTrans()) {
+				val31[PlusX] = 1;
+			}
+			if (CDR_TTCA.GetPlusYTrans()) {
+				val31[PlusY] = 1;
+			}
+			if (CDR_TTCA.GetMinusZTrans()) {
+				val31[MinusZ] = 1;
+			}
+			if (CDR_TTCA.GetPlusZTrans()) {
+				val31[PlusZ] = 1;
+			}
 		}
 
+		if (ttca_throttle_vel == 1)
+		{
+			ttca_throttle_pos_dig += 0.25*simdt;
+		}
+		else if (ttca_throttle_vel == -1)
+		{
+			ttca_throttle_pos_dig -= 0.25*simdt;
+		}
+		if (ttca_throttle_pos_dig > 1)
+		{
+			ttca_throttle_pos_dig = 1;
+		}
+		else if (ttca_throttle_pos_dig < 0)
+		{
+			ttca_throttle_pos_dig = 0;
+		}
 
-	}
+		//LM Programer
+		if (pMission->HasLMProgramer())
+		{
+			if (lmp.GetPlusXTrans())
+			{
+				val31[PlusX] = 1;
+			}
+		}
 
-	if (ttca_throttle_vel == 1)
-	{
-		ttca_throttle_pos_dig += 0.25*simdt;
+		// Write back channel data
+		agc.SetInputChannel(031, val31);
 	}
-	else if (ttca_throttle_vel == -1)
-	{
-		ttca_throttle_pos_dig -= 0.25*simdt;
-	}
-	if (ttca_throttle_pos_dig > 1)
-	{
-		ttca_throttle_pos_dig = 1;
-	}
-	else if (ttca_throttle_pos_dig < 0)
-	{
-		ttca_throttle_pos_dig = 0;
-	}
-
-	if (ttca_throttle_pos_dig > 0.51 / 0.66)
-	{
-		ttca_thrustcmd = 1.8436*ttca_throttle_pos_dig - 0.9186;
-	}
-	else
-	{
-		ttca_thrustcmd = 0.5254117647*ttca_throttle_pos_dig + 0.1;
-	}
-
-	// Write back channel data
-	agc.SetInputChannel(031, val31);
 }
 
-void LEM::SystemsTimestep(double simt, double simdt) 
+void LEM::SystemsInternalTimestep(double simdt)
+{
+	double mintFactor = __max(simdt / 50.0, 0.02);
+	double tFactor = __min(mintFactor, simdt);
+	while (simdt > 0) {
+
+		// Each Timestep is passed to the SPSDK
+		// to perform internal computations on the 
+		// systems.
+
+		Panelsdk.SimpleTimestep(tFactor);
+
+		agc.SystemTimestep(tFactor);								// Draw power & generate heat
+		dsky.SystemTimestep(tFactor);								// This can draw power now.
+		asa.SystemTimestep(tFactor);
+		aea.SystemTimestep(tFactor);
+		deda.SystemTimestep(tFactor);
+		imu.SystemTimestep(tFactor);								// Draw power
+		atca.SystemTimestep(tFactor);
+		rga.SystemTimestep(tFactor);
+		ordeal.SystemTimestep(tFactor);
+		fdaiLeft.SystemTimestep(tFactor);							// Draw Power
+		fdaiRight.SystemTimestep(tFactor);
+		LR.SystemTimestep(tFactor);
+		RR.SystemTimestep(tFactor);
+		RadarTape.SystemTimestep(tFactor);
+		crossPointerLeft.SystemTimestep(tFactor);
+		crossPointerRight.SystemTimestep(tFactor);
+		SBandSteerable.SystemTimestep(tFactor);
+		VHF.SystemTimestep(tFactor);
+		PCM.SystemTimestep(tFactor);
+		SBand.SystemTimestep(tFactor);
+		DSEA.SystemTimestep(tFactor);
+		CabinPressureSwitch.SystemTimestep(tFactor);
+		SuitPressureSwitch.SystemTimestep(tFactor);
+		CabinRepressValve.SystemTimestep(tFactor);
+		SuitCircuitPressureRegulatorA.SystemTimestep(tFactor);
+		SuitCircuitPressureRegulatorB.SystemTimestep(tFactor);
+		CDRSuit.SystemTimestep(tFactor);
+		LMPSuit.SystemTimestep(tFactor);
+		CDRIsolValve.SystemTimestep(tFactor);
+		LMPIsolValve.SystemTimestep(tFactor);
+		OVHDCabinReliefDumpValve.SystemTimestep(tFactor);
+		FWDCabinReliefDumpValve.SystemTimestep(tFactor);
+		SuitCircuitReliefValve.SystemTimestep(tFactor);
+		SuitGasDiverter.SystemTimestep(tFactor);
+		CabinGasReturnValve.SystemTimestep(tFactor);
+		CO2CanisterSelect.SystemTimestep(tFactor);
+		PrimCO2CanisterVent.SystemTimestep(tFactor);
+		SecCO2CanisterVent.SystemTimestep(tFactor);
+		WaterSeparationSelector.SystemTimestep(tFactor);
+		WaterTankSelect.SystemTimestep(tFactor);
+		CabinFan.SystemTimestep(tFactor);
+		PrimGlycolPumpController.SystemTimestep(tFactor);
+		SuitFanDPSensor.SystemTimestep(tFactor);
+		DPSPropellant.SystemTimestep(tFactor);
+		DPS.SystemTimestep(tFactor);
+		deca.SystemTimestep(tFactor);
+		gasta.SystemTimestep(tFactor);
+		scera1.SystemTimestep(tFactor);
+		scera2.SystemTimestep(tFactor);
+		MissionTimerDisplay.SystemTimestep(tFactor);
+		EventTimerDisplay.SystemTimestep(tFactor);
+		CWEA.SystemTimestep(tFactor);
+		pfira.SystemTimestep(tFactor);
+		ComponentLights.SystemTimestep(tFactor);
+		if (stage < 2)
+		{
+			ECA_1.SystemTimestep(tFactor);
+			ECA_2.SystemTimestep(tFactor);
+		}
+		ECA_3.SystemTimestep(tFactor);
+		ECA_4.SystemTimestep(tFactor);
+		tle.SystemTimestep(tFactor);
+		DockLights.SystemTimestep(tFactor);
+		lca.SystemTimestep(tFactor);
+		UtilLights.SystemTimestep(tFactor);
+		COASLights.SystemTimestep(tFactor);
+		FloodLights.SystemTimestep(tFactor);
+		INV_1.SystemTimestep(tFactor);
+		INV_2.SystemTimestep(tFactor);
+		LMRCSAPressInd.SystemTimestep(tFactor);
+		MainHeliumPressureMeter.SystemTimestep(tFactor);
+		DPSOxidPercentMeter.SystemTimestep(tFactor);
+		DPSFuelPercentMeter.SystemTimestep(tFactor);
+		ManualEngineStart.SystemTimestep(tFactor);
+		CDRManualEngineStop.SystemTimestep(tFactor);
+		LMPManualEngineStop.SystemTimestep(tFactor);
+
+		simdt -= tFactor;
+		tFactor = __min(mintFactor, simdt);
+	}
+}
+
+void LEM::SystemsTimestep(double simt, double simdt)
 
 {
+
 	// Clear debug line when timer runs out
 	if(DebugLineClearTimer > 0){
 		DebugLineClearTimer -= simdt;
@@ -1313,77 +1508,756 @@ void LEM::SystemsTimestep(double simt, double simdt)
 		}
 	}
 
-	// Each timestep is passed to the SPSDK
-	// to perform internal computations on the 
-	// systems.
-	Panelsdk.Timestep(simt);
+	SystemsInternalTimestep(simdt);
+	Failures.Timestep();
 
-	// Wait for systems init.
-	// This takes 4 timesteps.
-	if(SystemsInitialized < 4){ SystemsInitialized++; return; }
+	//Display relays
+	Panel1RelayBox.Timestep(simdt);
+	Panel2RelayBox.Timestep(simdt);
 
-	// After that come all other systems simesteps	
+	// After that come all other systems simesteps
 	agc.Timestep(MissionTime, simdt);						// Do work
-	agc.SystemTimestep(simdt);								// Draw power
 	dsky.Timestep(MissionTime);								// Do work
-	dsky.SystemTimestep(simdt);								// This can draw power now.
-	asa.TimeStep(simdt);									// Do work
-	aea.TimeStep(simdt);
-	deda.TimeStep(simdt);
-	imu.Timestep(MissionTime);								// Do work
-	imu.SystemTimestep(simdt);								// Draw power
+	asa.Timestep(simdt);									// Do work
+	aea.Timestep(MissionTime, simdt);
+	deda.Timestep(simdt);
+	imu.Timestep(simdt);								// Do work
+	tcdu.Timestep(simdt);
+	scdu.Timestep(simdt);
 	// Manage IMU standby heater and temperature
 	if(IMU_OPR_CB.Voltage() > 0){
 		// IMU is operating.
-		if(imuheater->h_pump != 0){ imuheater->SetPumpOff(); } // Disable standby heater if enabled
-		// FIXME: IMU Enabled-Mode Heat Generation Goes Here
+		if(imublower->h_pump != 1){ imublower->SetPumpAuto(); }
 	}else{
 		// IMU is not operating.
-		if(imuheater->h_pump != 1){ imuheater->SetPumpAuto(); } // Enable standby heater if disabled.
+		if(imublower->h_pump != 0){ imublower->SetPumpOff(); }
 	}
-	// FIXME: Maintenance of IMU temperature channel bit should go here when ECS is complete
-
-	// FIXME: Draw power for lighting system.
-	// I can't find the actual power draw anywhere.
 
 	// Allow ATCA to operate between the FDAI and AGC/AEA so that any changes the FDAI makes
 	// can be shown on the FDAI, but any changes the AGC/AEA make are visible to the ATCA.
-	atca.Timestep(simt);								    // Do Work
-	fdaiLeft.Timestep(MissionTime, simdt);					// Do Work
-	fdaiRight.Timestep(MissionTime, simdt);
-	fdaiLeft.SystemTimestep(simdt);							// Draw Power
-	fdaiRight.SystemTimestep(simdt);
-	MissionTimerDisplay.Timestep(MissionTime, simdt);       // These just do work
-	EventTimerDisplay.Timestep(MissionTime, simdt);
-	JoystickTimestep(simdt);
-	eds.TimeStep();                                         // Do Work
-	optics.TimeStep(simdt);									// Do Work
-	LR.TimeStep(simdt);										// I don't wanna work
-	RR.TimeStep(simdt);										// I just wanna bang on me drum all day
-	RadarTape.TimeStep(MissionTime);										// I just wanna bang on me drum all day
-	RadarTape.SystemTimeStep(simdt);
-	crossPointerLeft.TimeStep(simdt);
-	crossPointerLeft.SystemTimeStep(simdt);
-	crossPointerRight.TimeStep(simdt);
-	crossPointerRight.SystemTimeStep(simdt);
-	SBandSteerable.TimeStep(simdt);							// Back to work...
-	VHF.SystemTimestep(simdt);
-	VHF.TimeStep(simt);
-	SBand.SystemTimestep(simdt);
-	SBand.TimeStep(simt);
-	ecs.TimeStep(simdt);
-	DPS.TimeStep(simt, simdt);
-	DPS.SystemTimestep(simdt);
-	APS.TimeStep(simdt);
-	deca.Timestep(simt);
-	deca.SystemTimestep(simdt);
-	gasta.Timestep(simt);
-	gasta.SystemTimestep(simdt);
-	// Do this toward the end so we can see current system state
-	CWEA.TimeStep(simdt);
+	atca.Timestep(simt, simdt);
+	rga.Timestep(simdt);
+	ordeal.Timestep(simdt);
+	mechanicalAccelerometer.Timestep(simdt);
 
-	// Debug tests would go here
+	//Move this to panel code or wherever
+	VECTOR3 attitude;
+	if (AttitudeMonSwitch.IsUp())	//PGNS
+	{
+		attitude = gasta.GetTotalAttitude();
+	}
+	else							//AGS
+	{
+		attitude = aea.GetTotalAttitude();
+	}
+
+	// ORDEAL
+	attitude.y += ordeal.GetFDAI1PitchAngle();
+	if (attitude.y >= TWO_PI) attitude.y -= TWO_PI;
+	fdaiLeft.SetAttitude(attitude);
+	fdaiLeft.Timestep(MissionTime, simdt);
+
+	if (RightAttitudeMonSwitch.IsUp())	//PGNS
+	{
+		attitude = gasta.GetTotalAttitude();
+	}
+	else							//AGS
+	{
+		attitude = aea.GetTotalAttitude();
+	}
+	// ORDEAL
+	attitude.y += ordeal.GetFDAI2PitchAngle();
+	if (attitude.y >= TWO_PI) attitude.y -= TWO_PI;
+	fdaiRight.SetAttitude(attitude);
+	fdaiRight.Timestep(MissionTime, simdt);
+
+	MissionTimerDisplay.Timestep(MissionTime, simdt, false);
+	EventTimerDisplay.Timestep(MissionTime, simdt, false);
+	JoystickTimestep(simdt);
+	eds.Timestep(simdt);
+	optics.Timestep(simdt);
+	LR.Timestep(simdt);
+	RR.Timestep(simdt);
+	RadarTape.Timestep(simdt);
+	crossPointerLeft.Timestep(simdt);
+	crossPointerRight.Timestep(simdt);
+	SBandSteerable.Timestep(simdt);
+	SBandErectable.Timestep();
+	omni_fwd.Timestep();
+	omni_aft.Timestep();
+	SBand.Timestep(simt);
+	VHF.Timestep(simt);
+	ecs.Timestep(simdt);
+	CDRSuit.Timestep(simdt);
+	LMPSuit.Timestep(simdt);
+	OverheadHatch.Timestep(simdt);
+	ForwardHatch.Timestep(simdt);
+	CrewStatus.Timestep(simdt);
+	scca1.Timestep(simdt);
+	scca2.Timestep(simdt);
+	scca3.Timestep(simdt);
+	DPSPropellant.Timestep(simt, simdt);
+	DPS.Timestep(simt, simdt);
+	APSPropellant.Timestep(simt, simdt);
+	APS.Timestep(simdt);
+	RCSA.Timestep(simt, simdt);
+	RCSB.Timestep(simt, simdt);
+	tca1A.Timestep(simdt);
+	tca2A.Timestep(simdt);
+	tca3A.Timestep(simdt);
+	tca4A.Timestep(simdt);
+	tca1B.Timestep(simdt);
+	tca2B.Timestep(simdt);
+	tca3B.Timestep(simdt);
+	tca4B.Timestep(simdt);
+	deca.Timestep(simdt);
+	gasta.Timestep(simt);
+	//TBD: Apollo 14 version with EMER CM PWR circuit breaker. Also, move these relays into a class for the panel
+	if (pMission->GetCMtoLMPowerConnectionVersion() == 0)
+	{
+		//Apollo 13 and earlier: CM to LM power doesn't work after staging
+		CMPowerToCDRBusRelayA = stage < 2 && (CSMToLEMPowerConnector.GetBatteriesLVHVOffA() || CSMToLEMPowerConnector.GetBatteriesLVHVOffB()) && !ECA_1.GetSectALVOn() && !ECA_1.GetSectBLVOn() && !ECA_2.GetSectALVOn() && !ECA_2.GetSectBLVOn();
+	}
+	else
+	{
+		//Apollo 15 and later: circuit to descent stage bypassed after staging
+		if (eds.GetDeadface())
+		{
+			CMPowerToCDRBusRelayA = (CSMToLEMPowerConnector.GetBatteriesLVHVOffA() || CSMToLEMPowerConnector.GetBatteriesLVHVOffB());
+		}
+		else
+		{
+			CMPowerToCDRBusRelayA = (CSMToLEMPowerConnector.GetBatteriesLVHVOffA() || CSMToLEMPowerConnector.GetBatteriesLVHVOffB()) && !ECA_1.GetSectALVOn() && !ECA_1.GetSectBLVOn() && !ECA_2.GetSectALVOn() && !ECA_2.GetSectBLVOn();
+		}
+	}
+
+	CMPowerToCDRBusRelayB = CMPowerToCDRBusRelayA;
+	SLADockingLightPressureSwitchRelay = (CDR_LTG_ANUN_DOCK_COMPNT_CB.IsPowered() && !CMPowerToCDRBusRelayA && !CMPowerToCDRBusRelayB && true); // TBD: LM/SLA pressure switch
+	if (SLADockingLightPressureSwitchRelay)
+	{
+		DockingLightSwitchConnector.WireTo(&CDR_LTG_ANUN_DOCK_COMPNT_CB);
+	}
+	else
+	{
+		DockingLightSwitchConnector.WireTo(NULL);
+	}
+
+	rjb.Timestep();
+	drb.Timestep();
+	if (stage < 2)
+	{
+		ECA_1.Timestep(simdt);
+		ECA_2.Timestep(simdt);
+	}
+	ECA_3.Timestep(simdt);
+	ECA_4.Timestep(simdt);
+	tle.Timestep(simdt);
+	pfira.Timestep(simdt);
+
+	// Do this toward the end so we can see current system state
+	scera1.Timestep();
+	scera2.Timestep();
+	CWEA.Timestep(simdt);
+	DSEA.Timestep(simdt);
+
+	// Anything that is purely for display and doesn't affect other systems should come last
+	DockLights.Timestep(simdt);
+	ComponentLights.Timestep(simdt);
+
+	//Treat LM O2 as gas every timestep
+	DesO2Tank->BoilAllAndSetTemp(294.261);
+	AscO2Tank1->BoilAllAndSetTemp(294.261);
+	AscO2Tank2->BoilAllAndSetTemp(294.261);
+	DesO2Manifold->BoilAllAndSetTemp(294.261);
+	O2Manifold->BoilAllAndSetTemp(294.261);
+	PressRegA->BoilAllAndSetTemp(285.928);
+	PressRegB->BoilAllAndSetTemp(285.928);
+
+	//System Generated Heat
+
+	//Secondary Glycol Pump Heat
+	if (SecGlyPump->pumping) {
+		SecGlyPumpHeat->GenerateHeat(30.5);
+	}
+
+	//Suit Fan Heat
+	if (SuitFan1->pumping) {
+		SuitFan1Heat->GenerateHeat(114.1); //70% of 163W
+	}
+	if (SuitFan2->pumping) {
+		SuitFan2Heat->GenerateHeat(114.1); //70% of 163W
+	}
+
+	//Seq Camera Power/Heat
+	if (CAMR_SEQ_CB.Voltage() > SP_MIN_DCVOLTAGE) {
+		CAMR_SEQ_CB.DrawPower(14.0);
+		CabinHeat->GenerateHeat(12.6);	//This should only generate heat when the camera is active, as it has it's own on/off switch, not sure if heat goes into cabin or power
+	}
+
+	//Cabin Window Heaters
+	//We will assume heat generated is radiated into space
+
+	//Overhead Docking Window
+	if (HTR_DOCK_WINDOW_CB.Voltage() > SP_MIN_DCVOLTAGE) {
+		HTR_DOCK_WINDOW_CB.DrawPower(24.0);
+	}
+	//CDR Forward Window
+	if (CDR_WND_HTR_AC_CB.Voltage() > SP_MIN_ACVOLTAGE) {
+		CDR_WND_HTR_AC_CB.DrawPower(61.8);
+	}
+	//LMP Forward Window
+	if (SE_WND_HTR_AC_CB.Voltage() > SP_MIN_ACVOLTAGE) {
+		SE_WND_HTR_AC_CB.DrawPower(61.8);
+	}
+
+	//Misc Sounds
+
+	//Suit Fan Sound
+	if (SuitFan1->pumping || SuitFan2->pumping) {
+		SuitFanSound.play(220.0 / 255.0);
+	}
+	else
+	{
+		SuitFanSound.stop();
+	}
+
+	//Glycol Pump Sound
+	if (SecGlyPump->pumping || PrimGlycolPumpController.GetGlycolPumpState(1) || PrimGlycolPumpController.GetGlycolPumpState(2)) {
+		GlycolPumpSound.play();
+	}
+	else
+	{
+		GlycolPumpSound.stop();
+	}
 	
+	/*
+	// Debug tests //
+
+	// Mesh Index Order
+	//sprintf(oapiDebugString(), "ascidx %i vcidx %i dscidx %i", ascidx, vcidx, dscidx);
+
+	//sprintf(oapiDebugString(), "InPanel %d InVC %d ExtView %d InFOV %d", InPanel, InVC, ExtView, InFOV);
+
+	//Lighting Debug Lines
+	//sprintf(oapiDebugString(), "DSKY VAC: %lf ANUN: %lf NUM %lf", dsky.Variable_250VAC_Output.Voltage(), LtgORideAnunSwitch.Voltage(), lca.Num_Override_20_110VAC_Output.Voltage());
+	//sprintf(oapiDebugString(), "9K28 %d 9K32A %d 9K32B %d 9K29A %d 9K29B %d 9K30A %d 9K30B %d 9K31A %d 9K31B %d 9K34A %d 9K34B %d", *Panel1RelayBox.Get9K28(), *Panel1RelayBox.Get9K32A(), *Panel1RelayBox.Get9K32B(),*Panel2RelayBox.Get9K29A(),
+		//*Panel2RelayBox.Get9K29B(), *Panel2RelayBox.Get9K30A(), *Panel2RelayBox.Get9K30B(), *Panel2RelayBox.Get9K31A(), *Panel2RelayBox.Get9K31B(), *Panel2RelayBox.Get9K34A(), *Panel2RelayBox.Get9K34B());
+
+	//ECS Debug Lines//
+	//sprintf(oapiDebugString(), "CDRinPLSS %i CDRsuited %i LMPinPLSS %i LMPsuited %i CrewInCabin %i", CDRinPLSS, CDRSuited->number, LMPinPLSS, LMPSuited->number, CrewInCabin->number);
+
+	double *O2ManifoldPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2MANIFOLD:PRESS");
+	double *O2ManifoldMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2MANIFOLD:MASS");
+	double *O2ManifoldTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:O2MANIFOLD:TEMP");
+	double *DESO2ManifoldPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD:PRESS");
+	double *DESO2ManifoldMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD:MASS");
+	double *DESO2ManifoldTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD:TEMP");
+
+	int *deso2outvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK:OUT:ISOPEN");
+	int *deso2manifoldinvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD:IN:ISOPEN");
+	int *deso2manifoldoutvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD:OUT:ISOPEN");
+	int *asco2out1vlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:ASCO2TANK1:OUT:ISOPEN");
+	int *asco2out2vlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:ASCO2TANK2:OUT:ISOPEN");
+
+	double *DesO2pipeflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2PIPE1:FLOW");
+	double *DesO2pipeflowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2PIPE1:FLOWMAX");
+	float *DesO2vlvoutsize = (float*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK:OUT:SIZE");
+	float *DesO2Manifoldvlvinsize = (float*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD:IN:SIZE");
+
+	double *DESO2TankTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK:TEMP");
+	double *DESO2TankMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK:MASS");
+	double *DESO2VapMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK:O2_VAPORMASS");
+	double *DESO2TankEnergy = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK:ENERGY");
+	double *DESO2ManifoldEnergy = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2MANIFOLD:ENERGY");
+	double *DESO2PP = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2TANK:O2_PPRESS");
+
+	double *asco2tk1press = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASCO2TANK1:PRESS");
+	double *asco2tk2press = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASCO2TANK2:PRESS");
+
+	int *pressRegAvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGA:OUT:ISOPEN");
+	int *pressRegBvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGB:OUT:ISOPEN");
+	double *PressRegAPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGA:PRESS");
+	double *PressRegBPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGB:PRESS");
+	double *PressRegAMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGA:MASS");
+	double *PressRegBMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGB:MASS");
+	double *PressRegATemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGA:TEMP");
+	double *PressRegBTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGB:TEMP");
+
+	double *SuitCircuitPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT:PRESS");
+	double *SuitCircuitMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT:MASS");
+	double *SuitCircuitTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT:TEMP");
+	double *SuitCircuitOutFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITOUT:FLOW");
+
+	int *suitReliefvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT:OUT2:ISOPEN");
+	double *suitReliefflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITRELIEFVALVE:FLOW");
+	double *suitReliefflowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITRELIEFVALVE:FLOWMAX");
+
+	double *deso2flow2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2PIPE2:FLOW");
+	double *deso2flowmax2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2PIPE2:FLOWMAX");
+
+	double *repressFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINREPRESS:FLOW");
+	double *repressFlowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINREPRESS:FLOWMAX");
+	double *pressRegAFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGAOUT:FLOW");
+	double *pressRegAFlowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGAOUT:FLOWMAX");
+	double *pressRegBFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRESSREGBOUT:FLOW");
+
+	int *fwdHatchvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:LEAK:ISOPEN");
+	int *ovhdHatchvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:OUT2:ISOPEN");
+	double *ovhdHatchFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINOVHDHATCHVALVE:FLOW");
+	double *ovhdHatchFlowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINOVHDHATCHVALVE:FLOWMAX");
+	float *ovhdHatchSize = (float*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:OUT2:SIZE");
+	double *fwdHatchFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINFWDHATCHVALVE:FLOW");
+	double *fwdHatchFlowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINFWDHATCHVALVE:FLOWMAX");
+
+	double *cabinventpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINVENT:PRESS");
+
+	double *CabinMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:MASS");
+	double *CabinPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:PRESS");
+	
+	double *CabinTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:TEMP");
+	double *CabinStructureTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINSTRUCTURE:TEMP");
+	
+	int *suitGasDiverterCabinVLV = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTER:OUT:ISOPEN");
+	double *suitGasDiverterCabinFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTERCABINOUT:FLOW");
+	double * suitGasDiverterCO2ManifoldFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTEREGRESSOUT:FLOW");
+
+	int *suitGasDiverterEgressVLV = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTER:OUT2:ISOPEN");
+
+	int *cabinGasReturnVLV = (int*)Panelsdk.GetPointerByString("HYDRAULIC:CO2CANISTERMANIFOLD:LEAK:ISOPEN");
+	double *cabinGasReturnFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINGASRETURN:FLOW");
+	double *CDRSuitFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUITISOL:FLOW");
+	double *LMPSuitFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUITISOL:FLOW");
+
+	int *primCO2InVLV = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:IN:ISOPEN");
+	int *primCO2OutVLV = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:OUT:ISOPEN");
+	int *secCO2InVLV = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER:IN:ISOPEN");
+	int *secCO2OutVLV = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER:OUT:ISOPEN");
+	double *primCO2CanisterPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:PRESS");
+	double* primCO2CanisterTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:TEMP");
+	double *secCO2CanisterPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER:PRESS");
+	double* secCO2CanisterTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER:TEMP");
+	double *primCO2CanisterMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:MASS");
+	double *secCO2CanisterMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER:MASS");
+	int *primCO2Vent = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:OUT2:ISOPEN");
+	int *secCO2Vent = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER:OUT2:ISOPEN");
+	double *primCO2VentFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2VENT:FLOW");
+	double *secCO2VentFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2VENT:FLOW");
+
+	double* suitfanmanifoldinPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDIN:PRESS");
+	double *suitfanmanifoldoutPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDOUT:PRESS");
+	double* suitfanmanifoldinTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDIN:TEMP");
+	double* suitfanmanifoldoutTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDOUT:TEMP");
+	double *hxheatingPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERHEATING:PRESS");
+	double* SuitFanOutFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDOUTPIPE:FLOW");
+	
+	double *hxheatingTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERHEATING:TEMP");
+	
+	double *hxheatingMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERHEATING:MASS");
+	double *hxheatingPower = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERHEAT:POWER");
+	double *SGDPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTER:PRESS");
+	double *SGDMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTER:MASS");
+	double *SGDTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTER:TEMP");
+	double *hxcoolingMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERCOOLING:MASS");
+	double *hxcoolingPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERCOOLING:PRESS");
+	double *hxcoolingTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERCOOLING:TEMP");
+	double *hxcoolingPower = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERCOOL:POWER");
+	double *WSMinMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEPMANIFOLDIN:MASS");
+	double *WSMinPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEPMANIFOLDIN:PRESS");
+	double *WSMinTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEPMANIFOLDIN:TEMP");
+	double* WSMoutPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEPMANIFOLDOUT:PRESS");
+	double* WSMoutTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEPMANIFOLDOUT:TEMP");
+
+	double *desO2burstflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2BURSTDISK:FLOW");
+	double *desO2reliefflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESO2PRESSURERELIEFVALVE:FLOW");
+
+	double *primglycoltemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATOR:TEMP");
+	double *primglycolpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATOR:PRESS");
+	double *primglycolmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATOR:MASS");
+
+	//double *primglycolaccumpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATORACTUAL:PRESS");
+	//double* primglycolaccumvolume = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLACCUMULATORACTUAL:VOLUME");
+
+	int *primevapPump = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOR:PUMP");
+	int *primevapValve = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOR:VALVE");
+	double *primevapThrottle = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOR:THROTTLE");
+	double *primevapSteam = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPORATOR:STEAMPRESSURE");
+
+	double *primCO2Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2ABSORBER:FLOW");
+	double *primCO2FlowMax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2ABSORBER:FLOWMAX");
+	double *primCO2Removal = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2ABSORBER:CO2REMOVALRATE");
+	double *CO2ManifoldPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CO2CANISTERMANIFOLD:PRESS");
+	double *CO2ManifoldMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CO2CANISTERMANIFOLD:MASS");
+	double *CO2ManifoldTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CO2CANISTERMANIFOLD:TEMP");
+	int *gasreturnvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:CO2CANISTERMANIFOLD:LEAK:ISOPEN");
+
+	double *WS1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEP1:FLOW");
+	double *WS1FlowMax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEP1:FLOWMAX");
+	double *WS1H2ORemoval = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEP1:H2OREMOVALRATE");
+	int *WS1vlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERCOOLING:OUT:ISOPEN");
+	int *WS2vlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERCOOLING:OUT2:ISOPEN");
+
+	double *primCO2Mass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:MASS");
+	double *suitfanmanifoldoutMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDOUT:MASS");
+
+	double *DesH2OMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESH2OTANK:MASS");
+	int *DesH2Ovlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:DESH2OTANK:OUT2:ISOPEN");
+
+	double *WTSMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2OTANKSELECT:MASS");
+	int *WTSdesinvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:H2OTANKSELECT:IN:ISOPEN");
+	int *WTSdesoutvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:H2OTANKSELECT:OUT2:ISOPEN");
+	double *STMass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2OSURGETANK:MASS");
+	double *STPress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:H2OSURGETANK:PRESS");
+	int *surgeprimvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:H2OSURGETANK:OUT:ISOPEN");
+	int *surgesecvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:H2OSURGETANK:OUT2:ISOPEN");
+	double *SToutflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERSEPPRIMOUT:FLOW");
+
+	double *primregmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMREG:MASS");
+	int *primevap1vlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMREG:OUT:ISOPEN");
+
+	double *primwbmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMWATERBOILER:MASS");
+	double *primwbpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMWATERBOILER:PRESS");
+	int *primwbinvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMWATERBOILER:IN:ISOPEN");
+	int *primwboutvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMWATERBOILER:OUT:ISOPEN");
+
+	double *primloop1mass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLLOOP1:MASS");
+	
+	double *primloop1temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLLOOP1:TEMP");
+	
+	double *primloop1press = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLLOOP1:PRESS");
+	double *primloop2mass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLLOOP2:MASS");
+	
+	double *primloop2temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLLOOP2:TEMP");
+	//double *primloop2press = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLLOOP2:PRESS");
+	
+	double *primevapinmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPINLET:MASS");
+	double *primevaptempin = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPINLET:TEMP");
+	double *primevapinpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPINLET:PRESS");
+	double *primevapoutmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPOUTLET:MASS");
+	double *primevaptempout = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPOUTLET:TEMP");
+	double *primevapoutpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMEVAPOUTLET:PRESS");
+
+	double *Pump1Flow = (double*)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP1:FLOW");
+	double *Pump2Flow = (double*)Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP2:FLOW");
+	double *Pump1OutFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYPUMPMANIFOLDOUT1:FLOW");
+	double *Pump2OutFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYPUMPMANIFOLDOUT2:FLOW");
+	double *primGlyReg1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYFLOWREG1:FLOW");
+	double *waterGlyHXFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERGLYCOLHXOUT:FLOW");
+	double *suitHXGlyFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:HXFLOWCONTROL:FLOW");
+	double *suitHXGlyFlowMax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:HXFLOWCONTROL:FLOWMAX");
+	double *suitHXGlyBypassFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:HXFLOWCONTROLBYPASS:FLOW");
+
+	double *secglycolmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLACCUMULATOR:MASS");
+	double *secglycolpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLACCUMULATOR:PRESS");
+	double *secglycoltemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLACCUMULATOR:TEMP");
+	double *secpumpmanifoldmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLPUMPFANMANIFOLD:MASS");
+	double *secpumpmanifoldpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLPUMPFANMANIFOLD:PRESS");
+	double *secpumpmanifoldtemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLPUMPFANMANIFOLD:TEMP");
+	double *secloop1mass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLLOOP1:MASS");
+	double *secloop1press = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLLOOP1:PRESS");
+	double *secloop1temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLLOOP1:TEMP");
+	double *secloop2mass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLLOOP2:MASS");
+	double *secloop2press = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLLOOP2:PRESS");
+	double *secloop2temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYCOLLOOP2:TEMP");
+	double *secevapinmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPINLET:MASS");
+	double *secevapinpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPINLET:PRESS");
+	double *secevaptempin = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPINLET:TEMP");
+	double *secevapoutmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPOUTLET:MASS");
+	double *secevapoutpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPOUTLET:PRESS");
+	double *secevaptempout = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPOUTLET:TEMP");
+	double *secascbatmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECASCBATCOOLING:MASS");
+	double *secascbatpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECASCBATCOOLING:PRESS");
+	double *secascbattemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECASCBATCOOLING:TEMP");
+	double *secGlyReg1Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYFLOWREG1:FLOW");
+	double *secGlyReg2Flow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECGLYFLOWREG2:FLOW");
+
+	int *secevapPump = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPORATOR:PUMP");
+	int *secevapValve = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPORATOR:VALVE");
+	double *secevapThrottle = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPORATOR:THROTTLE");
+	double *secevapSteam = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPORATOR:STEAMPRESSURE");
+
+	int *slevapPump = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SUITLOOPEVAPORATOR:PUMP");
+	int *slevapValve = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SUITLOOPEVAPORATOR:VALVE");
+	double *slevapThrottle = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITLOOPEVAPORATOR:THROTTLE");
+	double *slevapSteam = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITLOOPEVAPORATOR:STEAMPRESSURE");
+
+	double *secreg2mass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECREG2:MASS");
+	int *secevapvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:SECREG1MANIFOLD:OUT2:ISOPEN");
+	double *secevapmassout = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECEVAPOUTLET:MASS");
+
+	double *lcgaccumass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGACCUMULATOR:MASS");
+	double *lcgaccupress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGACCUMULATOR:PRESS");
+	double *lcgaccutemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGACCUMULATOR:TEMP");
+	double *lcghxmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGHX:MASS");
+	double *lcghxpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGHX:PRESS");
+	double *lcghxtemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGHX:TEMP");
+	double *lcgmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCG:MASS");
+	double *lcgpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCG:PRESS");
+	double *lcgtemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCG:TEMP"); 
+
+	double *lcghxflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGFLOWCONTROL:FLOW");
+	double *lcghxflowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGFLOWCONTROL:FLOWMAX");
+	double *lcgaccflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGFLOWCONTROLBYPASS:FLOW");
+	double *lcgaccflowmax = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCGFLOWCONTROLBYPASS:FLOWMAX");
+
+	double *glycolsuitcooltemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLSUITHXCOOLING:TEMP");
+	double *glycolsuitheattemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLSUITHXHEATING:TEMP");
+	double *glycolpumpmanifoldtemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLPUMPMANIFOLD:TEMP");
+	double *waterglycolhxtemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERGLYCOLHX:TEMP");
+	double *ascbatglycoltemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASCBATCOOLING:TEMP");
+	double *desbatglycoltemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESBATCOOLING:TEMP");
+
+	double *glycolsuitcoolmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLSUITHXCOOLING:MASS");
+	double *glycolsuitcoolpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLSUITHXCOOLING:PRESS");
+	double *glycolsuitheatmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLSUITHXHEATING:MASS");
+	double *glycolsuitheatpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLSUITHXHEATING:PRESS");
+	double *glycolpumpmanifoldmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLPUMPMANIFOLD:MASS");
+	double *glycolpumpmanifoldpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMGLYCOLPUMPMANIFOLD:PRESS");
+
+	double *waterglycolhxmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERGLYCOLHX:MASS");
+	double *waterglycolhxpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:WATERGLYCOLHX:PRESS");
+	double *ascbatglycolmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASCBATCOOLING:MASS");
+	double *ascbatglycolpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASCBATCOOLING:PRESS");
+	double *desbatglycolmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESBATCOOLING:MASS");
+	double *desbatglycolpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESBATCOOLING:PRESS");
+
+	double *cdrsuitmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUIT:MASS");
+	double *cdrsuitpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUIT:PRESS");
+	double *cdrsuittemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUIT:TEMP");
+	double *cdrsuitenergy = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUIT:ENERGY");
+	double *lmpsuitmass = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUIT:MASS");
+	double *lmpsuitpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUIT:PRESS");
+	double *lmpsuittemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUIT:TEMP");
+	double *lmpsuitenergy = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUIT:ENERGY");
+
+	double *SuitHXHCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERHEATING:CO2_PPRESS");
+	double *CDRSuitCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUIT:CO2_PPRESS");
+	double *LMPSuitCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUIT:CO2_PPRESS");
+	double *SuitGasDiverterCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITGASDIVERTER:CO2_PPRESS");
+	double *SuitCircuitCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUIT:CO2_PPRESS");
+	double *CabinCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:CO2_PPRESS");
+	double *CanisterMFCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CO2CANISTERMANIFOLD:CO2_PPRESS");
+	double *PrimCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMCO2CANISTER:CO2_PPRESS");
+	double *SecCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECCO2CANISTER:CO2_PPRESS");
+	double *SuitFanCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITFANMANIFOLDIN:CO2_PPRESS");
+	double *SuitHXCCO2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SUITCIRCUITHEATEXCHANGERCOOLING:CO2_PPRESS");
+
+	double *CabFan = (double*)Panelsdk.GetPointerByString("ELECTRIC:CABINFAN:ISON");
+
+	int *cdrhelmetvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:CDRSUIT:LEAK:ISOPEN");
+	int *lmphelmetvlv = (int*)Panelsdk.GetPointerByString("HYDRAULIC:LMPSUIT:LEAK:ISOPEN");
+
+	//Prim Loop 1 Heat
+	double *LGCHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LGCHEAT:HEAT");
+	double *CDUHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CDUHEAT:HEAT");
+	double *PSAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PSAHEAT:HEAT");
+	double *TLEHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:TLEHEAT:HEAT");
+	double *GASTAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:GASTAHEAT:HEAT");
+	double *LCAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LCAHEAT:HEAT");
+	double *DSEHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DSEHEAT:HEAT");
+	double *ASAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASAHEAT:HEAT");
+	double *PTAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PTAHEAT:HEAT");
+	double *IMUHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:IMUHEAT:HEAT");
+	double *RGAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:RGAHEAT:HEAT");
+
+	//Prim Loop 1 Plates
+	double* LGCRad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-LGC-Plate:TEMP");
+	double* CDURad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-CDU-Plate:TEMP");
+	double* PSARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-PSA-Plate:TEMP");
+	double* TLERad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-TLE-Plate:TEMP");
+	double* GASTARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-GASTA-Plate:TEMP");
+	double* LCARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-LCA-Plate:TEMP");
+	double* DSERad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-DSE-Plate:TEMP");
+	
+	double* ASARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LEM-ASA-HSink:TEMP");
+	
+	double* PTARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-PTA-Plate:TEMP");
+	
+	double* IMURad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-IMU-Case:TEMP");
+	
+	double* RGARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-RGA-Plate:TEMP");
+	
+	//Prim Loop 2 Heat
+	double* SBPHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SBPHEAT:HEAT");
+	double* SBXHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SBXHEAT:HEAT");
+	double* SPHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SPHEAT:HEAT");
+	double* AEAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:AEAHEAT:HEAT");
+	double* ATCAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ATCAHEAT:HEAT");
+	double* SCERAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SCERAHEAT:HEAT");
+	double* CWEAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CWEAHEAT:HEAT");
+	double* RREHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:RREHEAT:HEAT");
+	double* VHFHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:VHFHEAT:HEAT");
+	double* INVHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:INVHEAT:HEAT");
+	double* ECAHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ECAHEAT:HEAT");
+	double* PCMHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PCMHEAT:HEAT");
+
+	//Prim Loop 2 Plates
+	double* SBDRad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-SBD-Plate:TEMP");
+	double* AEAVHFRad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-AEA-VHF-Plate:TEMP");
+	double* ATCAINVRad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-ATCA-INV-Plate:TEMP");
+	double* SCERARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-SCERA-Plate:TEMP");
+	double* CWEAPCMRad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-CWEA-PCM-Plate:TEMP");
+	double* RRERad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-RRE-Plate:TEMP");
+	double* SCERAECARad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-SCERA-ECA-Plate:TEMP");
+
+	double* PRIMSECRad = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-PRIM-SEC-Plate:TEMP");
+	double* PRIMSECHX1 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMSECPlateHX:POWER");
+	double* PRIMSECHX2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMSECPlateHXSEC:POWER");
+
+	double *SBDTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LEM-SBand-Steerable-Antenna:TEMP");
+	double *RRTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LEM-RR-Antenna:TEMP");
+	double *LRTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LEM-LR-Antenna:TEMP");
+	double *SBDHtr = (double*)Panelsdk.GetPointerByString("ELECTRIC:LEM-SBand-Steerable-Antenna-Heater:ISON");
+	double *RRStbyHtr = (double*)Panelsdk.GetPointerByString("ELECTRIC:LEM-RR-Antenna-StbyHeater:ISON");
+	double *RRHtr = (double*)Panelsdk.GetPointerByString("ELECTRIC:LEM-RR-Antenna-Heater:ISON");
+	double *LRHtr = (double*)Panelsdk.GetPointerByString("ELECTRIC:LEM-LR-Antenna-Heater:ISON");
+
+	double *QD1Temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD1:TEMP");
+	double *QD2Temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD2:TEMP");
+	double *QD3Temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD3:TEMP");
+	double *QD4Temp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMRCSQUAD4:TEMP");
+
+	double *CabinEnergy = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:ENERGY");
+	double *CabinHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINHEAT:HEAT");
+
+	double* CabinPlate = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-CABIN-Plate:TEMP");
+	double* CabinHX1 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINHX1:POWER");
+	double* CabinHX2 = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINHX2:POWER");
+	double* CabinFanManifoldTemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINFANMANIFOLD:TEMP");
+	double* CabinFanManifoldHX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINFANHX:POWER");
+	double* CabinFanManifoldOutFlow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABINFANPIPE:FLOW");
+
+	//CSM LM Connection
+	double *lmcabinpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:PRESS");
+	double *lmtunnelpress = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMTUNNEL:PRESS");
+	double *lmtunneltemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMTUNNEL:TEMP");
+	double *lmtunnelflow = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LMTUNNELUNDOCKED:FLOW");
+
+	//Batteries
+	double* bat1temp = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_A:TEMP");
+	double* bat1heat = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_A:HEAT");
+	double* desbat1HX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT1HX:POWER");
+	double* bat2temp = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_B:TEMP");
+	double* bat2heat = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_B:HEAT");
+	double* desbat2HX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT2HX:POWER");
+	double* bat3temp = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_C:TEMP");
+	double* bat3heat = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_C:HEAT");
+	double* desbat3HX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT3HX:POWER");
+	double* bat4temp = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_D:TEMP");
+	double* bat4heat = (double*)Panelsdk.GetPointerByString("ELECTRIC:DSC_BATTERY_D:HEAT");
+	double* desbat4HX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT4HX:POWER");
+
+	double* bat5temp = (double*)Panelsdk.GetPointerByString("ELECTRIC:ASC_BATTERY_A:TEMP");
+	double* bat5heat = (double*)Panelsdk.GetPointerByString("ELECTRIC:ASC_BATTERY_A:HEAT");
+	double* ascbat1HX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASCBAT1HX:POWER");
+	double* bat5platetemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-ASCBAT1-Plate:TEMP");
+	double* bat6temp = (double*)Panelsdk.GetPointerByString("ELECTRIC:ASC_BATTERY_B:TEMP");
+	double* bat6heat = (double*)Panelsdk.GetPointerByString("ELECTRIC:ASC_BATTERY_B:HEAT");
+	double* ascbat2HX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASCBAT2HX:POWER");
+	double* bat6platetemp = (double*)Panelsdk.GetPointerByString("HYDRAULIC:LM-ASCBAT2-Plate:TEMP");
+
+	double* edbatAtemp = (double*)Panelsdk.GetPointerByString("ELECTRIC:BATTERY_ED_A:TEMP");
+	double* edbatAheat = (double*)Panelsdk.GetPointerByString("ELECTRIC:BATTERY_ED_A:HEAT");
+	double* edbatAHX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:EDBATAHX:POWER");
+	double* edbatBtemp = (double*)Panelsdk.GetPointerByString("ELECTRIC:BATTERY_ED_B:TEMP");
+	double* edbatBheat = (double*)Panelsdk.GetPointerByString("ELECTRIC:BATTERY_ED_B:HEAT");
+	double* edbatBHX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:EDBATBHX:POWER");
+
+	//ASA
+	
+	double* ASAFastHtr = (double*)Panelsdk.GetPointerByString("ELECTRIC:LEM-ASA-FastHeater:ISON");
+	double* ASAFineHtr = (double*)Panelsdk.GetPointerByString("ELECTRIC:LEM-ASA-FineHeater:ISON");
+	
+	double* ASAPrimHX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:PRIMASAGLYCOLHX:POWER");
+	double* ASASecHX = (double*)Panelsdk.GetPointerByString("HYDRAULIC:SECASAGLYCOLHX:POWER");
+	
+	double* ASASelfHeat = (double*)Panelsdk.GetPointerByString("HYDRAULIC:ASAHEAT:HEAT");
+	
+	
+	//IMU
+	double* IMUHtr = (double*)Panelsdk.GetPointerByString("ELECTRIC:LM-IMU-Heater:ISON");
+	
+	double* ASAFineHtrPWM = (double*)Panelsdk.GetPointerByString("ELECTRIC:LEM-ASA-FineHeater:PWMCYC");
+
+	//sprintf(oapiDebugString(), "CDR: %lf LMP: %lf CDRsuited %i LMPsuited %i CDRPLSS %i LMPPLSS %i CDRHelmet %i LMPHelmet %i CDRHelmetFn %i LMPHelmetFn %i", CDRSuit.GetHelmetSize(), LMPSuit.GetHelmetSize(), CDRSuited->number, LMPSuited->number, CDRinPLSS, LMPinPLSS,
+		//*cdrhelmetvlv, *lmphelmetvlv, CDRSuit.IsHelmetOpen(), LMPSuit.IsHelmetOpen());
+	
+	//sprintf(oapiDebugString(), "Cabin T: %.4f Suit T: %.4f Loop T: %.4f ASA T: %.4f ASASelfHEat W: %.4f FastHtr: %1f FineHtr: %1f FineHtrPWM: %.4f IMUHtr: %1f IMU T: %.4f", KelvinToFahrenheit(*CabinTemp), KelvinToFahrenheit(*hxheatingTemp), 
+		//KelvinToFahrenheit(*primloop1temp), KelvinToFahrenheit(*ASARad), *ASASelfHeat, *ASAFastHtr, *ASAFineHtr, *ASAFineHtrPWM, *IMUHtr, KelvinToFahrenheit(*IMURad));
+	//sprintf(oapiDebugString(), "CFM T: %lf HX: %lf Out: %lf", KelvinToFahrenheit(*CabinFanManifoldTemp), *CabinFanManifoldHX, *CabinFanManifoldOutFlow* LBH);
+
+	//sprintf(oapiDebugString(), "B1T %.3f B2T %.3f B3T %.3f B4T %.3f DGT %.3f B5T %.3f B6T %.3f B5PT %.3f B6PT %.3f AGT %.3f EDA %.3f EDB %.3f", KelvinToFahrenheit(*bat1temp), KelvinToFahrenheit(*bat2temp), KelvinToFahrenheit(*bat3temp), KelvinToFahrenheit(*bat4temp), KelvinToFahrenheit(*desbatglycoltemp), KelvinToFahrenheit(*bat5temp), KelvinToFahrenheit(*bat6temp), KelvinToFahrenheit(*bat5platetemp), KelvinToFahrenheit(*bat6platetemp), KelvinToFahrenheit(*ascbatglycoltemp), KelvinToFahrenheit(*edbatAtemp), KelvinToFahrenheit(*edbatBtemp));
+	//sprintf(oapiDebugString(), "B5T %.3f B6T %.3f B5PT %.3f B6PT %.3f AGT %.3f EDB %.3f", KelvinToFahrenheit(*bat5temp), KelvinToFahrenheit(*bat6temp), KelvinToFahrenheit(*bat5platetemp), KelvinToFahrenheit(*bat6platetemp), KelvinToFahrenheit(*ascbatglycoltemp), KelvinToFahrenheit(*edbatBtemp));
+
+	//sprintf(oapiDebugString(), "Primary Glycol Heat 1 %lf Primary Glycol Heat 2 %lf Cabin Heat %lf Battery Heat %lf", (*LGCHeat + *CDUHeat + *PSAHeat + *TLEHeat + *GASTAHeat + *LCAHeat + *DSEHeat + *ASAHeat + *PTAHeat + *IMUHeat + *RGAHeat), (*SBPHeat + *SBXHeat + *SPHeat + *AEAHeat + *ATCAHeat + *SCERAHeat + *CWEAHeat + *RREHeat + *VHFHeat + *INVHeat + *ECAHeat + *PCMHeat), *CabinHeat, (*bat1heat+*bat2heat+*bat3heat+*bat4heat+*bat5heat+*bat6heat+*edbatAheat+*edbatBheat));
+
+	//sprintf(oapiDebugString(), "SCT %.4f SCF %.4f CT %.4f SGDF %.4f SGDT %.4f GRVF %.4f CO2MT %.4f GlyCT %.4f HXCT %.4f HXCPwr %.4f GlyHT %.4f HXHT %.4f HXHPwr %.4f", KelvinToFahrenheit(*SuitCircuitTemp), *SuitCircuitOutFlow*LBH, KelvinToFahrenheit(*CabinTemp), *suitGasDiverterCabinFlow*LBH, KelvinToFahrenheit(*SGDTemp), *cabinGasReturnFlow*LBH, KelvinToFahrenheit(*CO2ManifoldTemp), KelvinToFahrenheit(*glycolsuitcooltemp), KelvinToFahrenheit(*hxcoolingTemp), *hxcoolingPower, KelvinToFahrenheit(*glycolsuitheattemp), KelvinToFahrenheit(*hxheatingTemp), *hxheatingPower);
+	//sprintf(oapiDebugString(), "SGDP %lf SGDV %d SGDF %lf CabP %lf GRV %d GRVF %lf CO2MP %lf", *SGDPress* PSI, *suitGasDiverterCabinVLV, *suitGasDiverterCabinFlow*LBH, *CabinPress* PSI, *gasreturnvlv, *cabinGasReturnFlow*LBH, *CO2ManifoldPress* PSI);
+
+	//sprintf(oapiDebugString(), "LGC %.2f CDU %.2f PSA %.2f GAS %.2f LCA %.2f DSE %.2f TLE %.2f ASA %.2f PTA %.2f IMU %.2f RGA %.2f CT %.2f CR %.2f HX1 %.2f HX2 %.2f", KelvinToFahrenheit(*LGCRad), KelvinToFahrenheit(*CDURad), KelvinToFahrenheit(*PSARad), KelvinToFahrenheit(*GASTARad), KelvinToFahrenheit(*LCARad), KelvinToFahrenheit(*DSERad), KelvinToFahrenheit(*TLERad), KelvinToFahrenheit(*ASARad), KelvinToFahrenheit(*PTARad), KelvinToFahrenheit(*IMURad), KelvinToFahrenheit(*RGARad), KelvinToFahrenheit(*CabinTemp), KelvinToFahrenheit(*CabinPlate), *CabinHX1, *CabinHX2);
+	//sprintf(oapiDebugString(), "SBD %lf AEAVHF %lf ATCAINV %lf SCERA %lf CWEAPCM %lf RRE %lf SCERAECA %lf P/S %lf Pwr1:%lf Pwr2:%lf", KelvinToFahrenheit(*SBDRad), KelvinToFahrenheit(*AEAVHFRad), KelvinToFahrenheit(*ATCAINVRad), KelvinToFahrenheit(*SCERARad), KelvinToFahrenheit(*CWEAPCMRad), KelvinToFahrenheit(*RRERad), KelvinToFahrenheit(*SCERAECARad), KelvinToFahrenheit(*PRIMSECRad), *PRIMSECHX1, *PRIMSECHX2);
+	//sprintf(oapiDebugString(), "RR T: %.3f RRE T: %.3f", KelvinToFahrenheit(*RRTemp), KelvinToFahrenheit(*RRERad));
+
+	//sprintf(oapiDebugString(), "CabinP %lf CabinT %lf CabinQ %lf CabinHeat %lf CabinPlate %lf HX %lf", ecs.GetCabinPressurePSI(), ecs.GetCabinTempF(), *CabinEnergy, *CabinHeat, KelvinToFahrenheit(*CabinPlate), *CabinHX1);
+	//sprintf(oapiDebugString(), "LM Cabin: %lf LM Tunnel: %lf", *lmcabinpress*PSI, *lmtunnelpress*PSI);
+	//sprintf(oapiDebugString(), "Quad 1 %lf Quad 2 %lf Quad 3 %lf Quad 4 %lf", KelvinToFahrenheit(*QD1Temp), KelvinToFahrenheit(*QD2Temp), KelvinToFahrenheit(*QD3Temp), KelvinToFahrenheit(*QD4Temp));
+	//sprintf(oapiDebugString(), "PrimGlycolQty %lf SecGlycolQty %lf", ecs.GetPrimaryGlycolQuantity(), ecs.GetSecondaryGlycolQuantity());
+
+	//sprintf(oapiDebugString(), "GlyCTmp %lf HXCTmp %lf HXCPwr %lf GlyHTmp %lf HXHTmp %lf HXHPwr %lf CT %lf LT %lf", KelvinToFahrenheit(*glycolsuitcooltemp), KelvinToFahrenheit(*hxcoolingTemp), *hxcoolingPower, KelvinToFahrenheit(*glycolsuitheattemp), KelvinToFahrenheit(*hxheatingTemp), *hxheatingPower, KelvinToFahrenheit(*cdrsuittemp), KelvinToFahrenheit(*lmpsuittemp));
+	//sprintf(oapiDebugString(), "CO2CP %lf SFMP %lf CO2F %lf CO2REM %lf WS1F %lf H2OREM %lf SC Mass: %lf", *primCO2CanisterPress*PSI, *suitfanmanifoldoutPress*PSI, *primCO2Flow, *primCO2Removal, *WS1Flow, *WS1H2ORemoval, (*hxheatingMass + *cdrsuitmass + *lmpsuitmass + *SuitCircuitMass + *SGDMass + *CO2ManifoldMass + *primCO2CanisterMass + *secCO2CanisterMass + *suitfanmanifoldMass + *hxcoolingMass));
+	//sprintf(oapiDebugString(), "Total: %lf HXH %lf CDRS %lf LMPS %lf SC %lf SGD %lf CO2M %lf PCO2 %lf SFM %lf HXC %lf RV %d RVF %lf", (*hxheatingMass + *cdrsuitmass + *lmpsuitmass + *SuitCircuitMass + *SGDMass + *CO2ManifoldMass + *primCO2CanisterMass + *secCO2CanisterMass + *suitfanmanifoldoutMass + *hxcoolingMass), *hxheatingMass, *cdrsuitmass, *lmpsuitmass, *SuitCircuitMass, *SGDMass, *CO2ManifoldMass, *primCO2CanisterMass, *suitfanmanifoldMass, *hxcoolingMass, *suitReliefvlv, *suitReliefflow*LBH);
+	//sprintf(oapiDebugString(), "HXH %lf CS %lf LS %lf SC %lf SGD %lf CO2M %lf PCO2 %lf SFM %lf HXC %lf CO2F %lf CO2REM %lf WS1F %lf H2OREM %lf", *hxheatingPress*PSI, *cdrsuitpress*PSI, *lmpsuitpress*PSI, *SuitCircuitPress*PSI, *SGDPress*PSI, *CO2ManifoldPress*PSI, *primCO2CanisterPress*PSI, *suitfanmanifoldoutPress*PSI, *hxcoolingPress*PSI, *primCO2Flow, *primCO2Removal, *WS1Flow, *WS1H2ORemoval);
+	//sprintf(oapiDebugString(), "CAB %lf SUIT %lf OVHDFLOW %lf OVHDFLOWMAX %lf OVHDSIZE %f TUNNELPRESS %lf TUNNELFLOW %lf", ecs.GetCabinPressurePSI(), (*SuitCircuitPress)*PSI, *ovhdHatchFlow*LBH, *ovhdHatchFlowmax*LBH, *ovhdHatchSize, *lmtunnelpress*PSI, *lmtunnelflow*LBH);
+
+	///sprintf(oapiDebugString(), "HXH %lf CDRS %lf LMPS %lf SC %lf SGD %lf CO2M %lf PCO2 %lf SFI %lf SFO %lf HXC %lf WSI %lf WSO %lf SFF %lf CDRF %lf LMPF %lf", *hxheatingPress* PSI, *cdrsuitpress* PSI, *lmpsuitpress* PSI, *SuitCircuitPress* PSI, *SGDPress* PSI, *CO2ManifoldPress* PSI, *primCO2CanisterPress* PSI, *suitfanmanifoldinPress* PSI, *suitfanmanifoldoutPress* PSI, *hxcoolingPress* PSI, *WSMinPress* PSI, *WSMoutPress* PSI, *SuitFanOutFlow*LBH, *CDRSuitFlow *LBH, *LMPSuitFlow*LBH);
+	//sprintf(oapiDebugString(), "HXH %lf CDRS %lf LMPS %lf SC %lf SGD %lf CO2M %lf PCO2 %lf SFI %lf SFO %lf HXC %lf WSI %lf WSO %lf SFF %lf CDRF %lf LMPF %lf", KelvinToFahrenheit(*hxheatingTemp) , KelvinToFahrenheit(*cdrsuittemp), KelvinToFahrenheit(*lmpsuittemp), KelvinToFahrenheit(*SuitCircuitTemp), KelvinToFahrenheit(*SGDTemp), KelvinToFahrenheit(*CO2ManifoldTemp), KelvinToFahrenheit(*primCO2CanisterTemp), KelvinToFahrenheit(*suitfanmanifoldinTemp), KelvinToFahrenheit(*suitfanmanifoldoutTemp), KelvinToFahrenheit(*hxcoolingTemp), KelvinToFahrenheit(*WSMinTemp), KelvinToFahrenheit(*WSMoutTemp), *SuitFanOutFlow*LBH, *CDRSuitFlow *LBH, *LMPSuitFlow*LBH);
+	//sprintf(oapiDebugString(), "HXH %lf CDRS %lf LMPS %lf SC %lf SGD %lf CO2M %lf PCO2 %lf SFM %lf HXC %lf CO2F %lf CO2REM %lf GRV %d", *hxheatingPress*PSI, *cdrsuitpress*PSI, *lmpsuitpress*PSI, *SuitCircuitPress*PSI, *SGDPress*PSI, *CO2ManifoldPress*PSI, *primCO2CanisterPress*PSI, *suitfanmanifoldoutPress*PSI, *hxcoolingPress*PSI, *primCO2Flow, *primCO2Removal, *gasreturnvlv);
+	//sprintf(oapiDebugString(), "CAB %lf RVF %lf RVFM %lf HXH %lf CDRS %lf LMPS %lf SC %lf SGD %lf CO2M %lf PCO2 %lf SFM %lf HXC %lf", *CabinMass, *suitReliefflow, *suitReliefflowmax, *hxheatingMass, *cdrsuitmass, *lmpsuitmass, *SuitCircuitMass, *SGDMass, *CO2ManifoldMass, *primCO2Mass, *suitfanmanifoldoutMass, *hxcoolingMass);
+	//sprintf(oapiDebugString(), "Diverter: Flow to Cabin %lf, Flow to Co2Manifold %lf", *suitGasDiverterCabinFlow * LBH, *suitGasDiverterCO2ManifoldFlow * LBH);
+
+	//sprintf(oapiDebugString(), "CAB %lf RVF %lf HXH %lf CDRS %lf LMPS %lf SC %lf SGD %lf CO2M %lf PCO2 %lf SFM %lf HXC %lf", *CabinMass, *suitReliefflow, *hxheatingPress*PSI, *cdrsuitpress*PSI, *lmpsuitpress*PSI, *SuitCircuitPress*PSI, *SGDPress*PSI, *CO2ManifoldPress*PSI, *primCO2CanisterPress*PSI, *suitfanmanifoldoutPress*PSI, *hxcoolingPress*PSI);
+
+	//sprintf(oapiDebugString(), "SBD: T %lf H %lf RR: T %lf SH %lf H %lf LR: T %lf H %lf", KelvinToFahrenheit(*SBDTemp), *SBDHtr, KelvinToFahrenheit(*RRTemp), *RRStbyHtr, *RRHtr, KelvinToFahrenheit(*LRTemp), *LRHtr);
+
+	//sprintf(oapiDebugString(), "CAB %lf CDRSuit %lf LMPSuit %lf SGD %lf", ecs.GetECSCabinCO2MMHg(), ecs.GetECSCDRSuitCO2MMHg(), ecs.GetECSLMPSuitCO2MMHg(), *SuitGasDiverterCO2*MMHG);
+	//sprintf(oapiDebugString(), "SenV %lf CO2 %lf RM %lf HXH %lf CDR %lf LMP %lf SGD %lf SC %lf CAB %lf CAN %lf PRIM %lf SEC %lf SF %lf HXC %lf", ecs.GetSensorCO2Voltage(), ((*SuitGasDiverterCO2*MMHG + *SuitCircuitCO2*MMHG) / 2), *primCO2Removal, *SuitHXHCO2*MMHG, *CDRSuitCO2*MMHG, *LMPSuitCO2*MMHG, *SuitGasDiverterCO2*MMHG, *SuitCircuitCO2*MMHG, *CabinCO2*MMHG, *CanisterMFCO2*MMHG, *PrimCO2*MMHG, *SecCO2*MMHG, *SuitFanCO2*MMHG, *SuitHXCCO2*MMHG);
+	//sprintf(oapiDebugString(), "GRV %d CO2MP %lf PCO2P %1f SFMP %lf SHXCP %lf SHXHP %lf CO2F %lf CO2REM %lf WS1F %lf H2OTM %lf H2OTOF %lf", *gasreturnvlv, (*CO2ManifoldPress)*PSI, (*primCO2CanisterPress)*PSI, (*suitfanmanifoldoutPress)*PSI, (*hxcoolingPress)*PSI, (*hxheatingPress)*PSI, *primCO2Flow, *primCO2Removal, *WS1Flow, (*STMass)*LBS, (*STPress)*PSI, *SToutflow);
+
+	//sprintf(oapiDebugString(), "AcM %lf FMM %lf L1M %lf ABCM %lf L2M %lf EIM %lf EOM %lf Flow1 %lf Flow2 %lf", *secglycolmass, *secpumpmanifoldmass, *secloop1mass, *secascbatmass, *secloop2mass, *secevapinmass, *secevapoutmass, *secGlyReg1Flow*LBH, *secGlyReg2Flow*LBH);
+	//sprintf(oapiDebugString(), "AcP %lf FMP %lf L1P %lf ABCP %lf L2P %lf EIP %lf EOP %lf Flow1 %lf Flow2 %lf", *secglycolpress*PSI, *secpumpmanifoldpress*PSI, *secloop1press*PSI, *secascbatpress*PSI, *secloop2press*PSI, *secevapinpress*PSI, *secevapoutpress*PSI, *secGlyReg1Flow*LBH, *secGlyReg2Flow*LBH);
+	//sprintf(oapiDebugString(), "AcT %lf FMT %lf L1T %lf ABCT %lf L2T %lf ETI %lf ETO %lf SCT %lf SETh %lf SCTh %lf", *secglycoltemp* 1.8 - 459.67, *secpumpmanifoldtemp* 1.8 - 459.67, *secloop1temp* 1.8 - 459.67, *secascbattemp* 1.8 - 459.67, *secloop2temp* 1.8 - 459.67, *secevaptempin* 1.8 - 459.67, *secevaptempout* 1.8 - 459.67, *hxcoolingTemp* 1.8 - 459.67, *secevapThrottle, *slevapThrottle);
+	
+	//sprintf(oapiDebugString(), "AP %lf GP %lf PMP %lf HXCP %lf L1P %lf HXLP %lf L2P %lf HXHP %lf EIP %lf EOP %lf ACP %lf DBP %lf", *primglycolaccumpress* PSI, *primglycolpress*PSI, *glycolpumpmanifoldpress*PSI, *glycolsuitcoolpress*PSI, *primloop1press*PSI, *waterglycolhxpress*PSI, *primloop2press*PSI, *glycolsuitheatpress*PSI, *primevapinpress*PSI, *primevapoutpress*PSI, *ascbatglycolpress*PSI, *desbatglycolpress*PSI);
+	//sprintf(oapiDebugString(), "AM %lf HXCM %lf L1M %lf HXLM %lf L2M %lf HXHM %lf EIM %lf EOM %lf ACM %lf DBM %lf", *primglycolmass, *glycolsuitcoolmass, *primloop1mass, *waterglycolhxmass, *primloop2mass, *glycolsuitheatmass, *primevapinmass, *primevapoutmass, *ascbatglycolmass, *desbatglycolmass);
+	//sprintf(oapiDebugString(), "P1 %lf P2 %lf Reg1 %lf WGHX %lf SHX %lf SHXBP %lf", *Pump1OutFlow*LBH, *Pump2OutFlow*LBH, *primGlyReg1Flow*LBH, *waterGlyHXFlow*LBH, *suitHXGlyFlow*LBH, *suitHXGlyBypassFlow*LBH);
+	//sprintf(oapiDebugString(), "AT %.3f PT %.3f GCT %.3f SCT %.3f HXCP %.3f L1 %.3f HXT %.3f L2 %.3f GHT %.3f SHT %.3f HXHP %.3f EI %.3f EO %.3f A %.3f D %.3f", KelvinToFahrenheit(*primglycoltemp), KelvinToFahrenheit(*glycolpumpmanifoldtemp), KelvinToFahrenheit(*glycolsuitcooltemp), KelvinToFahrenheit(*hxcoolingTemp), *hxcoolingPower, KelvinToFahrenheit(*primloop1temp), KelvinToFahrenheit(*waterglycolhxtemp), KelvinToFahrenheit(*primloop2temp), KelvinToFahrenheit(*glycolsuitheattemp), KelvinToFahrenheit(*hxheatingTemp), *hxheatingPower, KelvinToFahrenheit(*primevaptempin), KelvinToFahrenheit(*primevaptempout), KelvinToFahrenheit(*ascbatglycoltemp), KelvinToFahrenheit(*desbatglycoltemp));
+	
+	//sprintf(oapiDebugString(), "Cabin: %.3f째F Cabin Structure: %.3f째F Primary Glycol Loop %.3f째F ASA: %.3f째F ASAPWM %lf", KelvinToFahrenheit(*CabinTemp), KelvinToFahrenheit(*CabinStructureTemp), KelvinToFahrenheit(*primloop2temp), KelvinToFahrenheit(*ASARad), *ASAFineHtrPWM);
+																											
+	//sprintf(oapiDebugString(), "LCG %lf SEC %lf", LCGPump->Voltage(), SecGlyPump->Voltage());
+	//sprintf(oapiDebugString(), "CM %lf CP %lf CT %lf CE %lf LM %lf LP %lf LT %lf LE %lf", *cdrsuitmass, (*cdrsuitpress)*PSI, (*cdrsuittemp)* 1.8 - 459.67, *cdrsuitenergy, *lmpsuitmass, (*lmpsuitpress)*PSI, (*lmpsuittemp)* 1.8 - 459.67, *lmpsuitenergy);
+	//sprintf(oapiDebugString(), "PRAQ %lf PRAP %lf PRAT %lf PRBQ %lf PRBP %lf PRBT %lf", *PressRegAMass, (*PressRegAPress)*PSI, (*PressRegATemp)* 1.8 - 459.67, *PressRegBMass, (*PressRegBPress)*PSI, (*PressRegBTemp)* 1.8 - 459.67);
+	//sprintf(oapiDebugString(), "GlyTmp %lf GlySuitCoolTmp %lf HXCTmp %lf HXHTmp %lf StTmp %lf CP %lf CT %lf CE %lf LP %lf LT %lf LE %lf", KelvinToFahrenheit(*primglycoltemp), KelvinToFahrenheit(*glycolsuitcooltemp), KelvinToFahrenheit(*hxcoolingTemp), KelvinToFahrenheit(*hxheatingTemp), KelvinToFahrenheit(*SuitCircuitTemp), (*cdrsuitpress)*PSI, KelvinToFahrenheit(*cdrsuittemp), *cdrsuitenergy, (*lmpsuitpress)*PSI, KelvinToFahrenheit(*lmpsuittemp), *lmpsuitenergy);
+	//sprintf(oapiDebugString(), "LCGHXT %lf LCGT %lf CDRT %lf LMPT %lf WGHXT %lf HXFlow %lf BPFlow %lf HXFM %lf BPFM %lf", KelvinToFahrenheit(*lcghxtemp), KelvinToFahrenheit(*lcgtemp), KelvinToFahrenheit(*cdrsuittemp), KelvinToFahrenheit(*lmpsuittemp), KelvinToFahrenheit(*waterglycolhxtemp), *lcghxflow, *lcgaccflow, *lcghxflowmax, *lcgaccflowmax);
+	//sprintf(oapiDebugString(), "LCGAM %lf LCGAP %lf LCGAT %lf LCGHXM %lf LCGHXP %lf LCGHXT %lf LCGM %lf LCGP %lf LCGT %lf WGHXT %lf HXF %lf BPF %lf", *lcgaccumass, *lcgaccupress*PSI, *lcgaccutemp* 1.8 - 459.67, *lcghxmass, *lcghxpress*PSI, *lcghxtemp* 1.8 - 459.67, *lcgmass, *lcgpress*PSI, *lcgtemp* 1.8 - 459.67, *waterglycolhxtemp* 1.8 - 459.67, *lcghxflow, *lcgaccflow);
+	//sprintf(oapiDebugString(), "Press %lf Loop1Mass %lf Evap Mass %lf Loop1Temp %lf Loop2Temp %lf EvapInTemp %lf EvapOutTemp %lf, EPump %d EValve %d EThrot %lf ESteam %lf", ecs.GetSecondaryGlycolPressure(), *secloop1mass, *secevapmassout, *secloop1temp, *secloop2temp, *secevaptempin, *secevaptempout, *secevapPump, *secevapValve, *secevapThrottle, (*secevapSteam)*PSI);
+	//sprintf(oapiDebugString(), "WB Press %lf Loop1Temp %lf Loop2Temp %lf EvapInTemp %lf EvapOutTemp %lf, EPump %d EValve %d EThrot %lf ESteam %lf", (*primwbpress)*PSI, *primloop1temp, *primloop2temp, *primevaptempin, *primevaptempout, *primevapPump, *primevapValve, *primevapThrottle, (*primevapSteam)*PSI);
+	//sprintf(oapiDebugString(), "DH2O:M %lf WTS:M %lf ST:M %lf PR:M %lf vlv %d WB:M %lf Loop1 %lf EVAPin %lf EVAPout %lf CaseGly %lf EThrot %lf ESteam %lf", *DesH2OMass, *WTSMass, *STMass, *primregmass, *primevap1vlv, *primwbmass, *primevaptempin, *primevaptempout, *primloop1temp, *primevapThrottle, *primevapSteam*PSI);
+	//sprintf(oapiDebugString(), "PCO2F %lf SFMP %lf HXCP %lf HXHP %lf WSF %lf WSFM %lf", *primCO2Flow, *suitfanmanifoldPress*PSI, *hxcoolingPress*PSI, *hxheatingPress*PSI, *WS1Flow, *WS1FlowMax);
+	//sprintf(oapiDebugString(), "GTemp %lf GPress %lf GMass %lf EPump %d EValve %lf EThrot %lf ESteam %lf", ecs.GetPrimaryGlycolTempF(), ecs.GetPrimaryGlycolPressure(), *primglycolmass, *primevapPump, *primevapValve, *primevapThrottle, *primevapSteam*PSI);
+	
+	//sprintf(oapiDebugString(), "SCT %lf SCM %1f SCP %lf HXHM %1f HXHP %lf SGDM %1f SGDP %lf HXCM %1f HXCP %lf", ecs.GetSuitTempF(), *SuitCircuitMass, ecs.GetSuitPressurePSI(), *hxheatingMass, (*hxheatingPress)*PSI, *SGDMass, (*SGDPress)*PSI, *hxcoolingMass, (*hxcoolingPress)*PSI);
+	//sprintf(oapiDebugString(), "BDF %lf RVF %lf CabinP %lf CabinT %lf SuitP %lf SuitT %lf", *desO2burstflow, *desO2reliefflow, ecs.GetCabinPressurePSI(), ecs.GetCabinTempF(), ecs.GetSuitPressurePSI(), ecs.GetSuitTempF());
+	//sprintf(oapiDebugString(), "PRAQ %lf PRAP %lf PRAT %lf PRBQ %lf PRBP %lf PRBT %lf", *PressRegAMass, (*PressRegAPress)*PSI, *PressRegATemp, *PressRegBMass, (*PressRegBPress)*PSI, *PressRegBTemp);
+	//sprintf(oapiDebugString(), "DO2Q %lf DO2P %lf DO2TT %lf DO2MQ %lf DO2MP %lf DO2MT %lf O2MQ %lf O2MP %lf O2MT %lf", ecs.DescentOxyTankQuantity(), ecs.DescentOxyTankPressurePSI(), *DESO2TankTemp, *DESO2ManifoldMass, (*DESO2ManifoldPress)*PSI, *O2ManifoldTemp, *O2ManifoldMass, (*O2ManifoldPress)*PSI, *O2ManifoldTemp);
+
+	//sprintf(oapiDebugString(), "CO2 MP %lf PRIM CO2 %lf SEC CO2 %lf CAB %lf PV %d PF %lf SV %d", (*CO2ManifoldPress)*PSI, (*primCO2CanisterPress)*PSI, (*secCO2CanisterPress)*PSI, (*CabinPress)*PSI, *primCO2Vent, *primCO2Flow, *secCO2Vent);
+	//sprintf(oapiDebugString(), "CAB %lf SUIT %lf VLV %d SRFLOW %lf SRFLOWMAX %lf FWDFLOW %lf FWDFLOWMAX %lf OVHDFLOW %lf OVHDFLOWMAX %lf TUNNELPRESS %lf TUNNELFLOW %lf", ecs.GetCabinPressurePSI(), (*SuitCircuitPress)*PSI, *suitReliefvlv, *suitReliefflow*LBH, *suitReliefflowmax*LBH, *fwdHatchFlow*LBH, *fwdHatchFlowmax*LBH, *ovhdHatchFlow*LBH, *ovhdHatchFlowmax*LBH, *lmtunnelpress*PSI, *lmtunnelflow*LBH);
+	//sprintf(oapiDebugString(), "CabinP %lf CabinT %lf SuitP %lf SuitT %lf", ecs.GetCabinPressurePSI(), ecs.GetCabinTempF(), ecs.GetSuitPressurePSI(), ecs.GetSuitTempF());
+	
+	//sprintf(oapiDebugString(), "DO2Q %lf DO2P %lf DO2T %lf DO2VM %lf DO2E %lf DO2PP %lf", ecs.DescentOxyTankQuantity(), ecs.DescentOxyTankPressurePSI(), *DESO2TankTemp, *DESO2VapMass, *DESO2Energy, (*DESO2PP*PSI));
+	//sprintf(oapiDebugString(), "DO2TP %lf DO2MP %lf O2MP %lf PREGA %lf SUITP %lf", ecs.DescentOxyTankPressurePSI(), (*DESO2ManifoldPress*PSI), (*O2ManifoldPress*PSI), (*PressRegAPress*PSI), ecs.GetSuitPressurePSI());
+	//sprintf(oapiDebugString(), "DO2TP %lf DO2TM %lf DO2MP %lf DO2MM %lf O2MP %lf O2MM %lf DESO2 %d ASCO21 %d ASCO22 %d", ecs.DescentOxyTankPressurePSI(), ecs.DescentOxyTankQuantity(), (*DESO2ManifoldPress*PSI), *DESO2ManifoldMass, (*O2ManifoldPress*PSI), *O2ManifoldMass, *deso2manifoldoutvlv, *asco2out1vlv, *asco2out2vlv);
+
 	/*
 	double CDRAmps=0,LMPAmps=0;
 	double CDRVolts = CDRs28VBus.Voltage(),LMPVolts = LMPs28VBus.Voltage();
@@ -1391,1736 +2265,550 @@ void LEM::SystemsTimestep(double simt, double simdt)
 	if(CDRVolts > 0){ CDRAmps = CDRs28VBus.PowerLoad()/CDRVolts; }	
 	sprintf(oapiDebugString(),"LM: LMP %f V/%f A CDR %f V/%f A | AC-A %f V AC-B %f V",LMPVolts,LMPAmps,
 		CDRVolts,CDRAmps,ACBusA.Voltage(), ACBusB.Voltage());
-	*/	
-}
+	*/
 
-// PANEL SDK SUPPORT
-void LEM::SetValveState(int valve, bool open)
+	//Water Tank Debug Lines
+/*
+	double *PLSSH2OMass = (double *)Panelsdk.GetPointerByString("HYDRAULIC:PLSSH2OFILL:MASS");
+	double *PLSSH2OVapMass = (double *)Panelsdk.GetPointerByString("HYDRAULIC:PLSSH2OFILL:H2O_VAPORMASS");
+	double *PLSSH2OTemp = (double *)Panelsdk.GetPointerByString("HYDRAULIC:PLSSH2OFILL:TEMP");
+	double *PLSSH2OPress = (double *)Panelsdk.GetPointerByString("HYDRAULIC:PLSSH2OFILL:PRESS");
+	double *DrinkPipeFlow = (double *)Panelsdk.GetPointerByString("HYDRAULIC:DRINKPIPE:FLOW");
+	double *DrinkPipeFlowmax = (double *)Panelsdk.GetPointerByString("HYDRAULIC:DRINKPIPE:FLOWMAX");
+	double *CDRDrinkPipeFlow = (double *)Panelsdk.GetPointerByString("HYDRAULIC:CDRDRINKPIPE:FLOW");
+	double *CDRDrinkPipeFlowmax = (double *)Panelsdk.GetPointerByString("HYDRAULIC:CDRDRINKPIPE:FLOWMAX");
+	double *LMPDrinkPipeFlow = (double *)Panelsdk.GetPointerByString("HYDRAULIC:LMPDRINKPIPE:FLOW");
+	double *LMPDrinkPipeFlowmax = (double *)Panelsdk.GetPointerByString("HYDRAULIC:LMPDRINKPIPE:FLOWMAX");
+	int *PLSSH2OLeakVlv = (int *)Panelsdk.GetPointerByString("HYDRAULIC:PLSSH2OFILL:LEAK:ISOPEN");
+	int *CDRPLSSH2OLeakVlv = (int *)Panelsdk.GetPointerByString("HYDRAULIC:PLSSH2OFILL:OUT:ISOPEN");
+	int *LMPPLSSH2OLeakVlv = (int *)Panelsdk.GetPointerByString("HYDRAULIC:PLSSH2OFILL:OUT2:ISOPEN");
 
-{
-	ValveState[valve] = open;
+	int *NumCrew = (int *)Panelsdk.GetPointerByString("HYDRAULIC:CREW:NUMBER");
 
-	int valve_state = open ? SP_VALVE_OPEN : SP_VALVE_CLOSE;
-
-	if (pLEMValves[valve])
-		*pLEMValves[valve] = valve_state;
-
-	/*
-	CheckRCSState();
+	sprintf(oapiDebugString(), "Mass: %lf VapMass: %.5f Temp: %.3f Press %.3f Flow %.5f Max %.5f PVlv %d Crew %d", *PLSSH2OMass, *PLSSH2OVapMass, KelvinToFahrenheit(*PLSSH2OTemp), *PLSSH2OPress *PSI, *DrinkPipeFlow, *DrinkPipeFlowmax, *PLSSH2OLeakVlv, *NumCrew);
+	sprintf(oapiDebugString(), "Mass: %.3f CABFlow %.5f CABMax %.5f CABPVlv %d CDRFlow %.5f CDRMax %.5f CDRPVlv %d LMPFlow %.5f LMPMax %.5f LMPPVlv %d", *PLSSH2OMass, *DrinkPipeFlow, *DrinkPipeFlowmax, *PLSSH2OLeakVlv, *CDRDrinkPipeFlow, *CDRDrinkPipeFlowmax, *CDRPLSSH2OLeakVlv, *LMPDrinkPipeFlow, *LMPDrinkPipeFlowmax, *LMPPLSSH2OLeakVlv);
 	*/
 }
 
-bool LEM::GetValveState(int valve)
+void LEM::SetPipeMaxFlow(char *pipe, double flow) {
 
+	h_Pipe *p = (h_Pipe *)Panelsdk.GetPointerByString(pipe);
+	p->flowMax = flow;
+}
+
+h_Pipe* LEM::GetLMTunnelPipe()
 {
-	//
-	// First check whether the valve still exists!
-	//
+	return (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:LMTUNNELUNDOCKED");
+}
 
-	/*
-	if (valve < CM_VALVES_START) {
-		if (stage > CSM_LEM_STAGE)
-			return false;
+h_Valve* LEM::GetCSMO2HoseOutlet()
+{
+	return (h_Valve *)Panelsdk.GetPointerByString("HYDRAULIC:CABIN:IN");
+}
+
+void LEM::ConnectTunnelToCabinVent()
+{
+	h_Pipe *pipe = (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:LMTUNNELUNDOCKED");
+	h_Tank *tank = (h_Tank *)Panelsdk.GetPointerByString("HYDRAULIC:LMTUNNEL");
+
+	pipe->in = &tank->OUT_valve;
+}
+
+double LEM::GetRCSQuadTempF(int index)
+{
+	if (index >= LM_RCS_QUAD_1 && index <= LM_RCS_QUAD_4)
+	{
+		h_Radiator *quad = 0;
+		switch (index)
+		{
+		case LM_RCS_QUAD_1:
+			quad = LMQuad1RCS;
+			break;
+
+		case LM_RCS_QUAD_2:
+			quad = LMQuad2RCS;
+			break;
+
+		case LM_RCS_QUAD_3:
+			quad = LMQuad3RCS;
+			break;
+
+		case LM_RCS_QUAD_4:
+			quad = LMQuad4RCS;
+			break;
+		}
+		return (KelvinToFahrenheit(quad->GetTemp()));
 	}
-	*/
+		return 0;
+}
 
-	if (pLEMValves[valve])
-		return (*pLEMValves[valve] == SP_VALVE_OPEN);
 
-	return ValveState[valve];
+
+//
+// ECS state for the ProjectApolloMFD.
+//
+
+void LEM::GetECSStatus(LEMECSStatus &ecs)
+
+{
+	// Crew
+
+	if (EVA_IP[0])
+	{
+		ecs.cdrStatus = 2;
+	}
+	else if (CDRinPLSS > 1)
+	{
+		ecs.cdrStatus = 3;
+	}
+	else if (CDRSuited->number == 1)
+	{
+		if (CDRSuit.IsHelmetOpen())
+		{
+			ecs.cdrStatus = 4;
+		}
+		else
+		{
+			ecs.cdrStatus = 1;
+		}
+	}
+	else
+	{
+		ecs.cdrStatus = 0;
+	}
+
+	if (EVA_IP[1] || spaceeva)
+	{
+		ecs.lmpStatus = 2;
+	}
+	else if (LMPinPLSS > 1)
+	{
+		ecs.lmpStatus = 3;
+	}
+	else if (LMPSuited->number == 1)
+	{
+		if (LMPSuit.IsHelmetOpen())
+		{
+			ecs.lmpStatus = 4;
+		}
+		else
+		{
+			ecs.lmpStatus = 1;
+		}
+	}
+	else
+	{
+		ecs.lmpStatus = 0;
+	}
+
+	ecs.crewNumber = CrewInCabin->number + CDRSuited->number + LMPSuited->number;
+	ecs.crewStatus = CrewStatus.GetStatus();;
+
+	//Urine
+	ecs.UCTAStatus = ForwardHatch.GetLMUCDPct();
+}
+
+void LEM::SetCrewNumber(int number)
+{
+	int crewsuited = CDRSuited->number + LMPSuited->number;
+
+	if (number + crewsuited + (EVA_IP[0] ? 1 : 0) + (EVA_IP[1] ? 1 : 0) <= 3)
+	{
+		CrewInCabin->number = number;
+	}
+}
+
+void LEM::SetCDRInSuit()
+{
+	if (EVA_IP[0]) return;
+
+	if (CDRinPLSS == 2) {
+		CDRSuited->number = 1;
+		CDRinPLSS = 0;
+	}
+	else if (CDRinPLSS == 1)
+	{
+		CDRSuited->number = 0;
+		CDRinPLSS = 2;
+		CDRSuit.CloseHelmetGloves();
+	}
+	else if (CrewInCabin->number >= 1 && CDRSuited->number == 0)
+	{
+		CrewInCabin->number--;
+		CDRSuited->number = 1;
+		CDRinPLSS = 1;
+	}
+	else if (CDRSuited->number == 1)
+	{
+		CrewInCabin->number++;
+		CDRSuited->number = 0;
+		CDRSuit.OpenHelmetGloves();
+	}
+	SetCrewMesh();
+}
+
+void LEM::SetLMPInSuit()
+{
+	if (EVA_IP[1]) return;
+
+	if (LMPinPLSS == 2) {
+		LMPSuited->number = 1;
+		LMPinPLSS = 0;
+	}
+	else if (LMPinPLSS == 1)
+	{
+		LMPSuited->number = 0;
+		LMPinPLSS = 2;
+		LMPSuit.CloseHelmetGloves();
+	}
+	else if (CrewInCabin->number >= 1 && LMPSuited->number == 0)
+	{
+		CrewInCabin->number--;
+		LMPSuited->number = 1;
+		LMPinPLSS = 1;
+	}
+	else if (LMPSuited->number == 1)
+	{
+		CrewInCabin->number++;
+		LMPSuited->number = 0;
+		LMPSuit.OpenHelmetGloves();
+	}
+	SetCrewMesh();
+}
+
+void LEM::CDRHelmetGloves()
+{
+	if (CDRSuited->number == 1 && CDRinPLSS != 2)
+	{
+		if (CDRSuit.IsHelmetOpen()) //If helmet/gloves are off
+		{
+			CDRSuit.CloseHelmetGloves(); //Put helmet/gloves on
+		}
+		else //If helmet/gloves are on
+		{
+			if (ecs.GetECSCabinPSI() > 3.0) //Cabin pressure check, prevents accidental removal of helmet/gloves in depressurized cabin
+			{
+				CDRSuit.OpenHelmetGloves(); //Take helmet/gloves off
+			}
+		}
+	}
+}
+
+void LEM::LMPHelmetGloves()
+{
+	if (LMPSuited->number == 1 && LMPinPLSS != 2)
+	{
+		if (LMPSuit.IsHelmetOpen()) //If helmet/gloves are off
+		{
+			LMPSuit.CloseHelmetGloves(); //Put helmet/gloves on
+		}
+		else //If helmet/gloves are on
+		{
+			if (ecs.GetECSCabinPSI() > 3.0) //Cabin pressure check, prevents accidental removal of helmet/gloves in depressurized cabin
+			{
+				LMPSuit.OpenHelmetGloves(); //Take helmet/gloves off
+			}
+		}
+	}
+}
+
+void LEM::StartEVA()
+{
+	if (ForwardHatch.IsOpen() && GroundContact()) {
+		ToggleEva = true;
+	}
+	else if (ForwardHatch.IsOpen() && !GroundContact() && ApolloNo == 9) {
+		ToggleSpaceEVA();
+	}
+}
+
+void LEM::CheckDescentStageSystems()
+{
+	rjb.CheckStatus();
+	drb.CheckStatus();
+	if (stage < 2) {
+
+	}
+	else {
+		Battery1->Disable();
+		Battery2->Disable();
+		Battery3->Disable();
+		Battery4->Disable();
+		EDBatteryA->Disable();
+
+		//ECS
+
+		DesO2Tank->space.Void();
+		DesO2Manifold->space.Void();
+		DesO2Manifold->IN_valve.Close();
+
+		DesH2OTank->space.Void();
+		DesH2OTank->IN_valve.Close();
+		DesH2OTank->OUT_valve.Close();
+		DesH2OTank->OUT2_valve.Close();
+
+		SetPipeMaxFlow("HYDRAULIC:ASCBATINLET", 290.0 / LBH);
+		DesBatCooling->space.Void();
+		DesBatCooling->IN_valve.Close();
+		DesBatCooling->OUT_valve.Close();
+
+		//DES HX
+
+		h_HeatExchanger* desbat1HX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT1HX");
+		h_HeatExchanger* desbat2HX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT2HX");
+		h_HeatExchanger* desbat3HX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT3HX");
+		h_HeatExchanger* desbat4HX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:DESBAT4HX");
+		h_HeatExchanger* desplate1HX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:DESBATLeftPlateHX");
+		h_HeatExchanger* desplate2HX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:DESBATRightPlateHX");
+		desbat1HX->SetPumpOff();
+		desbat2HX->SetPumpOff();
+		desbat3HX->SetPumpOff();
+		desbat4HX->SetPumpOff();
+		desplate1HX->SetPumpOff();
+		desplate2HX->SetPumpOff();
+
+		h_HeatExchanger* edbatAHX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:EDBATAHX");
+		edbatAHX->SetPumpOff();
+
+		//h_HeatExchanger* staybatHX = (h_HeatExchanger*)Panelsdk.GetPointerByString("HYDRAULIC:STAYBATHX");
+		//staybatHX->SetPumpOff();
+
+		//LR
+
+		Boiler* lrheater = (Boiler*)Panelsdk.GetPointerByString("ELECTRIC:LEM-LR-Antenna-Heater");
+		lrheater->SetPumpOff();
+	}
+}
+
+void LEM::CreateMissionSpecificSystems()
+{
+	//
+	// Pass on the mission number and realism setting to the AGC.
+	//
+
+	agc.SetMissionInfo(pMission->GetLGCVersion());
+	aea.SetMissionInfo(pMission->GetAEAVersion());
+	imu.SetDriftRates(pMission->GetLM_IMU_Drift());
+	imu.SetPIPABias(pMission->GetLM_PIPA_Bias());
+	imu.SetPIPAScale(pMission->GetLM_PIPA_Scale());
+	if (pMission->LMHasAscEngArmAssy())
+	{
+		aeaa = new LEM_AEAA();
+	}
+	EventTimerDisplay.SetReverseAtZero(pMission->IsLMEventTimerReversingAtZero());
+	SBandSteerable.AngleInit(pMission->GetLMNumber()); //Initializes S Band Antenna To Proper Closeout Angles
+
+	if (pMission->GetLMNumber() < 6 && pMission->GetLMNumber() != 3) //LM-4 and LM-5
+	{
+		Panel12AntPitchKnob.SetInitValue(22.0); //Initializes S Band Antenna Pitch Knob To Proper Closeout Angles (255 degrees)
+		Panel12AntYawKnob.SetInitValue(6.0); //Initializes S Band Antenna Yaw Knob To Proper Closeout Angles (0 degrees)
+		LandingAntSwitch.SetState(1); //Initializes LDG ANT Switch To Proper Closeout Position (DES)
+	}
+
+	else if (pMission->GetLMNumber() == 3) //LM-3
+	{
+		Panel12AntPitchKnob.SetInitValue(22.0); //Initializes S Band Antenna Pitch Knob To Proper Closeout Angles (255 degrees)
+		Panel12AntYawKnob.SetInitValue(4.0); //Initializes S Band Antenna Yaw Knob To Proper Closeout Angles (-30 degrees)
+		LandingAntSwitch.SetState(1); //Initializes LDG ANT Switch To Proper Closeout Position (DES)
+	}
+
+	LR.SelfTest(pMission->GetLMNumber());
+	RR.SelfTest(pMission->GetLMNumber());
+
+	//Create cue cards
+	unsigned loc, counter = 0;
+	std::string meshname;
+	VECTOR3 ofs;
+	while (pMission->GetLMCueCards(counter, loc, meshname, ofs) == false)
+	{
+		CueCards.CreateCueCard(loc, meshname, ofs);
+	}
 }
 
 // SYSTEMS COMPONENTS
-// UMBILICAL
-LEMPowerConnector::LEMPowerConnector(){
-	type = NO_CONNECTION;
-	connectedTo = 0;
-	csm_power_latch = 0;
-}
 
-bool LEMPowerConnector::ReceiveMessage(Connector *from, ConnectorMessage &m){
-	// This should only get messages of type 42 from the CM telling it to switch relay states
-	// on our side
-	if(from != this && m.messageType == 42){
-		// Relay Event
-		// When connected, the CSM feeds the LM via two 7.5A umbilicals. Both feed the same stuff, they are redundant.
-		// The CSM power comes in via the CDRs DC bus and returns to the CSM via the CDR and LMP XLUNAR busses.
-		// That means in order to have CSM power, you need to have either:
-		//   A: CDR XLUNAR CB closed
-		//   B: LMP XLUNAR CB closed with the bus cross-tie CBs closed.
-		// When CSM power is commanded on, it turns off the descent ECAs and prevents them from being turned back on.
-		// Ascent power is not affected.
-		// The ECA design makes it impossible to charge the LM batteries from the CSM power supply, since it prevents current from flowing backwards.
-		switch(m.val1.iValue){
-			case 0: // Disconnect				
-				csm_power_latch = -1;
-				// sprintf(oapiDebugString(),"LM/CSM Conn: Latch Reset");
-				break;
-			case 1: // Connect
-				csm_power_latch = 1;
-				// sprintf(oapiDebugString(),"LM/CSM Conn: Latch Set");
-				break;
-			default:
-				sprintf(oapiDebugString(),"LM/CSM Conn: Relay Event: Bad parameter %d",m.val1.iValue);
-				return false;
-		}
-		return true;
-	}
-	// Debug: Complain if we got garbage
-	sprintf(oapiDebugString(),"LM/CSM Conn: Bad message: Type %d parameter %d",m.messageType,m.val1.iValue);
-	return false;
-}
+//Display Switching Relay Boxes
 
-// ELECTRICAL CONTROL ASSEMBLY SUBCHANNEL
-LEM_ECAch::LEM_ECAch(){
-	lem = NULL;
-	dc_source_tb = NULL;
-	input = -1; // Flag uninit
-}
-
-void LEM_ECAch::Init(LEM *s,e_object *src,int inp){
-	lem = s;
-	if(input == -1){ input = inp; }
-	dc_source = src;
-	Volts = 24;
-}
-
-void LEM_ECAch::SaveState(FILEHANDLE scn, char *start_str, char *end_str)
-
-{
-	oapiWriteLine(scn, start_str);
-	oapiWriteScenario_int(scn, "INPUT", input);
-	oapiWriteLine(scn, end_str);
-}
-
-void LEM_ECAch::LoadState(FILEHANDLE scn, char *end_str)
-
-{
-	char *line;
-	int dec = 0;
-	int end_len = strlen(end_str);
-
-	while (oapiReadScenario_nextline (scn, line)) {
-		if (!strnicmp(line, end_str, end_len))
-			return;
-		if (!strnicmp (line, "INPUT", 5)) {
-			sscanf(line + 6, "%d", &dec);
-			input = dec;
-		}
-	}
-}
-
-void LEM_ECAch::DrawPower(double watts){ 
-	power_load += watts;
-};
-
-void LEM_ECAch::UpdateFlow(double dt){
-	// ECA INPUTS CAN BE PARALLELED, BUT NOT IN THE SAME CHANNEL
-	// That is, Battery 1 and 2 can be on at the same time.
-	// Draw power from the source, and retake voltage, etc.
-
-	// Take power
-	switch(input){
-		case 1: // HI tap
-			if(dc_source != NULL){
-				dc_source->DrawPower(power_load); // Draw 1:1
-			}
-			break;
-		case 2: // LO tap
-			if(dc_source != NULL){
-				dc_source->DrawPower(power_load*1.06); // Draw 6% more
-			}
-			break;
-	}
-	
-	// Resupply from source
-	switch(input){
-		case 0: // NULL
-			Volts = 0;
-			Amperes = 0;
-			break;
-		case 1: // HV
-			if(dc_source != NULL){
-				Volts =   dc_source->Voltage();
-				Amperes = dc_source->Current();
-			}
-			break;
-		case 2: // LV
-			if(dc_source != NULL){
-				Volts =   (dc_source->Voltage()*0.93);
-				Amperes = dc_source->Current();
-			}
-			break;
-	}
-
-	// Reset for next pass.
-	e_object::UpdateFlow(dt);	
-}
-
-// BUS TIE BLOCK
-
-LEM_BusFeed::LEM_BusFeed(){
-	lem = NULL;
-	dc_source_a = NULL;
-	dc_source_b = NULL;
-}
-
-void LEM_BusFeed::Init(LEM *s,e_object *sra,e_object *srb){
-	lem = s;
-	dc_source_a = sra;
-	dc_source_b = srb;
-	Volts = 0;
-}
-
-void LEM_BusFeed::DrawPower(double watts)
-{ 
-	power_load += watts;
-};
-
-void LEM_BusFeed::UpdateFlow(double dt){
-	//sprintf(oapiDebugString(),"BTO Input = %d Voltage %f Load %f",input,Volts,power_load);
-	// Draw power from the source, and retake voltage, etc.
-
-	int csrc=0;                             // Current Sources Operational
-	double PowerDrawPerSource;              // Current to draw, per source
-	double power_load_src=power_load;		// Power load when we came in
-	int cba_ok=0,cbb_ok=0;					// Circuit breaker OK flags
-	
-	// Find active sources
-	if(dc_source_a != NULL && dc_source_a->Voltage() > 0){
-		csrc++;
-	}
-	if(dc_source_b != NULL && dc_source_b->Voltage() > 0){
-		csrc++;
-	}
-	// Compute draw
-	if(csrc > 1){
-		PowerDrawPerSource = power_load_src/2;
-	}else{
-		PowerDrawPerSource = power_load_src;
-	}
-
-	// Now take power
-	if(dc_source_a != NULL){
-		dc_source_a->DrawPower(PowerDrawPerSource); 
-	}
-	if(dc_source_b != NULL){
-		dc_source_b->DrawPower(PowerDrawPerSource); 
-	}
-	
-	double A_Volts = 0;
-	double A_Amperes = 0;
-	double B_Volts = 0;
-	double B_Amperes = 0;
-
-	// Resupply from source
-	if(dc_source_a != NULL){
-		A_Volts =   dc_source_a->Voltage();
-		A_Amperes = dc_source_a->Current();
-	}
-	if(dc_source_b != NULL){
-		B_Volts = dc_source_b->Voltage();
-		B_Amperes = dc_source_b->Current();
-	}
-	// Final output
-	switch(csrc){
-		case 2: // DUAL
-			Volts = (A_Volts + B_Volts) / 2;
-			Amperes = A_Amperes+B_Amperes;
-			break;
-		case 1: // SINGLE
-			if(A_Volts > 0){ // Only one (or no) input
-				Volts = A_Volts;
-				Amperes = A_Amperes;
-			}else{
-				Volts = B_Volts;
-				Amperes = B_Amperes;
-			}
-			break;
-		default: // OFF OR OTHER
-			Volts = 0;
-			Amperes = 0;
-			break;
-	}
-
-	// if(this == &lem->BTB_CDR_D){ sprintf(oapiDebugString(),"LM_BTO: = Voltages %f %f | Load %f PS %f Output %f V",A_Volts,B_Volts,power_load,PowerDrawPerSource,Volts); }
-
-	// Reset for next pass.
-	power_load -= power_load_src;	
-}
-
-// XLUNAR BUS MANAGER OUTPUT SOURCE
-LEM_XLBSource::LEM_XLBSource(){
-	Volts = 0;
-	enabled = true;
-}
-
-void LEM_XLBSource::SetVoltage(double v){
-	Volts = v;
-}
-
-void LEM_XLBSource::DrawPower(double watts)
-{ 
-	power_load += watts;
-};
-
-// XLUNAR BUS MANAGER
-LEM_XLBControl::LEM_XLBControl(){
-	lem = NULL;
-}
-
-void LEM_XLBControl::Init(LEM *s){
-	lem = s;
-	dc_output.SetVoltage(0);
-}
-
-// Depreciated - Don't tie directly
-void LEM_XLBControl::DrawPower(double watts)
-{ 
-	power_load += watts;
-};
-
-void LEM_XLBControl::UpdateFlow(double dt){
-	// If we have no LEM, punt
-	if(lem == NULL){ return; }
-	// Do we have power from the other side?
-	double sVoltage = lem->CSMToLEMPowerSource.Voltage();	
-	// Is the CDR XLunar tie closed?
-	if(lem->CDRXLunarBusTieCB.GetState() == 1){
-		// Yes, we can put voltage on the CDR bus
-		dc_output.SetVoltage(sVoltage);
-	}else{
-		// No -- Are we tied to the LMP bus, and is the XLunar tie closed on the LMP side?
-		if(((lem->CDRCrossTieBalCB.GetState() == 1 || lem->CDRCrossTieBusCB.GetState() == 1) &&
-			(lem->LMPCrossTieBalCB.GetState() == 1 || lem->LMPCrossTieBusCB.GetState() == 1)) &&
-			lem->LMPXLunarBusTieCB.GetState() == 1){
-			// Yes, we can put voltage on the CDR bus and it get there.
-			dc_output.SetVoltage(sVoltage);
-		}else{
-			// No, we have no return path, so we have no voltage.
-			dc_output.SetVoltage(0);
-		}
-	}
-	// Handle switchery
-	switch(lem->CSMToLEMPowerConnector.csm_power_latch){
-		case 1:
-			// If the CSM latch is set, keep the descent ECAs off
-			lem->ECA_1a.input = 0; lem->ECA_1b.input = 0;
-			lem->ECA_2a.input = 0; lem->ECA_2b.input = 0;
-			break;
-		case -1:
-			// If the CSM latch is reset, turn on the LV taps on batteries 1 and 4.
-			// And reset the latch to zero
-			lem->ECA_1a.input = 2; lem->ECA_1b.input = 0;
-			lem->ECA_2a.input = 0; lem->ECA_2b.input = 2;
-			lem->CSMToLEMPowerConnector.csm_power_latch = 0;
-			break;
-	}	
-	// So then, do we have xlunar voltage?
-	if(dc_output.Voltage() > 0){
-		// Process load at our feed point
-		lem->CSMToLEMPowerSource.DrawPower(dc_output.PowerLoad());
-		// sprintf(oapiDebugString(),"Drawing %f watts from CSM",dc_output.PowerLoad());
-		dc_output.UpdateFlow(dt); // Shouldn't touch voltage since it has no SRC
-	}
-	
-};
-
-// CROSS-TIE BALANCER OUTPUT SOURCE
-LEM_BCTSource::LEM_BCTSource(){
-	Volts = 0;
-}
-
-void LEM_BCTSource::SetVoltage(double v){
-	Volts = v;
-}
-
-// BUS CROSS-TIE BALANCER
-LEM_BusCrossTie::LEM_BusCrossTie(){
-	lem = NULL;
-	dc_bus_lmp = NULL;
-	dc_bus_cdr = NULL;
-	lmp_bal_cb = NULL;	lmp_bus_cb = NULL;
-	cdr_bal_cb = NULL;	cdr_bus_cb = NULL;
-	last_cdr_ld = 0;
-	last_lmp_ld = 0;
-}
-
-void LEM_BusCrossTie::Init(LEM *s,DCbus *sra,DCbus *srb,CircuitBrakerSwitch *cb1,CircuitBrakerSwitch *cb2,CircuitBrakerSwitch *cb3,CircuitBrakerSwitch *cb4){
-	lem = s;
-	dc_bus_lmp = sra;
-	dc_bus_cdr = srb;
-	lmp_bal_cb = cb1;	lmp_bus_cb = cb2;
-	cdr_bal_cb = cb3;	cdr_bus_cb = cb4;
-	dc_output_lmp.SetVoltage(0);
-	dc_output_cdr.SetVoltage(0);	
-	last_cdr_ld = 0;
-	last_lmp_ld = 0;
-}
-
-// Depreciated - Don't tie directly
-void LEM_BusCrossTie::DrawPower(double watts)
-{ 
-	power_load += watts;
-};
-
-void LEM_BusCrossTie::UpdateFlow(double dt){
-	// Voltage, load, load-share-difference
-	double cdr_v,cdr_l,cdr_ld;
-	double lmp_v,lmp_l,lmp_ld;
-	double loadshare;
-
-	lmp_v = lem->BTB_LMP_A.Voltage(); // Measure bus voltages at their A tie point, so we don't get our own output 
-	cdr_v = lem->BTB_CDR_A.Voltage(); 
-	lmp_l = dc_bus_lmp->PowerLoad();
-	cdr_l = dc_bus_cdr->PowerLoad();
-
-	// If both busses are dead or both CBs on either side are out, the output is dead.
-	if((cdr_v == 0 && lmp_v == 0) ||
-		(lmp_bus_cb->GetState() == 0 && lmp_bal_cb->GetState() == 0) || 
-		(cdr_bus_cb->GetState() == 0 && cdr_bal_cb->GetState() == 0)){ 
-		dc_output_lmp.SetVoltage(0);
-		dc_output_cdr.SetVoltage(0);
-		lem->CDRs28VBus.UpdateFlow(dt);
-		lem->LMPs28VBus.UpdateFlow(dt);
-		return;
-	}
-
-	// Compute load-share and differences.
-	if(lmp_v == 0 || cdr_v == 0){
-		// We lost power on one or both busses. Reset the stored load split.
-		last_cdr_ld = 0;
-		last_lmp_ld = 0;
-		// If one bus is powered, but the other is not,
-		// we feed the dead bus from the live one.
-		lem->CDRs28VBus.UpdateFlow(dt);
-		lem->LMPs28VBus.UpdateFlow(dt);
-		if(cdr_v == 0){
-			// Draw CDR load from LMP side and equalize voltage
-			dc_output_cdr.SetVoltage(lmp_v);
-			dc_output_lmp.SetVoltage(0);
-			dc_bus_lmp->DrawPower(cdr_l);
-			double Draw = cdr_l / lmp_v;
-			if(lmp_bus_cb->GetState() > 0){			
-				if(Draw > 100){
-					lmp_bus_cb->SetState(0);
-				}
-				if(lmp_bal_cb->GetState() > 0 && Draw > 60){
-					lmp_bal_cb->SetState(0);
-				}
-			}else{
-				if(lmp_bal_cb->GetState() > 0 && Draw > 30){
-					lmp_bal_cb->SetState(0);
-				}
-			}
-		}else{
-			// Draw LMP load from CDR side and equalize voltage
-			dc_output_lmp.SetVoltage(cdr_v);
-			dc_output_cdr.SetVoltage(0);
-			dc_bus_cdr->DrawPower(lmp_l);
-			double Draw = lmp_l / cdr_v;
-			if(cdr_bus_cb->GetState() > 0){			
-				if(Draw > 100){
-					cdr_bus_cb->SetState(0);
-				}
-				if(cdr_bal_cb->GetState() > 0 && Draw > 60){
-					cdr_bal_cb->SetState(0);
-				}
-			}else{
-				if(cdr_bal_cb->GetState() > 0 && Draw > 30){
-					cdr_bal_cb->SetState(0);
-				}
-			}
-		}
-		return;
-	}else{
-		// If both sides are powered, then one side is going to have a higher load
-		// than the other. We draw power from the low-load side to feed the high-load side.
-		// The higher-load side will probably have the lower voltage.
-		loadshare = (lmp_l+cdr_l)/2;
-		cdr_ld = loadshare - cdr_l;
-		lmp_ld = loadshare - lmp_l;			
-	}
-
-	// Are we within tolerance already?
-	if((cdr_ld < 0.000001 && cdr_ld > -0.000001) && (lmp_ld < 0.000001 && lmp_ld > -0.000001)){
-		// In this case, the busses are already balanced.
-		// Use whatever numbers we used last time.
-		cdr_ld = last_cdr_ld;
-		lmp_ld = last_lmp_ld;
-		// sprintf(oapiDebugString(),"BCT L: LMP/CDR V %f %f L %f %f | LS %f | DF %f %f",lmp_v,cdr_v,lmp_l,cdr_l,loadshare,lmp_ld,cdr_ld);
-	}else{
-		// Include what we did before
-		cdr_ld += last_cdr_ld;
-		lmp_ld += last_lmp_ld;
-		// Save this for later abuse
-		last_cdr_ld = cdr_ld;
-		last_lmp_ld = lmp_ld;
-		// sprintf(oapiDebugString(),"BCT N: LMP/CDR V %f %f L %f %f | LS %f | DF %f %f",lmp_v,cdr_v,lmp_l,cdr_l,loadshare,lmp_ld,cdr_ld);
-	}
-
-	// If this works the load on both sides should be equal, with each bus having half the total load.
-	// sprintf(oapiDebugString(),"BCT: LMP/CDR V %f %f L %f %f | LS %f | D %f %f",lmp_v,cdr_v,lmp_l,cdr_l,loadshare,lmp_ld,cdr_ld);
-
-	lem->CDRs28VBus.UpdateFlow(dt);
-	lem->LMPs28VBus.UpdateFlow(dt);
-
-	// Transfer power from the higher-voltage side
-
-	// Balance voltage
-	// dc_output_cdr.SetVoltage((cdr_v+lmp_v)/2);	
-	// dc_output_lmp.SetVoltage((cdr_v+lmp_v)/2);		
-
-	// Transfer load (works both ways)
-	dc_bus_cdr->DrawPower(cdr_ld); 
-	dc_bus_lmp->DrawPower(lmp_ld);
-	// Last thing we do is blow CBs on overcurrent.
-	// BUS TIE blows at 100 amps, BUS BAL blows at 30 amps, or 60 amps if the TIE breaker is also closed.
-	if(cdr_ld > 0){
-		double Draw = cdr_ld / cdr_v;
-		if(cdr_bus_cb->GetState() > 0){			
-			if(Draw > 100){
-				cdr_bus_cb->SetState(0);
-			}
-			if(cdr_bal_cb->GetState() > 0 && Draw > 60){
-				cdr_bal_cb->SetState(0);
-			}
-		}else{
-			if(cdr_bal_cb->GetState() > 0 && Draw > 30){
-				cdr_bal_cb->SetState(0);
-			}		
-		}
-	}
-	if(lmp_ld > 0){
-		double Draw = lmp_ld / lmp_v;
-		if(lmp_bus_cb->GetState() > 0){			
-			if(Draw > 100){
-				lmp_bus_cb->SetState(0);
-			}
-			if(lmp_bal_cb->GetState() > 0 && Draw > 60){
-				lmp_bal_cb->SetState(0);
-			}
-		}else{
-			if(lmp_bal_cb->GetState() > 0 && Draw > 30){
-				lmp_bal_cb->SetState(0);
-			}
-		}
-	}
-}
-
-
-// AC INVERTER
-
-LEM_INV::LEM_INV(){
-	lem = NULL;
-	active = 0;
-	dc_input = NULL;
-}
-
-void LEM_INV::Init(LEM *s){
-	lem = s;
-}
-
-void LEM_INV::DrawPower(double watts)
-
-{ 
-	power_load += watts;
-};
-
-void LEM_INV::UpdateFlow(double dt){
-
-	// Reset these before pass
-	Volts = 0;
-	Amperes = 0;
-
-	// If not active, die.
-	if(!active){ return; }
-
-	if(dc_input != NULL){
-		// First take power from source
-		dc_input->DrawPower(power_load*2.5);  // Add inefficiency
-		// Then supply the bus
-		if(dc_input->Voltage() > 24){		  // Above 24V input
-			Volts = 115.0;                    // Regulator supplies 115V
-		}else{                                // Otherwise
-			Volts = dc_input->Voltage()*4.8;  // Falls out of regulation
-		}                                     // until the load trips the CB
-		Amperes = power_load/Volts;           // AC load amps
-	}
-
-	// Debug
-	/*
-	if(dc_input->Voltage() > 0){
-		sprintf(oapiDebugString(),"INV: DC V = %f A = %f | AC LOAD = %f V = %f A = %f",
-			dc_input->Voltage(),(power_load/dc_input->Voltage()*2.5),power_load,Volts,Amperes);
-	}else{
-		sprintf(oapiDebugString(),"INV: INPUT V = %f LOAD = %f",dc_input->Voltage(),power_load);
-	}
-	*/
-	// Reset for next pass
-	e_object::UpdateFlow(dt);
-}
-
-// EXPLOSIVE DEVICES SYSTEM
-LEM_EDS::LEM_EDS(){
-	lem = NULL;
-	LG_Deployed = FALSE;
-}
-
-void LEM_EDS::Init(LEM *s){
-	lem = s;
-}
-
-void LEM_EDS::TimeStep(){
-	// Set TBs
-	// BP when descent stage detached
-	if(LG_Deployed == TRUE && lem->status < 2){ lem->EDLGTB.SetState(1); }else{	lem->EDLGTB.SetState(0); }
-	// Do we have power?
-	if(lem->EDS_CB_LOGIC_A.Voltage() < 20 && lem->EDS_CB_LOGIC_B.Voltage() < 20){ return; }
-	// Are we enabled?
-	if(lem->EDMasterArm.GetState() != TOGGLESWITCH_UP){ return; }
-	// PROCESS THESE IN THIS ORDER:
-	// Landing Gear Deployment
-	if(LG_Deployed == FALSE && lem->status == 0){
-		// Check?
-		if(lem->EDLGDeploy.GetState() == TOGGLESWITCH_UP){
-			// Deploy landing gear
-			lem->SetLmVesselHoverStage();
-			LG_Deployed = TRUE;
-		}
-	}
-	// RCS propellant pressurization
-	// Descent Propellant Tank Prepressurization (ambient helium)
-	// Descent Propellant Tank Prepressurization (supercritical helium)
-	// Descent Propellant Tank Venting
-	// Ascent Propellant Tank Pressurization
-	// Interstage nut-and-bolt separation and ascent stage deadfacing
-	if(lem->status < 2){
-		if(lem->EDStage.GetState() == TOGGLESWITCH_UP){
-			// Disconnect EPS stuff
-			lem->DES_LMPs28VBusA.Disconnect();
-			lem->DES_LMPs28VBusB.Disconnect();
-			lem->DES_CDRs28VBusA.Disconnect();
-			lem->DES_CDRs28VBusB.Disconnect();
-			// Disconnect monitor select rotaries
-			lem->EPSMonitorSelectRotary.SetSource(1, NULL);
-			lem->EPSMonitorSelectRotary.SetSource(2, NULL);
-			lem->EPSMonitorSelectRotary.SetSource(3, NULL);
-			lem->EPSMonitorSelectRotary.SetSource(4, NULL);
-			// Change descent TB
-			lem->DSCBattFeedTB.SetState(0);
-			// Stage
-			lem->SeparateStage(1);
-		}
-	}
-	// Interstage umbilical severance
-}
-
-void LEM_EDS::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
-	oapiWriteLine(scn, start_str);
-	oapiWriteScenario_int(scn, "LG_DEP", LG_Deployed);
-	oapiWriteScenario_int(scn, "SOV_A", lem->GetValveState(LEM_RCS_MAIN_SOV_A));
-	oapiWriteScenario_int(scn, "SOV_B", lem->GetValveState(LEM_RCS_MAIN_SOV_B));
-	oapiWriteLine(scn, end_str);
-}
-
-void LEM_EDS::LoadState(FILEHANDLE scn,char *end_str){
-	char *line;
-	int dec = 0;
-	int end_len = strlen(end_str);
-
-	while (oapiReadScenario_nextline (scn, line)) {
-		if (!strnicmp(line, end_str, end_len))
-			return;
-		if (!strnicmp (line, "LG_DEP", 6)) {
-			sscanf(line + 6, "%d", &dec);
-			LG_Deployed = (bool)(dec != 0);
-		}
-		if (!strnicmp (line, "SOV_A", 5)) {
-			sscanf(line + 6, "%d", &dec);
-			lem->SetValveState(LEM_RCS_MAIN_SOV_A,(bool)(dec != 0));			
-		}
-		if (!strnicmp (line, "SOV_B", 5)) {
-			sscanf(line + 6, "%d", &dec);
-			lem->SetValveState(LEM_RCS_MAIN_SOV_B,(bool)(dec != 0));			
-		}
-	}
-}
-
-// Landing Radar
-LEM_LR::LEM_LR()// : antenna("LEM-LR-Antenna",_vector3(0.013, -3.0, -0.03),0.03,0.04),
-	//antheater("LEM-LR-Antenna-Heater",1,NULL,35,55,0,285.9,294.2,&antenna)
+Panel1RelayBox::Panel1RelayBox()
 {
 	lem = NULL;
-	lastTemp = 0;
-	antennaAngle = 24; // Position 1
+	cdr_xptr_cb = NULL;
+	thrust_cb = NULL;
+	thrustSw = NULL;
+	CDRRateErrMonSw = NULL;
+
+	K28 = false;
+	K32A = false;
+	K32B = false;
 }
 
-void LEM_LR::Init(LEM *s,e_object *dc_src, h_Radiator *ant, Boiler *anheat){
-	lem = s;
-	// Set up antenna.
-	// LR antenna is designed to operate between 0F and 185F
-	// The heater switches on if the temperature gets below +55F and turns it off again when the temperature reaches +70F
-	// Values in the constructor are name, pos, vol, isol
-	antenna = ant;
-	antheater = anheat;
-	antenna->isolation = 1.0; 
-	antenna->Area = 1250; // 1250 cm
-	//antenna.mass = 10000;
-	//antenna.SetTemp(295.0); // 70-ish
-	lastTemp = antenna->Temp;
-	if(lem != NULL){
-		antheater->WireTo(&lem->HTR_LR_CB);
-		//lem->Panelsdk.AddHydraulic(&antenna);
-		// lem->Panelsdk.AddThermal(&antenna);  // This gives nonsensical results
-		//lem->Panelsdk.AddElectrical(&antheater,false);
-		antheater->Enable();
-		antheater->SetPumpAuto();
-	}
-	// Attach power source
-	dc_source = dc_src;
-	// Clear flags
-	range = 0;
-	rate[0] = rate[1] = rate[2] = 0;
-	rangeGood = 0;
-	velocityGood = 0;
-}
-
-// Are we on?
-bool LEM_LR::IsPowered()
-
+Panel1RelayBox::~Panel1RelayBox()
 {
-	if (dc_source->Voltage() < SP_MIN_DCVOLTAGE || lem->stage > 1) { 
-		return false;
-	}
-	return true;
+
 }
 
-
-void LEM_LR::TimeStep(double simdt){
-	if(lem == NULL){ return; }
-	// sprintf(oapiDebugString(),"LR Antenna Temp: %f DT %f Change: %f, AH %f",antenna.Temp,simdt,(lastTemp-antenna.Temp)/simdt,antheater.pumping);
-	lastTemp = antenna->Temp;
-	// char debugmsg[256];
-	ChannelValue val12;
-	ChannelValue val13;
-	ChannelValue val33;
-	val12 = lem->agc.GetInputChannel(012);
-	val13 = lem->agc.GetInputChannel(013);
-	val33 = lem->agc.GetCh33Switches();
-
-	if (!IsPowered() ) { 
-		// Clobber data. Values inverted.
-		bool clobber = FALSE;
-		if(!val33[LRDataGood]){ clobber = TRUE; val33[LRDataGood] = 1; } 
-		if(!val33[LRVelocityDataGood]){ clobber = TRUE; val33[LRVelocityDataGood] = 1; }
-		if(!val33[LRPos1]){ clobber = TRUE; val33[LRPos1] = 1; }
-		if(!val33[LRPos2]){ clobber = TRUE; val33[LRPos2] = 1; }
-		if(!val33[LRRangeLowScale]){ clobber = TRUE; val33[LRRangeLowScale] = 1; }
-		if(clobber == TRUE){ lem->agc.SetCh33Switches(val33.to_ulong()); }
-		return;
-	}	
-
-	// The altimeter works up to 40,000 feet.
-	// The velocity data should be working by 24,000 feet.
-	// Velocity Z is forward, Velocity X is lateral, meaning Velocity Y must be vertical.
-	// Below 500 feet, the radar may lose lock due to zero doppler.
-	// Below 50 feet, the LGC starts ignoring the radar.
-
-	// Follow drive commands and use power
-	// The antenna takes 10 seconds to move, and draws 15 watts while doing so.
-	// The computer can command position 2, but it can't command position 1 from position 2.
-	if(val12[LRPositionCommand] == 1 || lem->LandingAntSwitch.GetState() == THREEPOSSWITCH_DOWN){
-		if(antennaAngle != 0){
-			// Drive to Position 2
-			antennaAngle -= (2.4*simdt);
-			if(antennaAngle < 0){ antennaAngle = 0; }
-			dc_source->DrawPower(140);
-			// sprintf(oapiDebugString(),"LR CPos %d Pos %0.1f",val12.Bits.LRPositionCommand,antennaAngle);
-		}else{
-			// At position 2
-			dc_source->DrawPower(125);
-		}
-	}else{
-		if(lem->LandingAntSwitch.GetState() == THREEPOSSWITCH_CENTER && antennaAngle != 24){
-			// Drive to Position 1
-			antennaAngle += (2.4*simdt);
-			if(antennaAngle > 24){ antennaAngle = 24; }
-			dc_source->DrawPower(140);
-			// sprintf(oapiDebugString(),"LR CPos %d Pos %0.1f",val12.Bits.LRPositionCommand,antennaAngle);
-		}else{
-			// At position 1
-			dc_source->DrawPower(125);
-		}
-	}
-	// Maintain antenna angle discretes
-	// If at Pos 1
-	if(antennaAngle == 24){
-		// Light Pos 1
-		if(val33[LRPos1] == 1){
-			val33[LRPos1] = 0;
-			lem->agc.SetCh33Switches(val33.to_ulong());
-		}
-	}else{
-		// Otherwise
-		// Clobber Pos 1 flag
-		if(val33[LRPos1] == 0){
-			val33[LRPos1] = 1;
-			lem->agc.SetCh33Switches(val33.to_ulong());
-		}
-		// If at Pos 2
-		if(antennaAngle == 0){
-			// Light Pos 2
-			if(val33[LRPos2] == 1){
-				val33[LRPos2] = 0;
-				lem->agc.SetCh33Switches(val33.to_ulong());
-			}
-		}else{
-			// Otherwise clobber Pos 2 flag
-			if(val33[LRPos2] == 0){
-				val33[LRPos2] = 1;
-				lem->agc.SetCh33Switches(val33.to_ulong());
-			}
-		}
-	}
-
-	// Data Determination
-	if(lem->RadarTestSwitch.GetState() == THREEPOSSWITCH_DOWN){
-		// Test Mode
-		// Drive to:
-		// Alt 8287 ft
-		// Vel -494,1861,1331 ft/sec
-		// on the LGC
-		// For some reason this should show up as 8000 ft and -480 fps on the alt/alt-rate monitor?
-		range = 8287;
-		rate[0] = -494;
-		rate[1] = 1861;
-		rate[2] = 1331;
-		rangeGood = 1;
-		velocityGood = 1;
-	}else{
-		// Operate Mode
-		rangeGood = 0;
-		velocityGood = 0;
-
-		MATRIX3 Rot;
-		VECTOR3 pos, lrvec_glob, U_XAB, U_YAB, U_ZAB, U_RBA, U_RBB, U_RBB_lh;
-		OBJHANDLE gravref;
-		double alt, ang, alpha, beta, dh;
-
-		//landing radar under CoG of LM
-		dh = 3.0;
-
-		//Gravity reference
-		gravref = lem->GetGravityRef();
-
-		//Altitude
-		alt = lem->GetAltitude() - dh;
-
-		//Rotation matrix
-		lem->GetRotationMatrix(Rot);
-
-		//state vector
-		lem->GetRelativePos(gravref, pos);
-
-		pos = pos*(length(pos) - dh) / length(pos);
-
-		//Radar Beams Orientation Subroutine
-		alpha = 6.0*RAD;
-		beta = antennaAngle*RAD;
-
-		U_XAB = _V(cos(beta), sin(alpha)*sin(beta), -sin(beta)*cos(alpha));
-		U_YAB = _V(0, cos(alpha), sin(alpha));
-		U_ZAB = _V(sin(beta), -sin(alpha)*cos(beta), cos(beta)*cos(alpha));
-
-		U_RBA = _V(-cos(20.38*RAD), 0, -sin(20.38*RAD));
-
-		U_RBB = tmul(_M(U_XAB.x, U_YAB.x, U_ZAB.x, U_XAB.y, U_YAB.y, U_ZAB.y, U_XAB.z, U_YAB.z, U_ZAB.z), U_RBA);
-
-		//Now Left handed. But also needs to change coordinate system differences
-		U_RBB_lh = _V(U_RBB.y, U_RBB.x, U_RBB.z);
-
-		//convert local LR vector to global frame.
-		lrvec_glob = mul(Rot, U_RBB_lh);
-
-		//Angle between local vertical and LR vector
-		ang = acos(dotp(unit(-pos), unit(lrvec_glob)));
-
-		//Assumption: Moon is flat
-		range = alt / cos(ang)/0.3048;
-
-		//Doesn't point at the moon
-		if (range < 0)
-		{
-			range = 1000000.0;
-		}
-
-		if (range > 10.0 && range < 50000.0) //Arbitrary, goal is lock on at 40,000 feet altitude
-		{
-			rangeGood = 1;
-		}
-
-		//Now velocity data
-		VECTOR3 vel, vel_lh, vel_LR;
-
-		lem->GetShipAirspeedVector(vel_lh);
-
-		//In LM navigation base coordinates
-		vel = _V(vel_lh.y, vel_lh.x, vel_lh.z);
-
-		//Rotate to LR position
-		vel_LR = mul(_M(U_XAB.x, U_YAB.x, U_ZAB.x, U_XAB.y, U_YAB.y, U_ZAB.y, U_XAB.z, U_YAB.z, U_ZAB.z), vel);
-
-		rate[0] = vel_LR.x / 0.3048;
-		rate[1] = vel_LR.y / 0.3048;
-		rate[2] = vel_LR.z / 0.3048;
-
-		if (range < 30000.0)
-		{
-			velocityGood = 1;
-		}
-
-		//sprintf(oapiDebugString(), "Alt: %f, Range: %f, Velocity: %f %f %f", alt/0.3048, range, rate[0], rate[1], rate[2]);
-	}
-
-	// Computer interface
-	/*
-	sprintf(debugmsg,"LR STATUS: ");
-	if(val12.Bits.LRPositionCommand != 0){ sprintf(debugmsg,"%s LRPos2",debugmsg); }
-	if(val13.Bits.RadarA != 0){ sprintf(debugmsg,"%s RadarA",debugmsg); }
-	if(val13.Bits.RadarB != 0){ sprintf(debugmsg,"%s RadarB",debugmsg); }
-	if(val13.Bits.RadarC != 0){ sprintf(debugmsg,"%s RadarC",debugmsg); }
-	if(val13.Bits.RadarActivity != 0){ sprintf(debugmsg,"%s RdrActy",debugmsg); }			
-	sprintf(oapiDebugString(),debugmsg);
-	*/
-
-	// Maintain discretes
-	// Range data good
-	if(rangeGood == 1 && val33[LRDataGood] == 1){ val33[LRDataGood] = 0; lem->agc.SetCh33Switches(val33.to_ulong()); }
-	if(rangeGood == 0 && val33[LRDataGood] == 0){ val33[LRDataGood] = 1; lem->agc.SetCh33Switches(val33.to_ulong()); }
-	// RANGE SCALE:
-	// C++ VALUE OF 1 = HIGH RANGE
-	// C++ VALUE OF 0 = LOW RANGE
-	// We switch from high range to low range at 2500 feet
-	// Range scale affects only the altimeter, velocity is not affected.
-	if((rangeGood == 1 && range < 2500) && val33[LRRangeLowScale] == 1){ val33[LRRangeLowScale] = 0; lem->agc.SetCh33Switches(val33.to_ulong()); }
-	if((rangeGood == 0 || range > 2500) && val33[LRRangeLowScale] == 0){ val33[LRRangeLowScale] = 1; lem->agc.SetCh33Switches(val33.to_ulong()); }
-	// Velocity data good
-	if(velocityGood == 1 && val33[LRVelocityDataGood] == 1){ val33[LRVelocityDataGood] = 0; lem->agc.SetCh33Switches(val33.to_ulong()); }
-	if(velocityGood == 0 && val33[LRVelocityDataGood] == 0){ val33[LRVelocityDataGood] = 1; lem->agc.SetCh33Switches(val33.to_ulong()); }
-
-	// The computer wants something from the radar.
-	if(val13[RadarActivity] == 1){
-		int radarBits = 0;
-		if(val13[RadarA] == 1){ radarBits |= 1; }
-		if(val13[RadarB] == 1){ radarBits |= 2; }
-		if(val13[RadarC] == 1){ radarBits |= 4; }
-		switch(radarBits){
-		case 1: 
-			// LR (LR VEL X)
-			// 12288 COUNTS = -000000 F/S
-			// SIGN REVERSED				
-			// 0.643966 F/S PER COUNT
-			lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(12288.0 - (rate[0] / 0.643966));
-			lem->agc.SetInputChannelBit(013, RadarActivity, 0);
-			lem->agc.GenerateRadarupt();
-			ruptSent = 1;
-
-			break;
-		case 2:
-			// RR RANGE RATE
-			// Not our problem
-			break;
-		case 3:
-			// LR (LR VEL Z)
-			// 12288 COUNTS = +00000 F/S
-			// 0.866807 F/S PER COUNT
-			lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(12288.0 + (rate[2] / 0.866807));
-			lem->agc.SetInputChannelBit(013, RadarActivity, 0);
-			lem->agc.GenerateRadarupt();
-			ruptSent = 3;
-
-			break;
-		case 4:
-			// RR RANGE
-			// Not our problem
-			break;
-		case 5:
-			// LR (LR VEL Y)
-			// 12288 COUNTS = +000000 F/S
-			// 1.211975 F/S PER COUNT
-			lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(12288.0 + (rate[1] / 1.211975));
-			lem->agc.SetInputChannelBit(013, RadarActivity, 0);
-			lem->agc.GenerateRadarupt();
-			ruptSent = 5;
-
-			break;
-		case 7: 
-			// LR (LR RANGE)
-			// High range is 5.395 feet per count
-			// Low range is 1.079 feet per count
-			if (val33[LRRangeLowScale] == 1) {
-				// Hi Range
-				lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(range / 5.395);
-			}
-			else {
-				// Lo Range
-				lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(range / 1.079);
-			}
-			lem->agc.SetInputChannelBit(013, RadarActivity, 0);
-			lem->agc.GenerateRadarupt();
-			ruptSent = 7;
-
-			break;
-			/*
-		default:
-			sprintf(oapiDebugString(),"%s BADBITS",debugmsg);
-			*/
-		}
-
-	}else{
-		ruptSent = 0;
-	}
-
-
-	//sprintf(oapiDebugString(), "rangeGood: %d velocityGood: %d ruptSent: %d  RadarActivity: %d Position %f� Range: %f", rangeGood, velocityGood, ruptSent, val13[RadarActivity] == 1, antennaAngle, range);
-}
-
-void LEM_LR::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
-	oapiWriteLine(scn, start_str);
-	papiWriteScenario_double(scn, "RANGE", range);
-	papiWriteScenario_double(scn, "ANTENNAANGLE", antennaAngle);
-	oapiWriteScenario_int(scn, "RUPTSEND", ruptSent);
-	oapiWriteScenario_int(scn, "RANGEGOOD", rangeGood);
-	oapiWriteScenario_int(scn, "VELOCITYGOOD", velocityGood);
-	papiWriteScenario_vec(scn, "RATE", _V(rate[0], rate[1], rate[2]));
-	oapiWriteLine(scn, end_str);
-}
-
-void LEM_LR::LoadState(FILEHANDLE scn,char *end_str){
-	char *line;
-	double dec = 0;
-	int end_len = strlen(end_str);
-
-	while (oapiReadScenario_nextline(scn, line)) {
-		if (!strnicmp(line, end_str, end_len))
-			return;
-		if (!strnicmp(line, "RANGE", 5)) {
-			sscanf(line + 5, "%lf", &dec);
-			range = dec;
-		}
-		if (!strnicmp(line, "ANTENNAANGLE", 12)) {
-			sscanf(line + 12, "%lf", &dec);
-			antennaAngle = dec;
-		}
-		if (!strnicmp(line, "RUPTSEND", 8)) {
-			sscanf(line + 8, "%d", &ruptSent);
-		}
-		if (!strnicmp(line, "RANGEGOOD", 9)) {
-			sscanf(line + 9, "%d", &rangeGood);
-		}
-		if (!strnicmp(line, "VELOCITYGOOD", 12)) {
-			sscanf(line + 12, "%d", &velocityGood);
-		}
-		if (!strnicmp(line, "RATE", 4)) {
-			sscanf(line + 4, "%lf %lf %lf", &rate[0], &rate[1], &rate[2]);
-		}
-	}
-}
-
-double LEM_LR::GetAntennaTempF(){
-
-	return(0);
-}
-
-// Rendezvous Radar
-// Position and draw numbers are just guesses!
-LEM_RR::LEM_RR()// : antenna("LEM-RR-Antenna",_vector3(0.013, 3.0, 0.03),0.03,0.04),
-	//antheater("LEM-RR-Antenna-Heater",1,NULL,15,20,0,255,288,&antenna)
+void Panel1RelayBox::Init(LEM *l, e_object *thrust_src, e_object *cdr_xptr_src, ToggleSwitch *thrust, ToggleSwitch *rateErrMon)
 {
-	lem = NULL;	
+	lem = l;
+	thrust_cb = thrust_src;
+	cdr_xptr_cb = cdr_xptr_src;
+	thrustSw = thrust;
+	CDRRateErrMonSw = rateErrMon;
 }
 
-void LEM_RR::Init(LEM *s,e_object *dc_src,e_object *ac_src, h_Radiator *ant, Boiler *anheat) {
-	lem = s;
-	// Set up antenna.
-	// LR antenna is designed to operate between ??F and 75F
-	// The heater switches on if the temperature gets below ??F and turns it off again when the temperature reaches ??F
-	// The CWEA complains if the temperature is outside of -54F to +148F
-	// Values in the constructor are name, pos, vol, isol
-	// The DC side of the RR is most of it, the AC provides the transmit source.
-	antenna = ant;
-	antheater = anheat;
-	antenna->isolation = 1.0; 
-	antenna->Area = 9187.8912; // Area of reflecting dish, probably good enough
-	//antenna.mass = 10000;
-	//antenna.SetTemp(255.1); 
-	trunnionAngle = 0 * RAD; lastTrunnionAngle = trunnionAngle; 
-	trunnionMoved = 0 * RAD;
-	shaftAngle = -180 * RAD; lastShaftAngle = shaftAngle; // Stow
-	shaftMoved = -180 * RAD;
-	if(lem != NULL){
-		antheater->WireTo(&lem->HTR_RR_STBY_CB);
-		//lem->Panelsdk.AddHydraulic(&antenna);
-		//lem->Panelsdk.AddElectrical(&antheater,false);
-		antheater->Enable();
-		antheater->SetPumpAuto();
-	}
-	dc_source = dc_src;
-	ac_source = ac_src;
-
-}
-
-
-void LEM_RR::RRTrunionDrive(int val, ChannelValue val12) {
-
-	int pulses;
-
-	if (IsPowered() == 0) { return; }
-
-	if (val&040000){ // Negative
-		pulses = -((~val)&07777); 
-	} else {
-		pulses = val&07777; 
-	}
-	if (val12[EnableRRCDUErrorCounter]){
-		lem->agc.vagc.Erasable[0][RegOPTY] += pulses;
-		lem->agc.vagc.Erasable[0][RegOPTY] &= 077777;
-	}
-	trunnionVel = (RR_TRUNNION_STEP*pulses);
-	trunnionAngle += (RR_TRUNNION_STEP*pulses); 
-	lastTrunnionAngle = trunnionAngle;
-	// sprintf(oapiDebugString(),"TRUNNION: %o PULSES, POS %o", pulses&077777 ,sat->agc.vagc.Erasable[0][035]);		
-}
-
-
-bool LEM_RR::IsPowered()
-
+void Panel1RelayBox::Timestep(double simdt)
 {
-	if (IsDCPowered() && ac_source->Voltage() > 100) { 
-		return true;
+	//Thrust Switch Relay (9K28)
+	if (thrust_cb->Voltage() > SP_MIN_DCVOLTAGE && thrustSw->IsDown())
+	{
+		K28 = true;
 	}
-	return false;
+	else
+	{
+		K28 = false;
+	}
+
+	//CDR Rate Error Switch Relay (9K32A & 9K32B)
+	if (cdr_xptr_cb->Voltage() > SP_MIN_DCVOLTAGE && CDRRateErrMonSw->IsDown())
+	{
+		K32A = true;
+		K32B = true;
+	}
+	else
+	{
+		K32A = false;
+		K32B = false;
+	}
 }
 
-bool LEM_RR::IsDCPowered()
-
+void Panel1RelayBox::LoadState(char *line)
 {
-	if (dc_source->Voltage() < SP_MIN_DCVOLTAGE) { 
-		return false;
-	}
-	return true;
+	int inttemp[3];
+	sscanf(line + 14, "%d %d %d", &inttemp[0], &inttemp[1], &inttemp[2]);
+	K28 = (inttemp[0] != 0);
+	K32A = (inttemp[1] != 0);
+	K32B = (inttemp[2] != 0);
 }
 
-void LEM_RR::RRShaftDrive(int val,ChannelValue ch12) {
-
-	int pulses;
-	ChannelValue val12;
-	val12 = ch12;
-	
-	if (!IsPowered()) { return; }
-
-	if (val&040000){ // Negative
-		pulses = -((~val)&07777); 
-	} else {
-		pulses = val&07777; 
-	}
-	shaftVel = (RR_SHAFT_STEP*pulses);
-	shaftAngle += (RR_SHAFT_STEP*pulses);
-	lastShaftAngle = shaftAngle;
-	if (val12[EnableRRCDUErrorCounter]){
-		lem->agc.vagc.Erasable[0][RegOPTX] += pulses;
-		lem->agc.vagc.Erasable[0][RegOPTX] &= 077777;
-	}
-	// sprintf(oapiDebugString(),"SHAFT: %o PULSES, POS %o", pulses&077777, sat->agc.vagc.Erasable[0][036]);
-}
-
-
-VECTOR3 LEM_RR::GetPYR(VECTOR3 Pitch, VECTOR3 YawRoll)
-{	
-	VECTOR3 Res = { 0, 0, 0 };
-
-	// Normalize the vectors
-	Pitch = Normalize(Pitch);
-	YawRoll = Normalize(YawRoll);
-	VECTOR3 H = Normalize(CrossProduct(Pitch, YawRoll));
-
-	Res.data[YAW] = asin(Pitch.x);
-	Res.data[ROLL] = -atan2(H.x, YawRoll.x);
-	Res.data[PITCH] = -atan2(Pitch.y, Pitch.z);
-	return Res;
-
-}
-
-
-VECTOR3 LEM_RR::GetPYR2(VECTOR3 Pitch, VECTOR3 YawRoll)
-{	
-	VECTOR3 Res = { 0, 0, 0 };
-
-	// Normalize the vectors
-	Pitch = Normalize(Pitch);
-	YawRoll = Normalize(YawRoll);
-	VECTOR3 H = Normalize(CrossProduct(Pitch, YawRoll));
-
-	Res.data[YAW] = -asin(Pitch.x);
-	Res.data[ROLL] = atan2(H.x, YawRoll.x);
-	Res.data[PITCH] = atan2(Pitch.y, Pitch.z);
-	return Res;
-
-}
-
-
-void LEM_RR::CalculateRadarData(double &pitch, double &yaw)
+void Panel1RelayBox::SaveState(FILEHANDLE scn)
 {
-	VECTOR3 csmpos,  lmpos;
-	VECTOR3 RelPos, RelVel;
-    VECTOR3 RefAttitude,PitchYawRoll; //Reference attitude
-	VESSELSTATUS Status;
+	char buffer[128];
 
-	VESSEL *csm=lem->agc.GetCSM();
-	VECTOR3 SpacecraftPos, TargetPos,  GVel;
-	VECTOR3 GRelPos, H;
-
-	lem->GetGlobalPos(lmpos);
-	csm->GetGlobalPos(csmpos);
-	lem->Global2Local(lmpos, SpacecraftPos); // Convert to positions to local coordinates
-	lem->Global2Local(csmpos, TargetPos);
-	RelPos = TargetPos - SpacecraftPos; // Calculate relative position of target in local coordinates
-	lem->GetRelativePos(csm->GetHandle(), GRelPos); // Get position of spacecraft relative to target
-	GRelPos = -GRelPos; // Reverse vector so that the it points from spacecraft to target
-	lem->GetStatus(Status);
-	if ( (Mag(CrossProduct(Normalize(-Status.rvel), Normalize(GRelPos)))) < 0.1 ) { // Check to see if target is too close to velocity vector. Corresponds to approx 5deg.
-		H = CrossProduct(Status.rpos, GRelPos); // Use local vectical as roll reference
-	}
-	else {
-		H = CrossProduct(Status.rvel, GRelPos); // Use velocity vector as roll reference
-	}
-
-	RefAttitude = GetPYR2(GRelPos, H);
-	
-    VECTOR3 GlobalPts_Pitch,GlobalPts_Yaw, LocalPts_Pitch, LocalPts_Yaw;
-	VECTOR3 PitchUnit = {0, 0, 1.0}, YawRollUnit = {1.0, 0, 0};
-
-	RotateVector(PitchUnit, RefAttitude, GlobalPts_Pitch);
-	RotateVector(YawRollUnit, RefAttitude, GlobalPts_Yaw);
-
-	GlobalPts_Pitch = lmpos + GlobalPts_Pitch;
-	GlobalPts_Yaw = lmpos + GlobalPts_Yaw;	
-
-	lem->Global2Local(GlobalPts_Pitch, LocalPts_Pitch);
-	lem->Global2Local(GlobalPts_Yaw, LocalPts_Yaw);
-
-	PitchYawRoll = GetPYR(LocalPts_Pitch, LocalPts_Yaw);
-
-	// Calculate relative velocity
-	lem->GetRelativeVel(csm->GetHandle(), GVel);
-	lem->Global2Local((GVel + lmpos), RelVel);
-	range =  Mag(RelPos);
-	// Compute the radial component
-	rate = (RelPos * RelVel) / Mag(RelPos);
-
-	pitch = PitchYawRoll.x ; 
-	yaw = PitchYawRoll.y ;
+	sprintf(buffer, "%d %d %d", K28, K32A, K32B);
+	oapiWriteScenario_string(scn, "PANEL1RELAYBOX", buffer);
 }
 
+Panel2RelayBox::Panel2RelayBox()
+{
+	lem = NULL;
+	cdr_xptr_cb = NULL;
+	lmp_xptr_cb = NULL;
+	lmp_fdai_cb = NULL;
+	LMPRateErrMonSw = NULL;
+	ModeSelSw = NULL;
 
-void LEM_RR::TimeStep(double simdt){
-
-	ChannelValue val12;
-	ChannelValue val13;
-	ChannelValue val14;
-	ChannelValue val30;
-	ChannelValue val33;
-	val12 = lem->agc.GetInputChannel(012);
-	val13 = lem->agc.GetInputChannel(013);
-	val14 = lem->agc.GetInputChannel(014);
-	val30 = lem->agc.GetInputChannel(030);
-	val33 = lem->agc.GetCh33Switches();
-
-	double ShaftRate = 0;
-	double TrunRate = 0;
-
-	/*
-	This is backwards?
-	if(val30.Bits.RRCDUFailure != 1){
-		val30.Bits.RRCDUFailure = 1; // No failure
-		lem->agc.SetInputChannel(030,val30.Value);
-		sprintf(oapiDebugString(),"RR CDU Failure Flag Cleared");
-	}
-	*/
-
-	if (!IsPowered() ) { 
-		val33[RRPowerOnAuto] = 1; // Inverted
-		val33[RRDataGood] = 1;    // Also inverted
-		lastTrunnionAngle = trunnionAngle; // Keep these zeroed
-		lastShaftAngle = shaftAngle;
-		lem->agc.SetCh33Switches(val33.to_ulong());
-		return;
-	}
-	// Max power used based on LM GNCStudyGuide. Is this good?
-	dc_source->DrawPower(130);
-	// FIXME: Do you have a number for the AC side?
-	
-	// Determine slew rate
-	switch(lem->SlewRateSwitch.GetState()) {
-		case TOGGLESWITCH_UP:       // HI
-			ShaftRate = 1775. * simdt;
-			TrunRate  = 3640. * simdt;
-			break;
-		case TOGGLESWITCH_DOWN:     // LOW
-			ShaftRate = 18. * simdt;
-			TrunRate  = 36. * simdt;
-			break;
-	}
-
-	// If we are in test mode...
-	if(lem->RadarTestSwitch.GetState() == THREEPOSSWITCH_UP){
-		double trunnionTarget = 0,shaftTarget = 0;
-		// TEST MODE:
-		// NO TRACK light on
-		// Range Rate to -500 FPS,
-		// Shaft/Trunnion varies between +/- 5 degrees (at 0.015 d/s)
-		// After 12 seconds, Range to 195.5nm and NO TRACK light out
-		rate = -152.4;
-		// CONTROL MOVEMENT
-		// If we will run into a stop, bias the "start" angle.
-		if(tstate[0] == 0){
-			tsangle[0] = trunnionAngle;
-			if(tsangle[0] > (RAD*85)){ tsangle[0] -= (RAD*5); }
-			if(tsangle[0] < (RAD*-85)){ tsangle[0] += (RAD*5); }
-			tstate[0] = 2;
-		}
-		if(tstate[1] == 0){
-			tsangle[1] = shaftAngle;
-			if(tsangle[1] < -(RAD*175)){ tsangle[1] += (RAD*5); }
-			if(tsangle[1] > (RAD*85)){ tsangle[1] -= (RAD*5); }
-			tstate[1] = 2;
-		}
-		if(tstate[0] == 1){
-			trunnionTarget = tsangle[0]+(RAD*5);
-		}
-		if(tstate[1] == 1){
-			shaftTarget += tsangle[1]+(RAD*5);
-		}
-		if(tstate[0] == 2){
-			trunnionTarget = tsangle[0]-(RAD*5);;
-		}
-		if(tstate[1] == 2){
-			shaftTarget = tsangle[1]-(RAD*5);;
-		}
-		if(trunnionAngle > trunnionTarget){
-			trunnionAngle -= ((RAD*0.015)*simdt);
-			if(trunnionAngle < trunnionTarget){ trunnionAngle = trunnionTarget; } // Don't overshoot
-		}else{
-			if(trunnionAngle < trunnionTarget){
-				trunnionAngle += ((RAD*0.015)*simdt);
-				if(trunnionAngle > trunnionTarget){ trunnionAngle = trunnionTarget; } // Don't overshoot
-			}
-		}
-		if(shaftAngle > shaftTarget){
-			shaftAngle -= ((RAD*0.015)*simdt);
-			if(shaftAngle < shaftTarget){ shaftAngle = shaftTarget; } // Don't overshoot
-		}else{
-			if(shaftAngle < shaftTarget){
-				shaftAngle += ((RAD*0.015)*simdt);
-				if(shaftAngle > shaftTarget){ shaftAngle = shaftTarget; } // Don't overshoot
-			}
-		}
-		// Position state advancement
-		if(trunnionAngle == trunnionTarget && shaftAngle == shaftTarget){
-			tstate[0]++; tstate[1]++;
-			if(tstate[0] > 2){ tstate[0] = 1; }
-			if(tstate[1] > 2){ tstate[1] = 1; }
-		}
-		// Range state advancement
-		if(tstime < 12){
-			tstime += simdt;
-			radarDataGood = 0;
-		}else{
-			radarDataGood = 1;
-			range = 362066; // 195.5 nautical miles in meters
-		}
-		sprintf(oapiDebugString(),"RR TEST MODE TIMER %0.2f STATE T/S %d %d POS %0.2f %0.2f TPOS %0.2f %0.2f",tstime,tstate[0],tstate[1],shaftAngle*DEG,trunnionAngle*DEG,shaftTarget*DEG,trunnionTarget*DEG);
-	}else{
-		// Clobber test data if not already zero
-		if(tstime > 0){ tstime = 0; tstate[0] = 0; tstate[1] = 0; }
-		// We must be in normal operation.
-		radarDataGood = 0;
-		range = 0;
-		rate = 0;
-
-		VECTOR3 CSMPos, CSMVel, LMPos, LMVel, U_R, U_RR, U_RRL, R;
-		MATRIX3 Rot;
-		double relang;
-
-		VESSEL *csm = lem->agc.GetCSM();
-
-		//Global position of Earth, Moon and spacecraft, spacecraft rotation matrix from local to global
-		lem->GetGlobalPos(LMPos);
-		csm->GetGlobalPos(CSMPos);
-		//oapiGetGlobalPos(hEarth, &R_E);
-		//oapiGetGlobalPos(hMoon, &R_M);
-		lem->GetRotationMatrix(Rot);
-
-		//Unit vector of antenna in navigation base vessel's local frame
-		U_RRL = unit(_V(cos(shaftAngle)*sin(trunnionAngle), sin(shaftAngle), cos(shaftAngle)*cos(trunnionAngle)));
-
-		//U_RRL = unit(_V(sin(shaftAngle)*cos(trunnionAngle), -sin(trunnionAngle), cos(shaftAngle)*cos(trunnionAngle)));
-
-		//Calculate antenna pointing vector in global frame
-		U_RR = mul(Rot, U_RRL);
-
-		//Vector pointing from LM to CSM
-		R = CSMPos - LMPos;
-
-		//Unit vector of it
-		U_R = unit(R);
-
-		//relative angle between antenna pointing vector and direction of CSM
-		relang = acos(dotp(U_RR, U_R));
-
-		if (relang < 2.0*RAD)
-		{
-			radarDataGood = 1;
-			range = length(R);
-
-			lem->GetGlobalVel(LMVel);
-			csm->GetGlobalVel(CSMVel);
-
-			rate = dotp(CSMVel - LMVel, U_R);
-		}
-
-		//sprintf(oapiDebugString(), "Shaft: %f, Trunnion: %f, Relative Angle: %f�", shaftAngle*DEG, trunnionAngle*DEG, relang*DEG);
-	}
-
-	// Let's test.
-	// First, manage the status bit.
-	if(lem->RendezvousRadarRotary.GetState() == 2){
-		if(val33[RRPowerOnAuto] != 0){
-			val33[RRPowerOnAuto] = 0;
-			lem->agc.SetCh33Switches(val33.to_ulong());
-			sprintf(oapiDebugString(),"RR Power On Discrete Enabled");
-		}
-	}else{
-		if(val33[RRPowerOnAuto] != 1){
-			val33[RRPowerOnAuto] = 1;
-			lem->agc.SetCh33Switches(val33.to_ulong());
-			sprintf(oapiDebugString(),"RR Power On Discrete Disabled");
-		}
-	}
-
-	// Handle mode switch
-	switch(lem->RendezvousRadarRotary.GetState()){
-		case 0:	// AUTO TRACK
-			break;
-
-		case 1: // SLEW
-			// Watch the SLEW switch. 
-			trunnionVel = 0;
-			shaftVel = 0;
-			if((lem->RadarSlewSwitch.GetState()==4) && trunnionAngle < (RAD*90)){	// Can we move up?
-				trunnionAngle += RR_TRUNNION_STEP * TrunRate;						// Move the trunnion
-				trunnionVel = RR_TRUNNION_STEP * TrunRate;
-			}
-			if((lem->RadarSlewSwitch.GetState()==3) && trunnionAngle > RAD*-90){	// Can we move down?
-				trunnionAngle -= RR_TRUNNION_STEP * TrunRate;						// Move the trunnion
-				trunnionVel = -RR_TRUNNION_STEP * TrunRate;
-			}
-			if((lem->RadarSlewSwitch.GetState()==2) && shaftAngle > -(RAD*180)){
-				shaftAngle -= RR_SHAFT_STEP * ShaftRate;
-				shaftVel = RR_SHAFT_STEP * ShaftRate;
-			}
-			if((lem->RadarSlewSwitch.GetState()==0) && shaftAngle < (RAD*90)){
-				shaftAngle += RR_SHAFT_STEP * ShaftRate;
-				shaftVel = -RR_SHAFT_STEP * ShaftRate;
-			}
-			//if(lem->RadarTestSwitch.GetState() != THREEPOSSWITCH_UP){ sprintf(oapiDebugString(),"RR SLEW: SHAFT %f TRUNNION %f",shaftAngle*DEG,trunnionAngle*DEG); }
-			// FALL INTO
-		case 2: // AGC
-			// Watch shaft/trunnion movement. The LGC gets told when we move.
-			// ABSOLUTELY DO NOT GENERATE RADAR RUPT!
-			trunnionMoved += (trunnionAngle-lastTrunnionAngle);						// Keep track of how far we moved it so far
-			lastTrunnionAngle = trunnionAngle;										// Update
-			int trunnionSteps = (int)(trunnionMoved / RR_TRUNNION_STEP);					// How many (positive) steps is that?
-			while(trunnionSteps > 0){												// Is it more than one?
-				lem->agc.vagc.Erasable[0][RegOPTY]++;								// MINC the LGC
-				lem->agc.vagc.Erasable[0][RegOPTY] &= 077777;						// Ensure it doesn't overflow
-				trunnionMoved -= RR_TRUNNION_STEP;									// Take away a step
-				trunnionSteps--;													// Loop
-			}																		// Other direction
-			while(trunnionSteps < 0){												// Is it more than one?
-				lem->agc.vagc.Erasable[0][RegOPTY]--;								// DINC the LGC
-				lem->agc.vagc.Erasable[0][RegOPTY] &= 077777;						// Ensure it doesn't overflow
-				trunnionMoved += RR_TRUNNION_STEP;									// Take away a (negative) step
-				trunnionSteps++;													// Loop
-			}
-			// Now for the shaft			
-			shaftMoved += (shaftAngle-lastShaftAngle);
-			lastShaftAngle = shaftAngle;
-			int shaftSteps = (int)(shaftMoved / RR_SHAFT_STEP);
-			while(shaftSteps < 0){
-				lem->agc.vagc.Erasable[0][RegOPTX]--;
-				lem->agc.vagc.Erasable[0][RegOPTX] &= 077777;
-				shaftMoved += RR_SHAFT_STEP;
-				shaftSteps++;
-			}
-			while(shaftSteps > 0){
-				lem->agc.vagc.Erasable[0][RegOPTX]++;
-				lem->agc.vagc.Erasable[0][RegOPTX] &= 077777;
-				shaftMoved -= RR_SHAFT_STEP;
-				shaftSteps--;
-			}
-			
-			if(lem->RendezvousRadarRotary.GetState() == 1){ break; } // Don't update the other stuff in slew mode.
-			sprintf(oapiDebugString(),"RR MOVEMENT: SHAFT %f TRUNNION %f RANGE %f RANGE-RATE %f",shaftAngle*DEG,trunnionAngle*DEG,range,rate);
-
-			// Maintain RADAR GOOD state
-			if(radarDataGood == 1 && val33[RRDataGood] == 1){ val33[RRDataGood] = 0; lem->agc.SetCh33Switches(val33.to_ulong()); }
-			if(radarDataGood == 0 && val33[RRDataGood] == 0){ val33[RRDataGood] = 1; lem->agc.SetCh33Switches(val33.to_ulong()); }
-			// Maintain radar scale indicator
-			// We use high scale above 50.6nm, and low scale below that.
-			if(range > 93700 && val33[RRRangeLowScale] == 0){ 
-				// HI SCALE
-				val33[RRRangeLowScale] = 1; lem->agc.SetCh33Switches(val33.to_ulong());
-			}
-			if(range < 93701 && val33[RRRangeLowScale] == 1){
-				// LO SCALE
-				val33[RRRangeLowScale] = 0; lem->agc.SetCh33Switches(val33.to_ulong());
-			}
-
-			// Print status
-			/*
-			char debugmsg[256];
-			sprintf(debugmsg,"RADAR STATUS: ");
-			if(val12.Bits.ZeroRRCDU != 0){ sprintf(debugmsg,"%s ZeroRRCDU",debugmsg); }
-			if(val12.Bits.EnableRRCDUErrorCounter != 0){ sprintf(debugmsg,"%s EnableEC",debugmsg); }
-			if(val12.Bits.LRPositionCommand != 0){ sprintf(debugmsg,"%s LRPos2",debugmsg); }
-			if(val12.Bits.RRAutoTrackOrEnable != 0){ sprintf(debugmsg,"%s RRAutoTrk",debugmsg); }
-			if(val13.Bits.RadarA != 0){ sprintf(debugmsg,"%s RadarA",debugmsg); }
-			if(val13.Bits.RadarB != 0){ sprintf(debugmsg,"%s RadarB",debugmsg); }
-			if(val13.Bits.RadarC != 0){ sprintf(debugmsg,"%s RadarC",debugmsg); }
-			if(val13.Bits.RadarActivity != 0){ sprintf(debugmsg,"%s RdrActy",debugmsg); }
-			
-			if(val14.Bits.ShaftAngleCDUDrive != 0){ sprintf(debugmsg,"%s DriveS(%f)",debugmsg,shaftAngle*DEG); }
-			if(val14.Bits.TrunnionAngleCDUDrive != 0){ sprintf(debugmsg,"%s DriveT(%f)",debugmsg,trunnionAngle*DEG); }
-			sprintf(oapiDebugString(),debugmsg);
-			*/
-
-			// The computer wants something from the radar.
-			if(val13[RadarActivity] == 1){
-				int radarBits = 0;
-				if(val13[RadarA] == 1){ radarBits |= 1; }
-				if(val13[RadarB] == 1){ radarBits |= 2; }
-				if(val13[RadarC] == 1){ radarBits |= 4; }
-				switch(radarBits){
-				case 1: 
-					// LR (LR VEL X)
-					// Not our problem
-					break;
-				case 2:
-					// RR RANGE RATE
-					// Our center point is at 17000 counts.
-					// Counts are 0.627826 F/COUNT, negative = positive rate, positive = negative rate
-					lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(17000.0 - (rate / 0.191361));
-					lem->agc.SetInputChannelBit(013, RadarActivity, 0);
-					lem->agc.GenerateRadarupt();
-					ruptSent = 2;
-
-					break;
-				case 3:
-					// LR (LR VEL Z)
-					// Not our problem
-					break;
-				case 4:
-					// RR RANGE
-					// We use high scale above 50.6nm, and low scale below that.
-					if (range > 93700) {
-						// HI SCALE
-						// Docs says this should be 75.04 feet/bit, or 22.8722 meters/bit
-						lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(range / 22.8722);
-					}
-					else {
-						// LO SCALE
-						// Should be 9.38 feet/bit
-						lem->agc.vagc.Erasable[0][RegRNRAD] = (int16_t)(range / 2.85902);
-					}
-					lem->agc.SetInputChannelBit(013, RadarActivity, 0);
-					lem->agc.GenerateRadarupt();
-					ruptSent = 4;
-
-					break;
-				case 5:
-					// LR (LR VEL Y)
-					// Not our problem
-					break;
-				case 7: 
-					// LR (LR RANGE)
-					// Not our problem
-					break;
-					/*
-				default:
-					sprintf(oapiDebugString(),"%s BADBITS",debugmsg);
-					*/
-				}
-
-			}else{
-				ruptSent = 0; 
-			}
-
-			// Watch for CDU Zero
-			if(val12[ZeroRRCDUs] != 0){
-				// Clear shaft and trunnion read counters 
-				// Incrementing pulses are inhibited
-			}else{
-				// Look for RR Error Counter Enable
-				if(val12[EnableRRCDUErrorCounter] != 0){
-					// sprintf(oapiDebugString(),"RR CDU Error Counters Enabled");
-					// If this is enabled, the LGC wants to drive the positioner.
-				}
-			}
-			break;
-	}
-
-	//sprintf(oapiDebugString(), "RRDataGood: %d ruptSent: %d  RadarActivity: %d Range: %f", val33[RRDataGood] == 0, ruptSent, val13[RadarActivity] == 1, range);
-
-
-	return;
-
-	// Old stuff here for reference
-	double range,rate,pitch,yaw;
-
-	radarDataGood = 0;
-	CalculateRadarData(pitch,yaw);
-
-	if((fabs(shaftAngle-pitch) < 2*RAD ) &&  (fabs(trunnionAngle-yaw) < 2*RAD) && ( range < 740800.0) ) {
-		radarDataGood = 1;
-		val33[RRDataGood] = radarDataGood;
-		if (val13[RadarActivity] && val13[RadarA]) { // Request Range R-567-sec4-rev7-R10-R56.pdf R22.
-			if ( range > 93681.639 ) { // Ref R-568-sec6.prf p 6-59
-				val33[RRRangeLowScale] = 1; // Inverted bits
-				lem->agc.vagc.Erasable[0][RegRNRAD]=(int16_t) (range * 0.043721214);
-			}
-			else {
-				val33[RRRangeLowScale] = 0; // Inverted bits
-				lem->agc.vagc.Erasable[0][RegRNRAD]=(int16_t) (range * 0.34976971);
-			}	
-			lem->agc.GenerateRadarupt();
-		} else if (val13[RadarActivity] && val13[RadarB]) {
-				lem->agc.vagc.Erasable[0][RegRNRAD]=(int16_t) rate;
-				lem->agc.GenerateRadarupt();
-	}
-//		  	    sprintf(oapiDebugString(),"range = %f, rate=%f, CSM pitch=%f,CSM yaw=%f,Shaft=%f,Trun=%f",range,rate,pitch * DEG, yaw * DEG,shaftAngle*DEG,trunnionAngle*DEG);
-	}// else
-//		sprintf(oapiDebugString(),"NO TRACK, Shaft=%f,Trun=%f",shaftAngle*DEG,trunnionAngle*DEG);
-
-
-
-
-	if( lem->RendezvousRadarRotary.GetState()==1 ) { // Slew
-			if((lem->RadarSlewSwitch.GetState()==4) && trunnionAngle < (RAD*90)){
-				trunnionAngle += RR_TRUNNION_STEP * TrunRate;				
-				trunnionVel = RR_TRUNNION_STEP * TrunRate;
-				while(fabs(fabs(trunnionAngle)-fabs(trunnionMoved)) >= RR_TRUNNION_STEP){					
-					lem->agc.vagc.Erasable[0][RegOPTY]++;
-					lem->agc.vagc.Erasable[0][RegOPTY] &= 077777;
-					trunnionMoved += RR_TRUNNION_STEP;
-				}
-			}
-			if((lem->RadarSlewSwitch.GetState()==3) && trunnionAngle > RAD*-90){
-				trunnionAngle -= RR_TRUNNION_STEP * TrunRate;				
-				trunnionVel = -RR_TRUNNION_STEP * TrunRate;
-				while(fabs(fabs(trunnionAngle)-fabs(trunnionMoved)) >= RR_TRUNNION_STEP){					
-					lem->agc.vagc.Erasable[0][RegOPTY]--;
-					lem->agc.vagc.Erasable[0][RegOPTY] &= 077777;
-					trunnionMoved -= RR_TRUNNION_STEP;
-				}
-			}
-			if((lem->RadarSlewSwitch.GetState()==2) && shaftAngle > -(RAD*180)){
-				shaftAngle -= RR_SHAFT_STEP * ShaftRate;					
-				shaftVel = -RR_SHAFT_STEP * ShaftRate;					
-				while(fabs(fabs(shaftAngle)-fabs(shaftMoved)) >= RR_SHAFT_STEP){
-					lem->agc.vagc.Erasable[0][RegOPTX]--;
-					lem->agc.vagc.Erasable[0][RegOPTX] &= 077777;
-					shaftMoved -= RR_SHAFT_STEP;
-				}
-			}
-			if((lem->RadarSlewSwitch.GetState()==0) && shaftAngle < (RAD*90)){
-				shaftAngle += RR_SHAFT_STEP * ShaftRate;					
-				shaftVel =RR_SHAFT_STEP * ShaftRate;					
-				while(fabs(fabs(shaftAngle)-fabs(shaftMoved)) >= RR_SHAFT_STEP){
-					lem->agc.vagc.Erasable[0][RegOPTX]++;
-					lem->agc.vagc.Erasable[0][RegOPTX] &= 077777;
-					shaftMoved += RR_SHAFT_STEP;
-				}
-			}
-	} else if (lem->RendezvousRadarRotary.GetState() == 2 ) { // LGC
-		val33[RRPowerOnAuto] = 0; // Inverted ON
-	} else
-		val33[RRPowerOnAuto] = 1; // Inverted OFF
-	lem->agc.SetCh33Switches(val33.to_ulong());
-
-	// AutoTrack  the CSM using the RR
-    if( ((val12[RRAutoTrackOrEnable] == 1) || (lem->RendezvousRadarRotary.GetState()== 0  ) ) && radarDataGood == 1 ) {
-		// Auto track within reach of trunnion/shaft
-		if( ( pitch > -(RAD*180) ) && (pitch < (RAD * 90 ) && ( yaw > (RAD * -90) ) && (yaw < (RAD * 90))) ) {
-			trunnionVel = (yaw-trunnionAngle) / simdt;					
-			trunnionAngle = yaw;
-			while(fabs(fabs(trunnionAngle)-fabs(trunnionMoved)) >= RR_TRUNNION_STEP){					
-				if ( trunnionAngle < trunnionMoved ) {
-					lem->agc.vagc.Erasable[0][RegOPTY]--;
-					trunnionMoved -= RR_TRUNNION_STEP;
-				} else {
-					lem->agc.vagc.Erasable[0][RegOPTY]++;
-					trunnionMoved += RR_TRUNNION_STEP;
-				}
-				lem->agc.vagc.Erasable[0][RegOPTY] &= 077777;
-			}
-			shaftVel = (pitch-shaftAngle) / simdt;					
-			shaftAngle = pitch;
-			while(fabs(fabs(shaftAngle)-fabs(shaftMoved)) >= RR_SHAFT_STEP){
-				if( shaftAngle < shaftMoved ) {
-					lem->agc.vagc.Erasable[0][RegOPTX]--;
-					shaftMoved -= RR_SHAFT_STEP;
-				} else {
-					lem->agc.vagc.Erasable[0][RegOPTX]++;
-					shaftMoved += RR_SHAFT_STEP;
-				}
-				lem->agc.vagc.Erasable[0][RegOPTX] &= 077777;
-			}
-		}
-	}
-
-	// sprintf(oapiDebugString(),"RR Antenna Temp: %f AH %f",antenna.Temp,antheater.pumping);
+	K29A = false;
+	K29B = false;
+	K30A = false;
+	K30B = false;
+	K31A = false;
+	K31B = false;
+	K34A = false;
+	K34B = false;
 }
 
-void LEM_RR::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
-	oapiWriteLine(scn, start_str);
-	oapiWriteScenario_float(scn, "RR_TRUN", trunnionAngle);
-	trunnionMoved = trunnionAngle;
-	oapiWriteScenario_float(scn, "RR_SHAFT", shaftAngle);
-	shaftMoved = shaftAngle;
-	oapiWriteScenario_float(scn, "RR_ANTTEMP", GetAntennaTempF());
-	oapiWriteLine(scn, end_str);
+Panel2RelayBox::~Panel2RelayBox()
+{
+
 }
 
-void LEM_RR::LoadState(FILEHANDLE scn,char *end_str){
-		char *line;
-	double dec = 0;
-	int end_len = strlen(end_str);
+void Panel2RelayBox::Init(LEM *l, e_object *cdr_xptr_src, e_object *lmp_xptr_src, e_object *lmp_fdai_src, ToggleSwitch *rateErrMonLMP, ThreePosSwitch *ModeSel)
+{
+	lem = l;
+	cdr_xptr_cb = cdr_xptr_src;
+	lmp_xptr_cb = lmp_xptr_src;
+	lmp_fdai_cb = lmp_fdai_src;
+	LMPRateErrMonSw = rateErrMonLMP;
+	ModeSelSw = ModeSel;
+}
 
-	while (oapiReadScenario_nextline (scn, line)) {
-		if (!strnicmp(line, end_str, end_len))
-			return;
-		if (!strnicmp (line, "RR_TRUN", 7)) {
-			sscanf(line + 7, "%lf", &dec);
-			trunnionAngle = dec;
-		}
-		if (!strnicmp (line, "RR_SHAFT", 7)) {
-			sscanf(line + 7, "%lf", &dec);
-			shaftAngle = dec;
-		}
+void Panel2RelayBox::Timestep(double simdt)
+{
+	//Mode Select Switch Landing Radar Relay (9K29A & 9K29B)
+	if (cdr_xptr_cb->Voltage() > SP_MIN_DCVOLTAGE && ModeSelSw->IsUp())
+	{
+		K29A = true;
+		K29B = true;
 	}
+	else
+	{
+		K29A = false;
+		K29B = false;
+	}
+
+	//LMP Rate Error Relay (9K30A & 9K30B)
+	if (lmp_xptr_cb->Voltage() > SP_MIN_DCVOLTAGE && LMPRateErrMonSw->IsDown())
+	{
+		K30A = true;
+		K30B = true;
+	}
+	else
+	{
+		K30A = false;
+		K30B = false;
+	}
+
+	//LMP FDAI Rate Error Relay (9K31A & 9K31B)
+	if (lmp_fdai_cb->Voltage() > SP_MIN_DCVOLTAGE && LMPRateErrMonSw->IsDown())
+	{
+		K31A = true;
+		K31B = true;
+	}
+	else
+	{
+		K31A = false;
+		K31B = false;
+	}
+
+	//Mode Select Switch AGS Relay (9K34A & 9K34B)
+	if (cdr_xptr_cb->Voltage() > SP_MIN_DCVOLTAGE && ModeSelSw->IsDown())
+	{
+		K34A = true;
+		K34B = true;
+	}
+	else
+	{
+		K34A = false;
+		K34B = false;
+	}
+
+	//Set/Reset LGC Input Bit
+	lem->agc.SetInputChannelBit(030, DisplayInertialData, !K29A && !K34A);
 }
+
+void Panel2RelayBox::LoadState(char *line)
+{
+	int inttemp[8];
+	sscanf(line + 14, "%d %d %d %d %d %d %d %d", &inttemp[0], &inttemp[1], &inttemp[2], &inttemp[3], &inttemp[4], &inttemp[5], &inttemp[6], &inttemp[7]);
+	K29A = (inttemp[0] != 0);
+	K29B = (inttemp[1] != 0);
+	K30A = (inttemp[2] != 0);
+	K30B = (inttemp[3] != 0);
+	K31A = (inttemp[4] != 0);
+	K31B = (inttemp[5] != 0);
+	K34A = (inttemp[6] != 0);
+	K34B = (inttemp[7] != 0);
+}
+
+void Panel2RelayBox::SaveState(FILEHANDLE scn)
+{
+	char buffer[128];
+
+	sprintf(buffer, "%d %d %d %d %d %d %d %d", K29A, K29B, K30A, K30B, K31A, K31B, K34A, K34B);
+	oapiWriteScenario_string(scn, "PANEL2RELAYBOX", buffer);
+}
+
+//Radar Tapemeter
 
 LEM_RadarTape::LEM_RadarTape()
 {
@@ -3129,39 +2817,143 @@ LEM_RadarTape::LEM_RadarTape()
 	dc_source = NULL;
 	reqRange = 0;
 	reqRate = 0;
-	dispRange = 0;
-	dispRate = 0;
+	dispRange = 8321;	//Initializes range rate display to zero per LM closeout images
+	dispRate = 3759;	//Initializes range rate display to a non zero number, in this case -240, per LM closeout images
 	lgc_alt = 0;
 	lgc_altrate = 0;
+	ags_alt = 0;
+	ags_altrate = 0;
+	desRange = 0;
+	desRate = 0;
+	LGCaltUpdateTime = 0;
+	LGCaltRateUpdateTime = 0;
+	AGSaltUpdateTime = 0;
+	AGSaltRateUpdateTime = 0;
 }
 
-void LEM_RadarTape::Init(LEM *s, e_object * dc_src, e_object *ac_src){
+void LEM_RadarTape::Init(LEM* s, e_object* dc_src, e_object* ac_src, SURFHANDLE surf1, SURFHANDLE surf2) {
 	lem = s;
 	dc_source = dc_src;
 	ac_source = ac_src;
+	tape1 = surf1;
+	tape2 = surf2;
 }
 
-void LEM_RadarTape::TimeStep(double simdt) {
-	
+// Power signal monitor - The power signal monitor provides an alarm light in the event of:
+// (a) alternating current voltage below 85 volts 
+// (b) direct current voltage below 20 volts 
+// (c) input data loss
+
+//FIXME: Need to investigate how the signals were interpreted, seems that near zero signal or zero signal generates the logic condition as noted by the light going on with rate <5 ft/s
+
+bool LEM_RadarTape::PowerSignalMonOn()
+{
+	if ((dc_source->Voltage() > 1.8 || ac_source->Voltage() > SP_MIN_ACVOLTAGE) && (PowerFailure() == true || SignalFailure() == true || TimingFailure() == true)) { //Checks if DC power (2V to light the lamp) is present and the logic for power/signal/timing present
+		return true;
+	}
+	return false;
+}
+
+bool LEM_RadarTape::PowerFailure()
+{
+	if (ac_source->Voltage() < 85.0 || dc_source->Voltage() < 20.0) { //Checks AC <85V and DC <20V
+		return true;
+	}
+	return false;
+}
+
+bool LEM_RadarTape::SignalFailure() //TODO: Light needs to flash progressively faster from 5 fps to 0 fps then go solid
+{
+	if (lem->AltRngMonSwitch.GetState() == TOGGLESWITCH_UP)
+	{
+		if (lem->RR.IsRangeDataGood() == false || lem->RR.IsFrequencyDataGood() == false || lem->RR.GetRadarRange() == 0.0 || abs(lem->RR.GetRadarRate()) < 1.524) //5 ft/s = 1.524 m/s
+		{
+			return true; //Needs to check rendezvous radar rate and range signals and return true if not present
+		}
+	}
+	else {
+		if (*lem->Panel2RelayBox.Get9K29A()) // LR
+		{
+			if (lem->LR.IsRangeDataGood() == false || lem->LR.IsVelocityDataGood() == false || lem->LR.GetAltitude() == 0.0 || abs(lem->LR.GetAltitudeRate()) < 1.524) //5 ft/s = 1.524 m/s
+			{
+				return true; //Needs to check landing radar rate and range signals and return true if not present
+			}
+		}
+		else if (*lem->Panel2RelayBox.Get9K34A()) //AGS
+		{
+			if ((AGSaltUpdateTime + 1.0) < oapiGetSimTime() || (AGSaltRateUpdateTime + 1.0) < oapiGetSimTime() || ags_alt == 0.0 || abs(ags_altrate) < 1.524) //5 ft/s = 1.524 m/s
+			{
+				return true; //Needs to check AGS rate and range signals and return true if not present
+			}
+		}
+		else //PGNS
+		{
+			if ((LGCaltUpdateTime + 1.0) < oapiGetSimTime() || (LGCaltRateUpdateTime + 1.0) < oapiGetSimTime() || lgc_alt == 0.0 || abs(lgc_altrate) < 1.524) //5 ft/s = 1.524 m/s
+			{
+				return true; //Needs to check LGC rate and range signals and return true if not present
+			}
+		}
+
+		return false;
+	}
+	return false;
+}
+
+bool LEM_RadarTape::TimingFailure()
+{
+	if (lem->PCM.TimingSignal() == false)
+	{
+		return true; //Needs to check for 512 KHz PCMTEA timing signal
+	}
+	return false;
+}
+
+double LEM_RadarTape::GetLRAltitude() //Applies roundoff error for LR data into tapemeter
+{
+	if (lem->LR.GetAltitude() < 2500.0 * 0.3048)
+	{
+		return (lem->LR.GetAltitude() * (11.583 / 11.6));
+	}
+	else
+	{
+		return (lem->LR.GetAltitude() * (2.316 / 2.32));
+	}
+}
+
+double LEM_RadarTape::GetLRAltitudeRate() //Applies roundoff error for LR data into tapemeter
+{
+	return (lem->LR.GetAltitudeRate() * (-19.41 / -20.0));
+}
+
+double LEM_RadarTape::GetRRRange() //Returns RR Range, no scale factor applied currently
+{
+	return (lem->RR.GetRadarRange());
+}
+
+double LEM_RadarTape::GetRRRate() //Applies roundoff error for RR data into tapemeter
+{
+	return (lem->RR.GetRadarRate() * (-19.9 / -20.0));
+}
+
+void LEM_RadarTape::Timestep(double simdt) {
+
 	if (!IsPowered())
 	{
 		return;
 	}
-	
-	if( lem->AltRngMonSwitch.GetState()==TOGGLESWITCH_UP ) {
-		if( lem->RR.IsRadarDataGood() ){
-			setRange(lem->RR.GetRadarRange());
-			setRate(lem->RR.GetRadarRate());
-		} else {
-			setRange(0);
-			setRate(0);
-		}
-	} else {
-		if (lem->ModeSelSwitch.IsUp()) // LR
+
+	if (lem->AltRngMonSwitch.GetState() == TOGGLESWITCH_UP)
+	{
+		setRange(GetRRRange());
+		setRate(GetRRRate());
+	}
+	else
+	{
+		if (*lem->Panel2RelayBox.Get9K29A()) //LR
 		{
 			if (lem->LR.IsRangeDataGood())
 			{
-				setRange(lem->LR.GetAltitude());
+				setRange(GetLRAltitude() * cos(Radians(15))); //Tapemeter slant range bias, multiplied by cos 15 deg
 			}
 			else
 			{
@@ -3169,44 +2961,95 @@ void LEM_RadarTape::TimeStep(double simdt) {
 			}
 			if (lem->LR.IsVelocityDataGood())
 			{
-				setRate(lem->LR.GetAltitudeRate());
-			}
-			else
-			{
-				setRate(0);
+				if ((lem->pMission->GetLMNumber()) == 3)
+				{
+					setRate(lem->LR.GetAltitudeRate() * 1.82388664); //Generates seen rate signal from LM-3 \\FIXME: This is a hack, need to investigate why LM-3 generates this rate signal. LM-4 might need similar adjustment later
+				}
+				else
+				{
+					setRate(GetLRAltitudeRate());
+				}
 			}
 		}
-		else if (lem->ModeSelSwitch.IsCenter()) //PGNS
+		else if (*lem->Panel2RelayBox.Get9K34A()) //AGS
+		{
+			setRange(ags_alt);
+			setRate(ags_altrate);
+		}
+		else //PGNS
 		{
 			setRange(lgc_alt);
 			setRate(lgc_altrate);
 		}
-		else //AGS
-		{
-			setRange(0);
-			setRate(0);
-		}
+	}
 
+	// Altitude/Range
+	reqRange = fmod(reqRange, 405.0 * 1852.0);
+
+	if (reqRange < (1000.0 * 0.3048))
+	{
+		desRange = 6317.0 + 2086.0 - 82.0 - ((reqRange * 3.2808399) * 40.0 * 50.0 / 1000.0);
 	}
-	//
-	//  Missing code to smooth out tape scrolling
-	if( reqRange < (120000.0 * 0.3048) ) {
-		dispRange = 6443 - 82 - (int)((reqRange * 3.2808399) * 40.0 / 1000.0);
-	} else {
-		dispRange = 81 + 1642 - 82 - (int)((reqRange * 0.000539956803*100.0)  * 40.0 / 1000.0);
+	else if (reqRange < (120000.0 * 0.3048))
+	{
+		desRange = 6443.0 - 82.0 - ((reqRange * 3.2808399) * 40.0 / 1000.0);
 	}
-	dispRate  = 2881 - 82 -  (int)(reqRate * 3.2808399 * 40.0 * 100.0 / 1000.0);
+	else
+	{
+		desRange = 81.0 + 1642.0 - 82.0 - ((reqRange * 0.000539956803 * 100.0) * 40.0 / 1000.0);
+	}
+
+	TapeDrive(dispRange, desRange, 500.0, simdt);
+	if (dispRange < 0)
+	{
+		dispRange = 0;
+	}
+	else if (dispRange > 8486)
+	{
+		dispRange = 8486;
+	}
+
+	//Altitude Rate/Range Rate
+
+	//AOH Volume 2: "Range rate of 100 fps can mean rate of 100, 1100, 2100, etc., fps. Also, if rate is between 701 to 999, 1700 to 1999,
+	//etc., fps, the display will read 700 fps and recycle to zero when rate becomes 1000, 2000, etc., fps.
+
+	while (reqRate > 304.8)
+	{
+		reqRate -= 304.8;
+	}
+	while (reqRate < -304.8)
+	{
+		reqRate += 304.8;
+	}
+
+	desRate = 2881.0 - 82.0 + (reqRate * 3.2808399 * 40.0 * 100.0 / 1000.0);
+	TapeDrive(dispRate, desRate, 500.0, simdt);
+	if (dispRate < 0)
+	{
+		dispRate = 0;
+	}
+	else if (dispRate > 5599.0)
+	{
+		dispRate = 5599.0;
+	}
 }
 
-void LEM_RadarTape::SystemTimeStep(double simdt) {
-	if (!IsPowered())
-		return;
+void LEM_RadarTape::TapeDrive(double &Angle, double AngleCmd, double RateLimit, double simdt)
+{
+	double dposcmd, dpos;
 
-	if (ac_source)
-		ac_source->DrawPower(2.0);
+	dposcmd = AngleCmd - Angle;
 
-	if (dc_source)
-		dc_source->DrawPower(2.1);
+	if (abs(dposcmd) > RateLimit * simdt)
+	{
+		dpos = sign(AngleCmd - Angle) * RateLimit * simdt;
+	}
+	else
+	{
+		dpos = dposcmd;
+	}
+	Angle += dpos;
 }
 
 bool LEM_RadarTape::IsPowered()
@@ -3215,6 +3058,30 @@ bool LEM_RadarTape::IsPowered()
 		return false;
 	}
 	return true;
+}
+
+void LEM_RadarTape::SystemTimestep(double simdt) {
+	if (!IsPowered())
+		return;
+
+	if (ac_source)
+		ac_source->DrawPower(2.0);
+
+	if (dc_source)
+	{
+		if (PowerSignalMonOn())
+		{
+			dc_source->DrawPower(2.1 + 0.5);
+		}
+		else
+		{
+			dc_source->DrawPower(2.1);
+		}
+	}
+
+	lem->lca.Num_Override_20_110VAC_Output.DrawPower(1.0 * lem->lca.Num_Override_20_110VAC_Output.Voltage() / 115.0); // Either range rate or altitude rate light will be lit
+
+	//sprintf(oapiDebugString(), "SimTime %1f LGC Alt Time %.5f LGC AltRate Time %.5f AGS Alt Time %.5f AGS AltRate Time %.5f", oapiGetSimTime(), LGCaltUpdateTime, LGCaltRateUpdateTime, AGSaltUpdateTime, AGSaltRateUpdateTime);
 }
 
 void LEM_RadarTape::SetLGCAltitude(int val) {
@@ -3227,10 +3094,12 @@ void LEM_RadarTape::SetLGCAltitude(int val) {
 	//	pulses = -((~val) & 077777);
 	//}
 	//else {
-		pulses = val & 077777;
+	pulses = val & 077777;
 	//}
 
-	lgc_alt = (2.345*0.3048*pulses);
+	lgc_alt = (2.345 * 0.3048 * pulses);
+
+	LGCaltUpdateTime = oapiGetSimTime();
 }
 
 void LEM_RadarTape::SetLGCAltitudeRate(int val) {
@@ -3240,54 +3109,117 @@ void LEM_RadarTape::SetLGCAltitudeRate(int val) {
 	if (!IsPowered()) { return; }
 
 	if (val & 040000) { // Negative
-		pulses = -((~val) & 077777);
+		pulses = val & 077777;
+		pulses = 040000 - pulses;
 	}
 	else {
 		pulses = val & 077777;
 	}
 
-	lgc_altrate = -(0.5*0.3048*pulses);
+	lgc_altrate = -(0.5 * 0.3048 * pulses);
+
+	LGCaltRateUpdateTime = oapiGetSimTime();
 }
 
-void LEM_RadarTape::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
+void LEM_RadarTape::AGSAltitudeAltitudeRate(int Data) {
+
+	if (!IsPowered()) { return; }
+
+	int DataVal;
+
+	AGSChannelValue40 val = lem->aea.GetOutputChannel(IO_ODISCRETES);
+
+	if (val[AGSAltitude] == 0)
+	{
+		DataVal = Data & 0777777;
+
+		ags_alt = (double)DataVal * ALTSCALEFACTOR;
+
+		AGSaltUpdateTime = oapiGetSimTime();
+	}
+	else if (val[AGSAltitudeRate] == 0)
+	{
+		if (Data & 0400000) { // Negative
+			DataVal = -((~Data) & 0777777);
+			DataVal = -0400000 - DataVal;
+		}
+		else {
+			DataVal = Data & 0777777;
+		}
+
+		ags_altrate = -(double)DataVal * ALTRATESCALEFACTOR;
+
+		AGSaltRateUpdateTime = oapiGetSimTime();
+	}
+}
+
+void LEM_RadarTape::SaveState(FILEHANDLE scn, char *start_str, char *end_str) {
 	oapiWriteLine(scn, start_str);
-	oapiWriteScenario_int(scn, "RDRTAPE_RANGE", dispRange);
+	papiWriteScenario_double(scn, "RDRTAPE_RANGE", dispRange);
 	oapiWriteScenario_float(scn, "RDRTAPE_RATE", dispRate);
 	oapiWriteLine(scn, end_str);
 }
 
-void LEM_RadarTape::LoadState(FILEHANDLE scn,char *end_str){
+void LEM_RadarTape::LoadState(FILEHANDLE scn, char *end_str) {
 	char *line;
 	int value = 0;
+	double lfValue = 0.0;
 	int end_len = strlen(end_str);
 
-	while (oapiReadScenario_nextline (scn, line)) {
+	while (oapiReadScenario_nextline(scn, line)) {
 		if (!strnicmp(line, end_str, end_len))
 			return;
-		if (!strnicmp (line, "RDRTAPE_RANGE", 13)) {
-			sscanf(line + 13, "%d", &value);
-			dispRange = value;
+		if (!strnicmp(line, "RDRTAPE_RANGE", 13)) {
+			sscanf(line + 13, "%lf", &lfValue);
+			dispRange = lfValue;
 		}
-		if (!strnicmp (line, "RDRTAPE_RATE", 12)) {
+		if (!strnicmp(line, "RDRTAPE_RATE", 12)) {
 			sscanf(line + 12, "%d", &value);
 			dispRate = value;
 		}
 	}
 }
 
-void LEM_RadarTape::RenderRange(SURFHANDLE surf, SURFHANDLE tape)
-{
-    oapiBlt(surf,tape,0,0,0, dispRange ,43,163, SURF_PREDEF_CK); 
+void LEM_RadarTape::RenderRange(SURFHANDLE surf) {
+	if (dispRange > 6321.0)
+	{
+		oapiBlt(surf, tape2, 0, 0, 0, (int)(dispRange)-6317, 43, 163, SURF_PREDEF_CK);
+	}
+	else
+	{
+		oapiBlt(surf, tape1, 0, 0, 0, (int)(dispRange), 43, 163, SURF_PREDEF_CK);
+	}
 }
 
-void LEM_RadarTape::RenderRate(SURFHANDLE surf, SURFHANDLE tape)
+void LEM_RadarTape::RenderRate(SURFHANDLE surf)
 {
-    oapiBlt(surf,tape,0,0,42, dispRate ,35,163, SURF_PREDEF_CK); 
+	oapiBlt(surf, tape1, 0, 0, 42, (int)(dispRate), 35, 163, SURF_PREDEF_CK);
 }
 
-double LEM_RR::GetAntennaTempF(){
+void LEM_RadarTape::RenderRangeVC(SURFHANDLE surf, SURFHANDLE surf1a, SURFHANDLE surf1b, SURFHANDLE surf2, int TexMul) {
+	if (dispRange > 6321.0)
+	{
+		oapiBlt(surf, surf2, 0, 0, 0, (int)(dispRange)*TexMul - 6317 * TexMul, 43 * TexMul, 163 * TexMul, SURF_PREDEF_CK);
+	}
+	else if (dispRange > 3181.0)
+	{
+		oapiBlt(surf, surf1b, 0, 0, 0, (int)(dispRange)*TexMul - 3026 * TexMul, 43 * TexMul, 163 * TexMul, SURF_PREDEF_CK);
+	}
+	else
+	{
+		oapiBlt(surf, surf1a, 0, 0, 0, (int)(dispRange)*TexMul, 43 * TexMul, 163 * TexMul, SURF_PREDEF_CK);
+	}
+}
 
-	return(0);
+void LEM_RadarTape::RenderRateVC(SURFHANDLE surf, SURFHANDLE surf1a, SURFHANDLE surf1b, int TexMul)
+{
+	if (dispRate > 3181.0) {
+
+		oapiBlt(surf, surf1b, 0, 0, 42 * TexMul, (int)(dispRate)*TexMul - 3026 * TexMul, 35 * TexMul, 163 * TexMul, SURF_PREDEF_CK);
+	}
+	else {
+		oapiBlt(surf, surf1a, 0, 0, 42 * TexMul, (int)(dispRate)*TexMul, 35 * TexMul, 163 * TexMul, SURF_PREDEF_CK);
+	}
 }
 
 //Cross Pointer
@@ -3295,21 +3227,57 @@ double LEM_RR::GetAntennaTempF(){
 CrossPointer::CrossPointer()
 {
 	lem = NULL;
-	rateErrMonSw = NULL;
 	scaleSwitch = NULL;
 	dc_source = NULL;
-	vel_x = 0;
-	vel_y = 0;
+	ltg_source = NULL;
+	vel_x = display_vel_x = callout_x = 0;
+	vel_y = display_vel_y = callout_y = 0;
 	lgc_forward = 0;
 	lgc_lateral = 0;
+	anim_xpointerx = -1;
+	anim_xpointery = -1;
+	xvector = _V(0, 0, 0);
+	yvector = _V(0, 0, 0);
+	grpX = 0;
+	grpY = 0;
+	xtrans = ytrans = NULL;
+
+	RateErrorLtRelay = NULL;
+	ModeSelAGSLtRelay = NULL;
+
+	RateErrorDispRelay = NULL;
+	ModeSelLRDispRelay = NULL;
+	ModeSelAGSDispRelay = NULL;
+
+	ElevRt = false;
+	AzRt = false;
+	LatVel = false;
+	FwdVel = false;
+	X01 = false;
+	X10 = false;
 }
 
-void CrossPointer::Init(LEM *s, e_object *dc_src, ToggleSwitch *scaleSw, ToggleSwitch *rateErrMon)
+CrossPointer::~CrossPointer()
+{
+	if (xtrans) delete xtrans;
+	if (ytrans) delete ytrans;
+}
+
+void CrossPointer::Init(LEM *s, e_object *dc_src, e_object *ltg, ToggleSwitch *scaleSw, bool *ltgRly, bool *dispRly)
 {
 	lem = s;
 	dc_source = dc_src;
+	ltg_source = ltg;
 	scaleSwitch = scaleSw;
-	rateErrMonSw = rateErrMon;
+
+	//Lighting relays
+	RateErrorLtRelay = ltgRly;
+	ModeSelAGSLtRelay = lem->Panel2RelayBox.Get9K34A();
+
+	//Display relays
+	RateErrorDispRelay = dispRly;
+	ModeSelLRDispRelay = lem->Panel2RelayBox.Get9K29B();
+	ModeSelAGSDispRelay = lem->Panel2RelayBox.Get9K34B();
 }
 
 bool CrossPointer::IsPowered()
@@ -3320,27 +3288,34 @@ bool CrossPointer::IsPowered()
 	return true;
 }
 
-void CrossPointer::SystemTimeStep(double simdt)
+double CrossPointer::GetDimmableLightsLit()
 {
-	if (IsPowered() && dc_source)
-		dc_source->DrawPower(8.0);  // take DC power
+	double lights_lit = 0.0;
+	if (ElevRt) lights_lit += 1.0;
+	if (AzRt) lights_lit += 1.0;
+	if (LatVel) lights_lit += 1.0;
+	if (FwdVel) lights_lit += 1.0;
+	if (X01) lights_lit += 1.0;
+	if (X10) lights_lit += 1.0;
+	return lights_lit;
 }
 
-void CrossPointer::TimeStep(double simdt)
+void CrossPointer::Timestep(double simdt)
 {
 	if (!IsPowered())
 	{
 		vel_x = 0;
 		vel_y = 0;
+		UpdateDisplayValues(simdt);
 		return;
 	}
 
-	if (rateErrMonSw->IsUp()) //Rendezvous Radar
+	if (!(*RateErrorDispRelay)) //Rendezvous Radar
 	{
 		if (lem->RR.IsPowered())
 		{
-			vel_x = lem->RR.GetRadarTrunnionVel()*1000.0;
-			vel_y = lem->RR.GetRadarShaftVel()*1000.0;
+			vel_x = lem->RR.GetRadarShaftVel() * 1000.0;
+			vel_y = lem->RR.GetRadarTrunnionVel() * 1000.0;
 		}
 		else
 		{
@@ -3352,12 +3327,18 @@ void CrossPointer::TimeStep(double simdt)
 	{
 		double vx = 0, vy = 0;
 
-		if (lem->ModeSelSwitch.IsUp()) //Landing Radar
+		if (*ModeSelLRDispRelay) //Landing Radar
 		{
 			if (lem->LR.IsVelocityDataGood())
 			{
 				vx = lem->LR.rate[2] * 0.3048;
 				vy = lem->LR.rate[1] * 0.3048;
+
+				//Apollo 15 and later had this inversed
+				if (lem->pMission->GetCrossPointerReversePolarity())
+				{
+					vy *= -1.0;
+				}
 			}
 			else
 			{
@@ -3365,18 +3346,28 @@ void CrossPointer::TimeStep(double simdt)
 				vy = 0;
 			}
 		}
-		else if (lem->ModeSelSwitch.IsCenter())	//PGNS
-		{
-			vx = lgc_forward*0.3048;
-			vy = lgc_lateral*0.3048;
-		}
-		else //AGS
+		else if (*ModeSelAGSDispRelay) //AGS
 		{
 			vx = 0;
-			vy = 0;
+			vy = lem->aea.GetLateralVelocity() * 0.3048;
 		}
-		vel_x = vx / 0.3048 * 20.0 / 200.0;
-		vel_y = vy / 0.3048 * 20.0 / 200.0;
+		else	//PGNS
+		{
+			lgc_forward = 0.5571 * (double)lem->scdu.GetAltOutput();
+			lgc_lateral = 0.5571 * (double)lem->tcdu.GetAltOutput();
+
+			vx = lgc_forward * 0.3048;
+			vy = lgc_lateral * 0.3048;
+
+			//Apollo 15 and later had this inversed
+			if (lem->pMission->GetCrossPointerReversePolarity())
+			{
+				vy *= -1.0;
+			}
+		}
+
+		vel_x = callout_x = vx / 0.3048 * 20.0 / 200.0;
+		vel_y = callout_y = vy / 0.3048 * 20.0 / 200.0;
 	}
 
 	//10 times finer scale
@@ -3387,894 +3378,127 @@ void CrossPointer::TimeStep(double simdt)
 	}
 
 	//The output scaling is 20 for full deflection.
+	UpdateDisplayValues(simdt);
+
+	if (!(*RateErrorLtRelay))
+	{
+		ElevRt = true;
+		AzRt = true;
+		LatVel = false;
+		FwdVel = false;
+
+		if (scaleSwitch->IsUp())
+		{
+			X01 = false;
+			X10 = false;
+		}
+		else
+		{
+			X01 = true;
+			X10 = false;
+		}
+	}
+	else
+	{
+		ElevRt = false;
+		AzRt = false;
+		LatVel = true;
+
+		if (!(*ModeSelAGSLtRelay))
+		{
+			FwdVel = true;
+		}
+		else
+		{
+			FwdVel = false;
+		}
+
+		if (scaleSwitch->IsUp())
+		{
+			X01 = false;
+			X10 = true;
+		}
+		else
+		{
+			X01 = false;
+			X10 = false;
+		}
+	}
+	//sprintf(oapiDebugString(), "9K32B/9K30B: %d 9K34A: %d 9K32A/9K30A: %d 9K29B %d 9K34B %d", *RateErrorLtRelay, *ModeSelAGSLtRelay, *RateErrorDispRelay, *ModeSelLRDispRelay, *ModeSelAGSDispRelay);
+}
+
+void CrossPointer::SystemTimestep(double simdt)
+{
+	if (IsPowered() && dc_source)
+	{
+		dc_source->DrawPower(8.0);  // Crosspointer power
+	}
+
+	ltg_source->DrawPower(GetDimmableLightsLit() * 0.5 * (ltg_source->Voltage() / 115.0)); //Assumes 0.5W per lamp, needs to be checked
+
+	//sprintf(oapiDebugString(), "Lit: %1f Elev: %d Az %d Lat %d Fwd %d X0.1 %d X10 %d", GetDimmableLightsLit(), ElevRt, AzRt, LatVel, FwdVel, X01, X10);
 }
 
 void CrossPointer::GetVelocities(double &vx, double &vy)
 {
-	vx = vel_x;
-	vy = vel_y;
+	vx = display_vel_x;
+	vy = display_vel_y;
 }
 
-void CrossPointer::SetForwardVelocity(int val, ChannelValue ch12) {
-
-	int pulses;
-	ChannelValue val12;
-	val12 = ch12;
-
-	if (!IsPowered()) { return; }
-
-	if (val & 040000) { // Negative
-		pulses = -((~val) & 077777);
-	}
-	else {
-		pulses = val & 077777;
-	}
-	if (val12[EnableRRCDUErrorCounter]) {
-		lgc_forward = (0.5571*pulses);
-	}
-}
-
-void CrossPointer::SetLateralVelocity(int val, ChannelValue ch12) {
-
-	int pulses;
-	ChannelValue val12;
-	val12 = ch12;
-
-	if (!IsPowered()) { return; }
-
-	if (val & 040000) { // Negative
-		pulses = -((~val) & 077777);
-	}
-	else {
-		pulses = val & 077777;
-	}
-	if (val12[EnableRRCDUErrorCounter]) {
-		lgc_lateral = (0.5571*pulses);
-	}
-}
-
-// CWEA 
-
-LEM_CWEA::LEM_CWEA(){
-	lem = NULL;	
-	CabinLowPressLt = 0;
-	WaterWarningDisabled = 0;
-}
-
-void LEM_CWEA::Init(LEM *s){
-	int row=0,col=0;
-	while(col < 8){
-		while(row < 5){
-			LightStatus[row][col] = 0;
-			row++;
-		}
-		row = 0; col++;
-	}
-	lem = s;
-}
-
-void LEM_CWEA::TimeStep(double simdt){
-	ChannelValue val11;
-	ChannelValue val13;
-	ChannelValue val30;
-	ChannelValue val33;		
-
-	if(lem == NULL){ return; }
-	val11 = lem->agc.GetOutputChannel(011);
-	val13 = lem->agc.GetOutputChannel(013);
-	val30 = lem->agc.GetInputChannel(030);
-	val33 = lem->agc.GetInputChannel(033);
-
-	// 6DS2 ASC PROP LOW
-	// Pressure of either ascent helium tanks below 2773 psia prior to staging, - This reason goes out when stage deadface opens.
-	// Blanket pressure in fuel or oxi lines at the bi-propellant valves of the ascent stage below 120 psia
-	LightStatus[1][0] = 1;
-
-	// 6DS3 HI/LO HELIUM REG OUTLET PRESS
-	// Enabled by DES ENG "ON" command. Disabled by stage deadface open.
-	// Pressure in descent helium lines downstream of the regulators is above 260 psia or below 220 psia.
-	LightStatus[2][0] = 0; // Default
-	if(lem->DPS.thrustOn){ // This should be forced off at staging
-		if(lem->DPS.HePress[1] > 260 || lem->DPS.HePress[1] < 220){
-			LightStatus[2][0] = 1;
-		}
-	}
-
-	// 6DS4 DESCENT PROPELLANT LOW
-	// On if fuel/oxi in descent stage below 2 minutes endurance @ 25% power prior to staging.
-	// (This turns out to be 5.6%)
-	// Master Alarm and Tone are disabled if this is active.
-	if(lem->stage < 2 && lem->GetPropellantMass(lem->ph_Dsc) < 190.305586){
-		LightStatus[3][0] = 1;
-	}else{
-		LightStatus[3][0] = 0;
-	}
-
-	// 6DS6 CES AC VOLTAGE FAILURE
-	// Either CES AC voltage (26V or 28V) out of tolerance.
-	// This power is provided by the ATCA main power supply and spins the RGAs and operate the AEA reference.
-	// Disabled by Gyro Test Control in POS RT or NEG RT position.
-	if(lem->SCS_ATCA_CB.Voltage() > 24 || lem->GyroTestRightSwitch.GetState() != THREEPOSSWITCH_CENTER){
-		LightStatus[0][1] = 0;
-	}else{ 
-		LightStatus[0][1] = 1;
-	}
-
-	// 6DS7 CES DC VOLTAGE FAILURE
-	// Any CES DC voltage out of tolerance.
-	// All of these are provided by the ATCA main power supply.
-	// Disabled by Gyro Test Control in POS RT or NEG RT position.
-	if(lem->SCS_ATCA_CB.Voltage() > 24 || lem->GyroTestRightSwitch.GetState() != THREEPOSSWITCH_CENTER){
-		LightStatus[1][1] = 0;
-	}else{
-		LightStatus[1][1] = 1;
-	}
-
-	// 6DS8 AGS FAILURE
-	// On when any AGS power supply signals a failure, when AGS raises failure signal, or ASA heater fails.
-	// Disabled when AGS status switch is OFF.
-	// FIXME: Finish this!
-	if(lem->AGSOperateSwitch.GetState() == THREEPOSSWITCH_DOWN){
-		LightStatus[2][1] = 0;
-	}else{
-		LightStatus[2][1] = 1;
-	}
-
-	// 6DS9 LGC FAILURE
-	// On when any LGC power supply signals a failure, scaler fails, LGC restarts, counter fails, or LGC raises failure signal.
-	// Disabled by Guidance Control switch in AGS position.
-	if((val13[TestAlarms] || val33[LGC] || val33[OscillatorAlarm]) && lem->GuidContSwitch.GetState() == TOGGLESWITCH_UP){
-		LightStatus[3][1] = 1;
-	}else{
-		LightStatus[3][1] = 0;
-	}
-
-	// 6DS10 ISS FAILURE
-	// On when ISS power supply fails, PIPA fails while main engine thrusting, gimbal servo fails, CDU fails.
-	// Disabled by Guidance Control switch in AGS position.
-	if ((val11[ISSWarning] || val33[PIPAFailed] || val30[IMUCDUFailure] || val30[IMUFailure]) && lem->GuidContSwitch.GetState() == TOGGLESWITCH_UP){
-		LightStatus[4][1] = 1;
-	}else{
-		LightStatus[4][1] = 0;
-	}
-
-	// 6DS11 RCS TCA WARNING
-	// RCS fire command exists with no resulting chamber pressure,
-	// chamber pressure present when no fire command exists,
-	// opposing colinear jets on simultaneously
-	// Disabled when failing TCA isol valve closes.
-	// FIXME: Implement this test.
-	LightStatus[0][2] = 0;
-
-	// 6DS12 RCS A REGULATOR FAILURE
-	// 6DS13 RCS B REGULATOR FAILURE
-	// RCS helium line pressure above 205 pisa or below 165 psia. Disabled when main shutoff solenoid valves close.
-	LightStatus[1][2] = 1;
-	LightStatus[2][2] = 1;
-
-	// 6DS14 DC BUS VOLTAGE FAILURE
-	// On when CDR or SE DC bus below 26.5 V.
-	if(lem->CDRs28VBus.Voltage() < 26.5 || lem->LMPs28VBus.Voltage() < 26.5){
-		LightStatus[3][2] = 1;
-	}else{
-		LightStatus[3][2] = 0;
-	}
-
-	// 6DS16 CABIN LOW PRESSURE WARNING
-	// On when cabin pressure below 4.15 psia (+/- 0.3 psia)
-	// Off when cabin pressure above 4.65 psia (+/- 0.25 psia)
-	// Disabled when both Atmosphere Revitalization Section Pressure Regulator Valves in EGRESS or CLOSE position.
-	if(lem->ecs.Cabin_Press < 4.15){
-		CabinLowPressLt = 1;
-	}
-	if(lem->ecs.Cabin_Press > 4.65 && CabinLowPressLt){
-		CabinLowPressLt = 0;
-	}
-	// FIXME: Need to check valve when enabled
-	if(CabinLowPressLt){
-		LightStatus[0][3] = 1;
-	}else{
-		LightStatus[0][3] = 0;
-	}
-
-	// 6DS17 SUIT/FAN LOW PRESSURE WARNING
-	// On when suit pressure below 3.12 psia or #2 suit circulation fan fails.
-	// Suit fan failure alarm disabled when Suit Fan DP Control CB is open.
-	// FIXME: IMPLEMENT #2 SUIT CIRC FAN TEST
-	if(lem->ECS_SUIT_FAN_DP_CB.GetState() == 0 && lem->ecs.Suit_Press < 3.12){
-		LightStatus[1][3] = 1;
-	}
-
-	// 6DS21 HIGH HELIUM REGULATOR OUTLET PRESSURE CAUTION
-	// On when helium pressure downstream of regulators in ascent helium lines above 220 psia.
-	if(lem->APS.HePress[1] > 220){
-		LightStatus[0][4] = 1;
-	}else{
-		LightStatus[0][4] = 0;
-	}
-
-	// 6DS22 ASCENT PROPELLANT LOW QUANTITY CAUTION
-	// On when less than 10 seconds of ascent propellant/oxidizer remains.
-	// Disabled when ascent engine is not firing.
-	// FIXME: This test probably used a fixed setpoint instead of division. Investigate.
-	if(lem->APS.thrustOn && lem->GetPropellantFlowrate(lem->ph_Asc) > 0 && (lem->GetPropellantMass(lem->ph_Asc)/lem->GetPropellantFlowrate(lem->ph_Asc) < 10)){
-		LightStatus[1][4] = 1;
-	}else{
-		LightStatus[1][4] = 0;
-	}
-
-	// 6DS23 AUTOMATIC GIMBAL FAILURE CAUTION
-	// On when difference in commanded and actual descent engine trim position is detected.
-	// Enabled when descent engine armed and engine gimbal switch is enabled.
-	// Disabled by stage deadface open.
-	if (lem->stage < 2 && (abs(lem->DPS.pitchGimbalActuator.GetPosition()) >= 6.0 || abs(lem->DPS.rollGimbalActuator.GetPosition()) >= 6.0))
-	{
-		LightStatus[2][4] = 1;
-	}
-	else
-	{
-		LightStatus[2][4] = 0;
-	}
-
-	// 6DS26 INVERTER FAILURE CAUTION
-	// On when AC bus voltage below 112V or frequency below 398hz or above 402hz.
-	// Disabled when AC Power switch is off.
-	if(lem->EPSInverterSwitch.GetState() != THREEPOSSWITCH_DOWN){
-		if(lem->ACBusA.Voltage() < 112 || lem->ACBusB.Voltage() < 112){
-			LightStatus[0][5] = 1;
-		}else{
-			LightStatus[0][5] = 0;
-		}
-	}else{
-		LightStatus[0][5] = 0;
-	}
-
-	// 6DS27 BATTERY FAILURE CAUTION
-	// On when over-current, reverse-current, or over-temperature condition occurs in any ascent or descent battery.
-	// Disabled if affected battery is turned off.
-	// FIXME: We'll ignore this for now.
-	LightStatus[1][5] = 0;
-
-	// 6DS28 RENDEZVOUS RADAR DATA FAILURE CAUTION
-	// On when RR indicates Data-Not-Good.
-	// Disabled when RR mode switch is not set to AUTO TRACK.
-	if(lem->RendezvousRadarRotary.GetState() != 0){
-		LightStatus[2][5] = 0;
-	}else{
-		LightStatus[2][5] = 1;
-	}
-
-	// 6DS29 LANDING RADAR was not present on LM-7 thru LM-9!
-	LightStatus[3][5] = 2;
-
-	// 6DS30 PRE-AMPLIFIER POWER FAILURE CAUTION
-	// On when either ATCA solenoid driver power supply fails.
-	// Disabled by stage deadface open or Abort PB press.
-	LightStatus[4][5] = 0;
-	if(lem->GuidContSwitch.GetState() == TOGGLESWITCH_UP && lem->CDR_SCS_ATCA_CB.Voltage() < 24){ LightStatus[4][5] = 1; }
-	if(lem->GuidContSwitch.GetState() == TOGGLESWITCH_DOWN && lem->SCS_ATCA_AGS_CB.Voltage() < 24){ LightStatus[4][5] = 1; }
-	// FIXME: Handle stage DF and abort PB disables
-
-	// 6DS31 EDS RELAY FAILURE
-	// On when any EDS relay fails.
-	// Failures of stage relays disabled when stage relay switch in RESET position.
-	// Disabled when MASTER ARM is ON or if ABORT STAGE commanded.
-	// FIXME: We'll ignore this for now.
-	LightStatus[0][6] = 0;
-
-	// 6DS32 RCS FAILURE CAUTION
-	// On when helium pressure in either RCS system below 1700 psia.
-	// Disabled when RCS TEMP/PRESS MONITOR switch in HELIUM position.
-	LightStatus[1][6] = 0;
-	if(lem->TempPressMonRotary.GetState() != 0){
-		LightStatus[1][6] = 1;
-	}
-
-	// 6DS33 HEATER FAILURE CAUTION
-	// On when:
-	// S-Band Antenna Electronic Drive Assembly < -64.08F or > 153.63F
-	// RR Assembly < -57.07F or > 147.69F
-	// LR Assembly < -19.26F or > 147.69F
-	// Disabled when Temperature Monitor switch selects affected assembly.
-	LightStatus[2][6] = 0;
-	if(lem->TempMonitorRotary.GetState() != 6 && (lem->SBandSteerable.GetAntennaTempF() < -64.08 || lem->SBandSteerable.GetAntennaTempF() > 153.63)){
-		LightStatus[2][6] = 1;
-	}
-	if(lem->TempMonitorRotary.GetState() != 0 && (lem->RR.GetAntennaTempF() < -57.07 || lem->RR.GetAntennaTempF() > 147.60)){
-		LightStatus[2][6] = 1;
-	}
-	if(lem->TempMonitorRotary.GetState() != 1 && (lem->LR.GetAntennaTempF() < -19.27 || lem->LR.GetAntennaTempF() > 147.60)){
-		LightStatus[2][6] = 1;
-	}
-
-	// 6DS34 CWEA POWER FAILURE CAUTION
-	// On when any CWEA power supply indicates failure.
-	// Not dimmable. Master Alarm associated with this failure cannot be silenced.
-	// FIXME: We'll ignore this for now.
-	LightStatus[3][6] = 0;
-
-	// 6DS36 ECS FAILURE CAUTION
-	// On when:
-	// Glycol Pump Failure
-	// CO2 Partial Pressure > 7.6mm
-	// Water Separator Failure
-	// Suit Fan #1 Failure
-	// Off when (in order of failure):
-	// Glycol pump pressure restored by selection of pump 2, or selecting INST(SEC) if #2 has failed
-	// Restoration of normal CO2 pressure
-	// Restoration of normal water separator speed
-	// Selection of #2 suit fan
-	LightStatus[0][7] = 1;
-
-	// 6DS37 OXYGEN QUANTITY CAUTION
-	// On when:
-	// < 135 psia in descent oxygen tank, or Less than full (<682.4 / 681.6 psia) ascent oxygen tanks, WHEN NOT STAGED
-	// Less than 99.6 psia in ascent oxygen tank #1
-	// Off by positioning O2/H20 QTY MON switch to CWEA RESET position.
-	LightStatus[1][7] = 0;
-	if(lem->stage < 2 && (lem->ecs.Asc_Oxygen[0] < 2.43 || lem->ecs.Asc_Oxygen[1] < 2.43)){ LightStatus[1][7] = 1; }
-	if(lem->stage < 2 && (lem->ecs.DescentOxyTankPressure(0) < 135 || lem->ecs.DescentOxyTankPressure(1) < 135)){ LightStatus[1][7] = 1; }
-	if(lem->ecs.AscentOxyTankPressure(0) < 99.6){ LightStatus[1][7] = 1; }
-
-	// 6DS38 GLYCOL FAILURE CAUTION
-	// On when glycol qty low in primary coolant loop or primary loop glycol temp @ water evap outlet > 49.98F
-	// Disabled by Glycol Pump to INST(SEC) position
-	LightStatus[2][7] = 1;
-
-	// 6DS39 WATER QUANTITY CAUTION
-	// On when:
-	// NOT STAGED: Descent water tank < 10% or less than full in either ascent tank
-	// Unequal levels in either ascent tank
-	// Off by positioning O2/H20 QTY MON switch to CWEA RESET position.
-	LightStatus[3][7] = 0;
-	if(WaterWarningDisabled == 0){
-		if(lem->stage < 2 && (lem->ecs.Des_Water[0] < 33 || lem->ecs.Des_Water[1] < 33)){ LightStatus[3][7] = 1; }
-		if(lem->stage < 2 && (lem->ecs.Asc_Water[0] < 42.5 || lem->ecs.Asc_Water[1] < 42.5)){ LightStatus[3][7] = 1; }
-		if((int)lem->ecs.Asc_Water[0] != (int)lem->ecs.Asc_Water[1]){ LightStatus[3][7] = 1; }
-	}
-	if(lem->QtyMonRotary.GetState() == 0 && LightStatus[3][7] != 0){
-		WaterWarningDisabled = 1;
-	}
-
-	// 6DS40 S-BAND RECEIVER FAILURE CAUTION
-	// On when AGC signal lost.
-	// Off when Range/TV function switch to OFF/RESET
-	// Disabled when Range/TV switch is not in TV/CWEA ENABLE position
-	LightStatus[4][7] = 0;
-	if(lem->SBandRangeSwitch.GetState() == THREEPOSSWITCH_DOWN){
-		LightStatus[4][7] = 1;
-	}
-
-	// RendezVous Radar Caution
-
-	LightStatus[2][5]=0;
-	if(lem->RendezvousRadarRotary.GetState()==0 && lem->RR.IsRadarDataGood() == 0 ) {
-		LightStatus[2][5]=1;
-	}
-	// CWEA TEST SWITCH FUNCTIONALITY
-	if(lem->LTG_MASTER_ALARM_CB.Voltage() > 0){
-		switch(lem->LampToneTestRotary.GetState()){
-			case 0: // OFF
-			case 7: // OFF
-			default:
-				break;
-			case 1: // ALARM/TONE
-				// Light MASTER ALARM and sound tone
-				// FIXME: IMPLEMENT THIS
-				break;
-			case 2: // C/W 1
-				// Light Panel 1 first bank warning lamps
-				LightStatus[0][0] = 1; LightStatus[1][0] = 1; LightStatus[2][0] = 1; LightStatus[3][0] = 1; LightStatus[4][0] = 1;
-				LightStatus[0][1] = 1; LightStatus[1][1] = 1; LightStatus[2][1] = 1; LightStatus[3][1] = 1; LightStatus[4][1] = 1;
-				break;
-			case 3: // ENG PB & C/W 2
-				// Light engine START/STOP lights and Panel 1 second bank warning lamps
-				LightStatus[0][2] = 1; LightStatus[1][2] = 1; LightStatus[2][2] = 1; LightStatus[3][2] = 1; LightStatus[4][2] = 1;
-				LightStatus[0][3] = 1; LightStatus[1][3] = 1; LightStatus[2][3] = 1; LightStatus[3][3] = 1; LightStatus[4][3] = 1;
-				break;
-			case 4: // C/W 3
-				// Light Panel 2 first bank warning lamps;
-				LightStatus[0][4] = 1; LightStatus[1][4] = 1; LightStatus[2][4] = 1; LightStatus[3][4] = 1; LightStatus[4][4] = 1;
-				LightStatus[0][5] = 1; LightStatus[1][5] = 1; LightStatus[2][5] = 1; /* LightStatus[3][5] = 1; */ LightStatus[4][5] = 1; // LDG RDR lamp only for LM10+
-				break;
-			case 5: // C/W 4
-				// Light Panel 2 second bank warning lamps;
-				LightStatus[0][6] = 1; LightStatus[1][6] = 1; LightStatus[2][6] = 1; LightStatus[3][6] = 1; LightStatus[4][6] = 1;
-				LightStatus[0][7] = 1; LightStatus[1][7] = 1; LightStatus[2][7] = 1; LightStatus[3][7] = 1; LightStatus[4][7] = 1;
-				break;
-			case 6: // COMPNT
-				// Light component caution and Lunar Contact lights
-				// FIXME: IMPLEMENT THIS
-				break;
-		}
-	}
-}	
-
-void LEM_CWEA::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
-
-}
-
-void LEM_CWEA::LoadState(FILEHANDLE scn,char *end_str){
-
-}
-
-void LEM_CWEA::RedrawLeft(SURFHANDLE sf, SURFHANDLE ssf){
-	int row=0,col=0,dx=0,dy=0;
-	while(col < 4){
-		switch(col){
-			case 0:
-				dx = 0; break;
-			case 1:
-				dx = 71; break;
-			case 2:
-				dx = 167; break;
-			case 3:
-				dx = 238; break;
-		}
-		while(row < 5){
-			if(LightStatus[row][col] == 1 && lem->INST_CWEA_CB.Voltage() > 24){
-				dy=134;
-			}else{
-				dy=7;
-			}
-			if(LightStatus[row][col] == 2){
-				// Special Hack: This Lamp Doesn't Exist
-				oapiBlt(sf, ssf, 8+dx, 7+(row*23), 8, 7, 67, 19);
-			}else{
-				oapiBlt(sf, ssf, 8+dx, 7+(row*23), 8+dx, dy+(row*23), 67, 19);
-			}
-			row++;
-		}
-		row = 0; col++;
-	}
-}
-
-void LEM_CWEA::RedrawRight(SURFHANDLE sf, SURFHANDLE ssf){
-	int row=0,col=0,dx=0,dy=0;
-	while(col < 4){
-		switch(col){
-			case 0:
-				dx = 0; break;
-			case 1:
-				dx = 71; break;
-			case 2:
-				dx = 146; break;
-			case 3:
-				dx = 217; break;
-		}
-		while(row < 5){
-			if(LightStatus[row][col+4] == 1 && lem->INST_CWEA_CB.Voltage() > 24){
-				dy = 134;
-			}else{
-				dy = 7;
-			}
-			if(LightStatus[row][col+4] == 2){
-				// Special Hack: This Lamp Doesn't Exist
-				oapiBlt(sf, ssf, 8+dx, 7+(row*23), 8, 7, 67, 19);
-			}else{
-				oapiBlt(sf, ssf, 8+dx, 7+(row*23), 330+dx, dy+(row*23), 67, 19);
-			}
-			row++;
-		}
-		row = 0; col++;
-	}
-}
-
-// Environmental Control System
-LEM_ECS::LEM_ECS()
+void CrossPointer::SetDirection(const VECTOR3 &xvec, const VECTOR3 &yvec)
 {
-	lem = NULL;	
-	// Initialize
-	Asc_Oxygen[0] = 2.43; Asc_Oxygen[1] = 2.43;
-	Des_Oxygen[0] = 48.01; Des_Oxygen[1] = 48.01;
-	Asc_Water[0] = 42.5; Asc_Water[1] = 42.5;
-	Des_Water[0] = 333; Des_Water[1] = 333;
-	Primary_CL_Glycol_Press[0] = 0; Primary_CL_Glycol_Press[1] = 0; // Zero this, system will fill from accu
-	Secondary_CL_Glycol_Press[0] = 0; Secondary_CL_Glycol_Press[1] = 0; // Zero this, system will fill from accu
-	Primary_CL_Glycol_Temp[0] = 40; Primary_CL_Glycol_Temp[1] = 0; // 40 in the accu, 0 other side of the pump
-	Secondary_CL_Glycol_Temp[0] = 40; Secondary_CL_Glycol_Temp[1] = 0; // 40 in the accu, 0 other side of the pump
-	Primary_Glycol_Accu = 46; // Cubic inches of coolant
-	Secondary_Glycol_Accu = 46; // Cubic inches of coolant
-	Primary_Glycol = 0;
-	Secondary_Glycol = 0;
-	// Open valves as would be for IVT
-	Des_O2 = 1; 
-	Des_H2O_To_PLSS = 1;
-	Cabin_Repress = 2; // Auto
-	// For simplicity's sake, we'll use a docked LM as it would be at IVT, at first docking the LM is empty!
-	Cabin_Press = 4.8; Cabin_Temp = 55; Cabin_CO2 = 1;
-	Suit_Press = 4.8; Suit_Temp = 55; Suit_CO2 = 1;
+	xvector = xvec;
+	yvector = yvec;
 }
 
-void LEM_ECS::Init(LEM *s){
-	lem = s;	
-}
-
-void LEM_ECS::TimeStep(double simdt){
-	if(lem == NULL){ return; }
-	// **** Atmosphere Revitalization Section ****
-	// First, get air from the suits and/or the cabin into the system.
-	// Second, remove oxygen for and add CO2 from the crew.
-	// Third, remove CO2 from the air and simulate the reaction in the LiOH can
-	// Fourth, use the fans to move the resulting air through the suits and/or the cabin.
-	// Fifth, use the heat exchanger to move heat from the air to the HTS if enabled (emergency ops)
-	// Sixth, use the water separators to remove water from the air and add it to the WMS and surge tank.
-	// Seventh, use the OSCPCS to add pressure if required
-	// Eighth, use the regenerative heat exchanger to add heat to the air if required
-	// Ninth and optionally, simulate the system behavior if a PGA failure is detected.
-	// Tenth, simulate the LCG water movement operation.
-
-	// **** Oxygen Supply and Cabin Pressure Control Section ****
-	// Simple, move air from tanks to the cabin as required, and move air from the cabin to space as required.
-
-	// **** Water Management Section ****
-	// Also relatively simple, move water from tanks to the HTS / crew / etc as required.
-
-	// **** Heat Transport Section ****
-	// First, operate pumps to move glycol/water through the loops.
-	// Second, move heat from the equipment to the glycol.
-	// Third, move heat from the glycol to the sublimators.
-	// Fourth, vent steam from the sublimators overboard.
-}
-
-void LEM_ECS::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
-
-}
-
-void LEM_ECS::LoadState(FILEHANDLE scn,char *end_str){
-
-}
-
-double LEM_ECS::AscentOxyTankPressure(int tank){
-	// 2.43 is a full tank, at 840 psia.
-	// 0.14 is an empty tank, at 50 psia.
-	// So 790 psia and 2.29 pounds of oxygen.
-	// That's 344.9781659388646 psia per pound
-	return(344.9781659388646*Asc_Oxygen[tank]);
-}
-
-double LEM_ECS::DescentOxyTankPressure(int tank){
-	// 48.01 is a full tank, at 2690 psia.
-	// 0.84 is an empty tank, at 50 psia.
-	// So 2640 psia and 47.17 pounds of oxygen.
-	// That's 55.96777612889548 psia per pound
-	return(55.96777612889548*Des_Oxygen[tank]);
-}
-
-// Descent Propulsion System
-LEM_DPS::LEM_DPS(THRUSTER_HANDLE *dps) :
-	dpsThruster(dps) {
-	lem = NULL;	
-	thrustOn = 0;
-	thrustOff = 0;
-	engArm = 0;
-	HePress[0] = 0; HePress[1] = 0;
-	thrustcommand = 0;
-}
-
-void LEM_DPS::Init(LEM *s){
-	lem = s;
-	HePress[0] = 240; 
-	HePress[1] = 240;
-}
-
-void LEM_DPS::TimeStep(double simt, double simdt){
-	if(lem == NULL){ return; }
-
-	//Descent Engine Command Override. If DECA power goes of, DPS stays running. No signal to throttle and GDAs though. So get power back quickly or abort.
-	if (lem->EngineDescentCommandOverrideSwitch.IsUp())
-	{
-		thrustOn = true;
-	}
-
-	if (lem->stage < 2 && dpsThruster[0]) {
-		//Only start/throttle engine with armed signal, thrustOn signal, thrustOff signal off. If DECA goes off, then no engine arm signal comes through from the DECA. But it's armed anyway.
-		if (engArm)
-		{
-			if (thrustOn == true && thrustOff == false)
-			{
-				lem->SetThrusterLevel(dpsThruster[0], thrustcommand);
-				lem->SetThrusterLevel(dpsThruster[1], thrustcommand);
-			}
-		}
-
-		//Shut down engine when:
-		//DECA says shutdown (thrustOff signal)
-		//Lack of any signal (can be overriden by the override switch)
-		//And engine actually running
-		if (!(thrustOff == false && thrustOn == true))
-		{
-			lem->SetThrusterLevel(dpsThruster[0], 0.0);
-			lem->SetThrusterLevel(dpsThruster[1], 0.0);
-		}
-	}
-
-	// Do GDA time steps
-	pitchGimbalActuator.Timestep(simt, simdt);
-	rollGimbalActuator.Timestep(simt, simdt);
-
-	VECTOR3 dpsvector;
-
-	if (lem->stage < 2 && dpsThruster[0]) {
-		// Directions X,Y,Z
-		dpsvector.x = -rollGimbalActuator.GetPosition() * RAD; // Convert deg to rad
-		dpsvector.z = pitchGimbalActuator.GetPosition() * RAD;
-		dpsvector.y = 1;
-		lem->SetThrusterDir(dpsThruster[0], dpsvector);
-		lem->SetThrusterDir(dpsThruster[1], dpsvector);
-
-		//sprintf(oapiDebugString(), "Start: %d, Stop: %d Lever: %f Throttle Cmd: %f thrustOn: %d thrustOff: %d", lem->ManualEngineStart.GetState(), lem->ManualEngineStop.GetState(), lem->ttca_lever_pos, thrustcommand, thrustOn, thrustOff);
-		//sprintf(oapiDebugString(), "DPS %d rollc: %d, roll: %f� pitchc: %d, pitch: %f�", thrustOn, rollGimbalActuator.GetLGCPosition(), rollGimbalActuator.GetPosition(), pitchGimbalActuator.GetLGCPosition(), pitchGimbalActuator.GetPosition());
-	}
-}
-
-void LEM_DPS::SystemTimestep(double simdt) {
-	pitchGimbalActuator.SystemTimestep(simdt);
-	rollGimbalActuator.SystemTimestep(simdt);
-}
-
-void LEM_DPS::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
-	oapiWriteLine(scn, start_str);
-	oapiWriteScenario_int(scn, "THRUSTON", (thrustOn ? 1 : 0));
-	oapiWriteScenario_int(scn, "THRUSTOFF", (thrustOff ? 1 : 0));
-	oapiWriteScenario_int(scn, "ENGARM", (engArm ? 1 : 0));
-	oapiWriteLine(scn, end_str);
-}
-
-void LEM_DPS::LoadState(FILEHANDLE scn,char *end_str){
-	char *line;
-	int i;
-	int end_len = strlen(end_str);
-
-	while (oapiReadScenario_nextline(scn, line)) {
-		if (!strnicmp(line, end_str, end_len))
-			return;
-
-		if (!strnicmp(line, "THRUSTON", 8)) {
-			sscanf(line + 8, "%d", &i);
-			thrustOn = (i != 0);
-		}
-		else if (!strnicmp(line, "THRUSTOFF", 9)) {
-			sscanf(line + 9, "%d", &i);
-			thrustOn = (i != 0);
-		}
-		else if (!strnicmp(line, "ENGARM", 6)) {
-			sscanf(line + 6, "%d", &i);
-			thrustOn = (i != 0);
-		}
-	}
-}
-
-// Ascent Propulsion System
-LEM_APS::LEM_APS(){
-	lem = NULL;	
-	thrustOn = 0;
-	HePress[0] = 0; HePress[1] = 0;
-}
-
-void LEM_APS::Init(LEM *s){
-	lem = s;
-}
-
-void LEM_APS::TimeStep(double simdt){
-	if(lem == NULL){ return; }
-
-	if (lem->stage > 1) {
-
-		if (lem->GuidContSwitch.IsUp()) {
-			//PGNS
-			// Check i/o channel
-			ChannelValue val11;
-			val11 = lem->agc.GetOutputChannel(011);
-			if (val11[EngineOn] && !val11[EngineOff])
-			{
-				thrustOn = true;
-			}
-			if (!val11[EngineOn] && val11[EngineOff])
-			{
-				thrustOn = false;
-			}
-		}
-		else
-		{
-			//TBD: Thrust signal from AGS
-			thrustOn = false;
-		}
-
-		//Manual start
-		if (lem->ManualEngineStart.GetState() == 1)
-		{
-			thrustOn = true;
-		}
-
-		//Abort Stage switch pressed in disables function of engine stop button
-		if (lem->ManualEngineStop.GetState() == 1 && lem->AbortStageSwitch.GetState() == 0)
-		{
-			thrustOn = false;
-		}
-
-		if (thrustOn && lem->EngineArmSwitch.IsUp())
-		{
-			lem->SetThrusterLevel(lem->th_hover[0], 1.0);
-			lem->SetThrusterLevel(lem->th_hover[1], 1.0);
-		}
-		else
-		{
-			lem->SetThrusterLevel(lem->th_hover[0], 0.0);
-			lem->SetThrusterLevel(lem->th_hover[1], 0.0);
-		}
-		//sprintf(oapiDebugString(), "APS %d", thrustOn);
-	}
-}
-
-void LEM_APS::SaveState(FILEHANDLE scn,char *start_str,char *end_str){
-
-}
-
-void LEM_APS::LoadState(FILEHANDLE scn,char *end_str){
-
-}
-
-DPSGimbalActuator::DPSGimbalActuator() {
-
-	position = 0;
-	commandedPosition = 0;
-	lgcPosition = 0;
-	atcaPosition = 0;
-	motorRunning = false;
-	lem = 0;
-	gimbalMotorSwitch = 0;
-	motorSource = 0;
-	gimbalfail = false;
-}
-
-DPSGimbalActuator::~DPSGimbalActuator() {
-	// Nothing for now.
-}
-
-void DPSGimbalActuator::Init(LEM *s, AGCIOSwitch *m1Switch, e_object *m1Source) {
-
-	lem = s;
-	gimbalMotorSwitch = m1Switch;
-	motorSource = m1Source;
-}
-
-void DPSGimbalActuator::Timestep(double simt, double simdt) {
-
-	if (lem == NULL) { return; }
-
-	// After staging
-	if (lem->stage > 1) {
-		position = 0;
-		return;
-	}
-
-	//
-	// Motors
-	//
-
-	if (motorRunning) {
-		if (gimbalMotorSwitch->IsDown() || motorSource->Voltage() < SP_MIN_ACVOLTAGE) {
-			motorRunning = false;
-		}
-	}
-	else {
-		if (gimbalMotorSwitch->IsUp() && motorSource->Voltage() > SP_MIN_ACVOLTAGE) {
-			//if (motorStartSource->Voltage() > SP_MIN_ACVOLTAGE) {
-				motorRunning = true;
-			//	}
-		}
-	}
-
-	 //sprintf(oapiDebugString(), "Motor %d %f %d", gimbalMotorSwitch->IsUp(), motorSource->Voltage(), motorRunning);
-
-	//
-	// Process commanded position
-	//
-
-	if (lem->GuidContSwitch.IsUp())
-	{
-		commandedPosition = lgcPosition;
-	}
-	else {
-		commandedPosition = atcaPosition;
-	}
-
-	if (IsSystemPowered() && motorRunning) {
-		//position = commandedPosition; // Instant positioning
-		GimbalTimestep(simdt);
-	}
-
-	// Only 6.0 degrees of travel allowed.
-	if (position > 6.0) { position = 6.0; }
-	if (position < -6.0) { position = -6.0; }
-
-	//sprintf(oapiDebugString(), "position %.3f commandedPosition %d lgcPosition %d", position, commandedPosition, lgcPosition);
-}
-
-void DPSGimbalActuator::GimbalTimestep(double simdt)
+void CrossPointer::DefineMeshGroup(UINT _grpX, UINT _grpY)
 {
-	double LMR, dpos;
-
-	LMR = 0.2;	//0.2�/s maximum gimbal speed
-
-	dpos = (double)commandedPosition*LMR*simdt;
-
-	position += dpos;
+	grpX = _grpX;
+	grpY = _grpY;
 }
 
-void DPSGimbalActuator::SystemTimestep(double simdt) {
-
-	if (lem->stage > 1) return;
-
-	if (IsSystemPowered() && motorRunning) {
-		DrawSystemPower();
+void CrossPointer::DefineVCAnimations(UINT vc_idx, bool left)
+{
+	VECTOR3 rot_point = _V(0.380, 0.673, 1.819);
+	if (left == true) {
+		rot_point.x *= -1;
 	}
+	xtrans = new MGROUP_ROTATE(vc_idx, &grpX, 1, rot_point, _V(1, 0, 0), (float)(37 * RAD));
+	ytrans = new MGROUP_ROTATE(vc_idx, &grpY, 1, rot_point, _V(0, -1, 0), (float)(37 * RAD));
+	anim_xpointerx = lem->CreateAnimation(0.5);
+	anim_xpointery = lem->CreateAnimation(0.5);
+	lem->AddAnimationComponent(anim_xpointerx, 0.0f, 1.0f, xtrans);
+	lem->AddAnimationComponent(anim_xpointery, 0.0f, 1.0f, ytrans);
 }
 
-bool DPSGimbalActuator::IsSystemPowered() {
-
-	if (gimbalMotorSwitch->IsUp())
-	{
-		if (motorSource->Voltage() > SP_MIN_ACVOLTAGE)
-		{
-			return true;
-		}
-	}
-	return false;
+void CrossPointer::UpdateDisplayValues(double simdt)
+{
+	MeterMovement(simdt, vel_x, display_vel_x);
+	MeterMovement(simdt, vel_y, display_vel_y);
 }
 
-
-void DPSGimbalActuator::DrawSystemPower() {
-
-	if (gimbalMotorSwitch->IsUp())
-	{
-		motorSource->DrawPower(17.5);	/// \todo apparently 35 Watts for both actuators
-	}
+void CrossPointer::MeterMovement(double simdt, double &val, double &dis_val)
+{
+	const double minMaxTime = 1.0;
+	double filtConstant = max(min(GAUGE_LPF_SCALAR * simdt * 5.0 / minMaxTime, 1.0), 0.0);
+	dis_val = dis_val * (1.0 - filtConstant) + (val * filtConstant);
 }
 
-void DPSGimbalActuator::ChangeLGCPosition(int pos) {
-
-	lgcPosition = pos;
+void CrossPointer::DrawSwitchVC(int id, int event, SURFHANDLE surf)
+{
+	if (anim_xpointerx != 1) lem->SetAnimation(anim_xpointerx, (display_vel_x / 40) + 0.5);
+	if (anim_xpointery != 1) lem->SetAnimation(anim_xpointery, (display_vel_y / 40) + 0.5);
 }
 
-void DPSGimbalActuator::SaveState(FILEHANDLE scn) {
+void CrossPointer::SaveState(FILEHANDLE scn, char *line_str)
+{
+	char buffer[128];
 
-	// START_STRING is written in LEM
-	papiWriteScenario_double(scn, "POSITION", position);
-	oapiWriteScenario_int(scn, "COMMANDEDPOSITION", commandedPosition);
-	oapiWriteScenario_int(scn, "LGCPOSITION", lgcPosition);
-	oapiWriteScenario_int(scn, "ATCAPOSITION", atcaPosition);
-	oapiWriteScenario_int(scn, "MOTORRUNNING", (motorRunning ? 1 : 0));
-
-	oapiWriteLine(scn, "DPSGIMBALACTUATOR_END");
+	sprintf(buffer, "%lf %lf", display_vel_x, display_vel_y);
+	oapiWriteScenario_string(scn, line_str, buffer);
 }
 
-void DPSGimbalActuator::LoadState(FILEHANDLE scn) {
-
-	char *line;
-	int i;
-
-	while (oapiReadScenario_nextline(scn, line)) {
-		if (!strnicmp(line, "DPSGIMBALACTUATOR_END", sizeof("DPSGIMBALACTUATOR_END"))) {
-			return;
-		}
-
-		if (!strnicmp(line, "POSITION", 8)) {
-			sscanf(line + 8, "%lf", &position);
-		}
-		else if (!strnicmp(line, "COMMANDEDPOSITION", 17)) {
-			sscanf(line + 17, "%d", &commandedPosition);
-		}
-		else if (!strnicmp(line, "LGCPOSITION", 11)) {
-			sscanf(line + 11, "%d", &lgcPosition);
-		}
-		else if (!strnicmp(line, "ATCAPOSITION", 12)) {
-			sscanf(line + 12, "%d", &atcaPosition);
-		}
-		else if (!strnicmp(line, "MOTORRUNNING", 13)) {
-			sscanf(line + 13, "%d", &i);
-			motorRunning = (i != 0);
-		}
-	}
+void CrossPointer::LoadState(char *line)
+{
+	sscanf(line + 17, "%lf %lf", &display_vel_x, &display_vel_y);
 }

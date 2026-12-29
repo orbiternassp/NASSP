@@ -23,7 +23,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -35,11 +35,8 @@
 
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "lemcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
+#include "CSMcomputer.h"
+#include "LEMcomputer.h"
 
 #include "saturn.h"
 #include "saturnv.h"
@@ -50,6 +47,55 @@
 #include "sii.h"
 #include "s1c.h"
 #include "sm.h"
+#include "Sat5Abort1.h"
+#include "Sat5Abort2.h"
+#include "Sat5Abort3.h"
+#include "Mission.h"
+
+void SaturnV3rdStage_Coeff(VESSEL *v, double aoa, double M, double Re, void *context, double *cl, double *cm, double *cd)
+{
+	//Redefine the aoa
+	VECTOR3 vec;
+	v->GetAirspeedVector(FRAME_LOCAL, vec);
+	aoa = acos(unit(vec).z);
+
+	double Kn = M / Re * 1.482941286; //Knudsen number. Factor is sqrt(1.4*pi/2)
+	int i;
+	const int nlift = 6;
+	static const double AOA[nlift] = { 0 * RAD, 10 * RAD, 30 * RAD, 90 * RAD, 150 * RAD, 180 * RAD };
+	static const double CD_free[nlift] = { 2.9251, 3.3497, 6.1147, 11.08, 6.1684, 3.1275 }; //free flow
+	static const double CD_cont[nlift] = { 0.44, 0.59, 1.12, 2.78, 1.8, 1.5 }; //continuum flow
+
+	//Find angle of attack in array, then linearly interpolate
+	for (i = 0; i < nlift - 1 && AOA[i + 1] < aoa; i++);
+	double f = (aoa - AOA[i]) / (AOA[i + 1] - AOA[i]);
+
+	//No lift and moment coefficients for now
+	*cl = 0.0;
+	*cm = 0.0;
+
+	if (Kn > 10.0)
+	{
+		//Free flow
+		*cd = CD_free[i] + (CD_free[i + 1] - CD_free[i]) * f;
+	}
+	else if (Kn < 0.01)
+	{
+		//Continuum flow
+		*cd = CD_cont[i] + (CD_cont[i + 1] - CD_cont[i]) * f + oapiGetWaveDrag(M, 0.75, 1.0, 1.1, 0.04);
+	}
+	else
+	{
+		//Mix
+		double g = (Kn - 0.01) / 9.99;
+		*cd = g * (CD_free[i] + (CD_free[i + 1] - CD_free[i]) * f) + (1.0 - g)*(CD_cont[i] + (CD_cont[i + 1] - CD_cont[i]) * f + oapiGetWaveDrag(M, 0.75, 1.0, 1.1, 0.04));
+	}
+
+	//TBD: Remove when RTCC takes drag into account properly
+	*cd = (*cd)*0.05;
+
+	//sprintf(oapiDebugString(), "Third Stage: M %lf Re %lf Kn %lf CD %lf CL %lf CM %lf", M, Re, Kn, *cd, *cl, *cm);
+}
 
 static PARTICLESTREAMSPEC srb_contrail = {
 	0, 
@@ -177,6 +223,12 @@ static MESHHANDLE hsat5stg32;
 static MESHHANDLE hsat5stg33;
 static MESHHANDLE hsat5stg34;
 
+static MESHHANDLE hsat5stg3wide;
+static MESHHANDLE hsat5stg31wide;
+static MESHHANDLE hsat5stg32wide;
+static MESHHANDLE hsat5stg33wide;
+static MESHHANDLE hsat5stg34wide;
+
 static MESHHANDLE hsat5stg1low;
 static MESHHANDLE hsat5intstglow;
 static MESHHANDLE hsat5stg2low;
@@ -193,6 +245,8 @@ static MESHHANDLE hApollocsm;
 static MESHHANDLE hLMPKD;
 static MESHHANDLE hapollo8lta;
 static MESHHANDLE hlta_2r;
+
+static SURFHANDLE hLMVCpl;
 
 static SURFHANDLE contrail_tex;
 static SURFHANDLE exhaust_tex;
@@ -221,6 +275,12 @@ void LoadSat5Meshes()
 	LOAD_MESH(hsat5stg33low, "ProjectApollo/LowRes/sat5stg33");
 	LOAD_MESH(hsat5stg34low, "ProjectApollo/LowRes/sat5stg34");
 
+	LOAD_MESH(hsat5stg3wide, "ProjectApollo/sat5stg3wide");
+	LOAD_MESH(hsat5stg31wide, "ProjectApollo/sat5stg31wide");
+	LOAD_MESH(hsat5stg32wide, "ProjectApollo/sat5stg32wide");
+	LOAD_MESH(hsat5stg33wide, "ProjectApollo/sat5stg33wide");
+	LOAD_MESH(hsat5stg34wide, "ProjectApollo/sat5stg34wide");
+
 	LOAD_MESH(hsat5stg3, "ProjectApollo/sat5stg3");
 	LOAD_MESH(hsat5stg3base, "ProjectApollo/sat5stg3base");
 	LOAD_MESH(hsat5stg31, "ProjectApollo/sat5stg31");
@@ -228,9 +288,12 @@ void LoadSat5Meshes()
 	LOAD_MESH(hsat5stg33, "ProjectApollo/sat5stg33");
 	LOAD_MESH(hsat5stg34, "ProjectApollo/sat5stg34");
 
-	LOAD_MESH(hLMPKD, "ProjectApollo/LM_Parked");
+	LOAD_MESH(hLMPKD, "ProjectApollo/LM_SLA");
 	LOAD_MESH(hapollo8lta, "ProjectApollo/apollo8_lta");
 	LOAD_MESH(hlta_2r, "ProjectApollo/LTA_2R");
+
+	// LM VC mesh pre-loaded to avoid long pause at CSM/LV separation
+	LOAD_MESH(hLMVCpl, "ProjectApollo/LM_VC");
 
 	contrail_tex = oapiRegisterParticleTexture("Contrail2");
 	exhaust_tex = oapiRegisterExhaustTexture("ProjectApollo/Exhaust2");
@@ -257,11 +320,20 @@ void SaturnV::SetupMeshes()
 	{
 		hStage1Mesh = hsat5stg1;
 		hStage2Mesh = hsat5stg2;
-		hStage3Mesh = hsat5stg3;
-		hStageSLA1Mesh = hsat5stg31;
-		hStageSLA2Mesh = hsat5stg32;
-		hStageSLA3Mesh = hsat5stg33;
-		hStageSLA4Mesh = hsat5stg34;
+		if (!UseWideSLA) {
+			hStage3Mesh = hsat5stg3;
+			hStageSLA1Mesh = hsat5stg31;
+			hStageSLA2Mesh = hsat5stg32;
+			hStageSLA3Mesh = hsat5stg33;
+			hStageSLA4Mesh = hsat5stg34;
+		}
+		else {
+			hStage3Mesh = hsat5stg3wide;
+			hStageSLA1Mesh = hsat5stg31wide;
+			hStageSLA2Mesh = hsat5stg32wide;
+			hStageSLA3Mesh = hsat5stg33wide;
+			hStageSLA4Mesh = hsat5stg34wide;
+		}
 	}
 }
 
@@ -297,9 +369,8 @@ void SaturnV::ChangeSatVBuildState (int bstate)
 	SetCW (0.1, 0.3, 1.4, 1.4);
 	SetRotDrag (_V(0.7,0.7,1.2));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0);
-	SetSurfaceFrictionCoeff(10e80,10e80);
 	ClearMeshes();
 	VECTOR3 m_exhaust_pos1= {3,3,Offset1st};
 	VECTOR3 mesh_dir=_V(0,0,-80.0+STG0O);
@@ -427,14 +498,14 @@ void SaturnV::SetFirstStage ()
 
     SetSize (59.5);
 	SetEmptyMass (EmptyMass);
-	SetPMI (_V(1147,1147,116.60));
+	//440 is average value for pitch/yaw axis, 5.875 is highest value for roll axis (at cutoff). Could use some refining later.
+	SetPMI(_V(440.0, 440.0, 5.875));
 	SetCrossSections (_V(1129,1133,52.4));
 	SetCW (0.1, 0.3, 1.4, 1.4);
-	SetRotDrag (_V(0.7,0.7,1.2));
+	SetRotDrag(_V(0.7, 0.7, 0.1));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0);
-	SetSurfaceFrictionCoeff(10e90,10e90);
 
 	//
 	// ************************ visual parameters **********************************
@@ -442,8 +513,14 @@ void SaturnV::SetFirstStage ()
 
 	ClearMeshes();
 	UINT meshidx;
-	double TCP=-101.5+STG0O-TCPO;
-	SetTouchdownPoints (_V(0,-100.0,TCP), _V(-7,7,TCP), _V(7,7,TCP));
+	double TCP = -101.5 + STG0O - TCPO;
+
+	double td_mass = Stage1Mass + SI_FuelMass;
+	double td_width = 10.0;
+	double td_tdph = TCP;
+	double td_height = 110.0;
+
+	ConfigTouchdownPoints(td_mass, td_width, td_tdph, td_height, -0.05);
 
 	VECTOR3 mesh_dir=_V(0,0,-54.0+STG0O);
 	meshidx = AddMesh (hStage1Mesh, &mesh_dir);
@@ -478,6 +555,15 @@ void SaturnV::SetFirstStageEngines ()
 	int i;
 
 	ClearThrusterDefinitions();
+	ClearExhaustRefs();
+	ClearAttExhaustRefs();
+
+	//Add CSM RCS
+	if (SaturnHasCSM())
+	{
+		AddRCSJets(41.37, SM_RCS_THRUST);
+		AddRCS_CM(CM_RCS_THRUST, 43.65, false);
+	}
 
 	//
 	// ************************* propellant specs **********************************
@@ -500,31 +586,33 @@ void SaturnV::SetFirstStageEngines ()
 	VECTOR3 MAIN3a_Vector={3,-3,Offset1st+0.5};
 	VECTOR3 MAIN5a_Vector={0,0,Offset1st+0.5};
 
-	PROPELLANT_HANDLE	pph;
-
-	if (MissionTime < (-20.0))
-		pph = 0;
-	else
-		pph = ph_1st;
-
 	//
 	// orbiter main thrusters
 	//
 
-	th_main[0] = CreateThruster (MAIN4a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , pph, ISP_FIRST_VAC, ISP_FIRST_SL);
-	th_main[1] = CreateThruster (MAIN2a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , pph, ISP_FIRST_VAC, ISP_FIRST_SL);
-	th_main[2] = CreateThruster (MAIN1a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , pph, ISP_FIRST_VAC, ISP_FIRST_SL);
-	th_main[3] = CreateThruster (MAIN3a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , pph, ISP_FIRST_VAC, ISP_FIRST_SL);
-	th_main[4] = CreateThruster (MAIN5a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , pph, ISP_FIRST_VAC, ISP_FIRST_SL);
+	th_1st[0] = CreateThruster (MAIN4a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , ph_1st, ISP_FIRST_VAC, ISP_FIRST_SL);
+	th_1st[1] = CreateThruster (MAIN2a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , ph_1st, ISP_FIRST_VAC, ISP_FIRST_SL);
+	th_1st[2] = CreateThruster (MAIN1a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , ph_1st, ISP_FIRST_VAC, ISP_FIRST_SL);
+	th_1st[3] = CreateThruster (MAIN3a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , ph_1st, ISP_FIRST_VAC, ISP_FIRST_SL);
+	th_1st[4] = CreateThruster (MAIN5a_Vector, _V( 0,0,1), THRUST_FIRST_VAC , ph_1st, ISP_FIRST_VAC, ISP_FIRST_SL);
 
-	thg_main = CreateThrusterGroup (th_main, SI_EngineNum, THGROUP_MAIN);
-	for (i = 0; i < SI_EngineNum; i++) AddExhaust (th_main[i], 120.0, 3.5, exhaust_tex);
+	thg_1st = CreateThrusterGroup (th_1st, SI_EngineNum, THGROUP_USER);
+	
+	EXHAUSTSPEC es_1st[5] = {
+		{ th_1st[0], NULL, NULL, NULL, 120.0, 3.5, 0, 0.1, exhaust_tex },
+		{ th_1st[1], NULL, NULL, NULL, 120.0, 3.5, 0, 0.1, exhaust_tex },
+		{ th_1st[2], NULL, NULL, NULL, 120.0, 3.5, 0, 0.1, exhaust_tex },
+		{ th_1st[3], NULL, NULL, NULL, 120.0, 3.5, 0, 0.1, exhaust_tex },
+		{ th_1st[4], NULL, NULL, NULL, 120.0, 3.5, 0, 0.1, exhaust_tex }
+	};
 
-	AddExhaustStream (th_main[0], MAIN4a_Vector+_V(0,0,-18), &srb_exhaust);
-	AddExhaustStream (th_main[1], MAIN2a_Vector+_V(0,0,-18), &srb_exhaust);
-	AddExhaustStream (th_main[2], MAIN1a_Vector+_V(0,0,-18), &srb_exhaust);
-	AddExhaustStream (th_main[3], MAIN3a_Vector+_V(0,0,-18), &srb_exhaust);
-	AddExhaustStream (th_main[4], MAIN5a_Vector+_V(0,0,-18), &srb_exhaust);
+	for (i = 0; i < SI_EngineNum; i++) AddExhaust(es_1st + i);
+
+	AddExhaustStream (th_1st[0], MAIN4a_Vector+_V(0,0,-1), &srb_exhaust);
+	AddExhaustStream (th_1st[1], MAIN2a_Vector+_V(0,0,-1), &srb_exhaust);
+	AddExhaustStream (th_1st[2], MAIN1a_Vector+_V(0,0,-1), &srb_exhaust);
+	AddExhaustStream (th_1st[3], MAIN3a_Vector+_V(0,0,-1), &srb_exhaust);
+	AddExhaustStream (th_1st[4], MAIN5a_Vector+_V(0,0,-1), &srb_exhaust);
 
 	// Contrail
 	for (i = 0; i < SI_EngineNum; i++) {
@@ -538,8 +626,6 @@ void SaturnV::SetFirstStageEngines ()
 	contrail[2] = AddParticleStream(&srb_contrail, MAIN1a_Vector+_V(0,0,-25), _V( 0,0,-1), &contrailLevel);
 	contrail[3] = AddParticleStream(&srb_contrail, MAIN3a_Vector+_V(0,0,-25), _V( 0,0,-1), &contrailLevel);
 	contrail[4] = AddParticleStream(&srb_contrail, MAIN5a_Vector+_V(0,0,-25), _V( 0,0,-1), &contrailLevel);
-
-	ThrustAdjust = 1.0;
 }
 
 void SaturnV::SetSecondStage ()
@@ -558,12 +644,19 @@ void SaturnV::SetSecondStage ()
 	SetCW (0.1, 0.3, 1.4, 1.4);
 	SetRotDrag (_V(0.7,0.7,1.2));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0);
 
-	SetSecondStageMesh(-STG1O);
+	double TCPSII = -28;
 
-	SIISepState = InterstageAttached;
+	double td_mass = Stage2Mass + (SII_FuelMass / 2);
+	double td_width = 12.0;
+	double td_tdph = TCPSII;
+	double td_height = 64.0;
+
+	ConfigTouchdownPoints(td_mass, td_width, td_tdph, td_height, -0.1);
+
+	SetSecondStageMesh(-STG1O);
 }
 
 void SaturnV::SetSecondStageMesh(double offset)
@@ -590,10 +683,19 @@ void SaturnV::SetSecondStageEngines(double offset)
 
 {
     ClearThrusterDefinitions();
+	ClearExhaustRefs();
+	ClearAttExhaustRefs();
 
 	if(ph_1st) {
 		DelPropellantResource(ph_1st);
 		ph_1st = 0;
+	}
+
+	//Add CSM RCS
+	if (SaturnHasCSM())
+	{
+		AddRCSJets(26.22, SM_RCS_THRUST);
+		AddRCS_CM(CM_RCS_THRUST, 28.5, false);
 	}
 
 	//
@@ -610,10 +712,10 @@ void SaturnV::SetSecondStageEngines(double offset)
 
 	int i;
 
-	VECTOR3 m_exhaust_pos1= {-1.8,-1.8,-33 + offset};
-	VECTOR3 m_exhaust_pos2= {1.8,1.8,-33 + offset};
-	VECTOR3 m_exhaust_pos3= {-1.8,1.8,-33 + offset};
-	VECTOR3 m_exhaust_pos4 = {1.8,-1.8,-33 + offset};
+	VECTOR3 m_exhaust_pos1 = {1.8,1.8,-33 + offset};
+	VECTOR3 m_exhaust_pos2 = {1.8,-1.8,-33 + offset};
+	VECTOR3 m_exhaust_pos3 = { -1.8,-1.8,-33 + offset };
+	VECTOR3 m_exhaust_pos4 = { -1.8,1.8,-33 + offset };
 	VECTOR3 m_exhaust_pos5 = {0,0,-33 + offset};
 	VECTOR3 s_exhaust_pos = {0, 0, -35.0 + offset};
 
@@ -668,38 +770,50 @@ void SaturnV::SetSecondStageEngines(double offset)
 	//
 	// orbiter main thrusters
 	//
-	th_main[0] = CreateThruster (m_exhaust_pos1, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
-	th_main[1] = CreateThruster (m_exhaust_pos2,_V( 0,0,1),  THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
-	th_main[2] = CreateThruster (m_exhaust_pos3, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
-	th_main[3] = CreateThruster (m_exhaust_pos4, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
-	th_main[4] = CreateThruster (m_exhaust_pos5, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
+	th_2nd[0] = CreateThruster (m_exhaust_pos1, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
+	th_2nd[1] = CreateThruster (m_exhaust_pos2, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
+	th_2nd[2] = CreateThruster (m_exhaust_pos3, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
+	th_2nd[3] = CreateThruster (m_exhaust_pos4, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
+	th_2nd[4] = CreateThruster (m_exhaust_pos5, _V( 0,0,1), THRUST_SECOND_VAC , ph_2nd, ISP_SECOND_VAC, ISP_SECOND_SL);
 
-	thg_main = CreateThrusterGroup (th_main, SII_EngineNum, THGROUP_MAIN);
+	thg_2nd = CreateThrusterGroup (th_2nd, SII_EngineNum, THGROUP_USER);
 
-	for (i = 0; i < SII_EngineNum; i++)
-		AddExhaust (th_main[i], 30.0, 2.9 , J2Tex);
+	EXHAUSTSPEC es_2nd[5] = {
+	    { th_2nd[0], NULL, NULL, NULL, 30.0, 2.9, 0, 0.1, J2Tex },
+	    { th_2nd[1], NULL, NULL, NULL, 30.0, 2.9, 0, 0.1, J2Tex },
+	    { th_2nd[2], NULL, NULL, NULL, 30.0, 2.9, 0, 0.1, J2Tex },
+	    { th_2nd[3], NULL, NULL, NULL, 30.0, 2.9, 0, 0.1, J2Tex },
+	    { th_2nd[4], NULL, NULL, NULL, 30.0, 2.9, 0, 0.1, J2Tex }
+	};
+	
+	for (i = 0; i < SII_EngineNum; i++) AddExhaust(es_2nd + i);
 
 	if (SII_UllageNum) {
-		th_ull[0] = CreateThruster (m_exhaust_pos10, _V( 0,0,1),102000 , ph_2nd, 2516);
-		th_ull[1] = CreateThruster (m_exhaust_pos11, _V( 0,0,1),102000, ph_2nd, 2516);
-		th_ull[2] = CreateThruster (m_exhaust_pos12, _V( 0,0,1),102000, ph_2nd, 2516);
-		th_ull[3] = CreateThruster (m_exhaust_pos13, _V( 0,0,1),102000, ph_2nd, 2516);
-		th_ull[4] = CreateThruster (m_exhaust_pos6, _V( 0,0,1), 102000 , ph_2nd, 2516);
-		th_ull[5] = CreateThruster (m_exhaust_pos7, _V( 0,0,1), 102000 , ph_2nd, 2516);
-		th_ull[6] = CreateThruster (m_exhaust_pos8, _V( 0,0,1), 102000 , ph_2nd, 2516);
-		th_ull[7] = CreateThruster (m_exhaust_pos9, _V( 0,0,1), 102000 , ph_2nd, 2516);
+		
+		if (!ph_ullage2)
+		{
+			ph_ullage2 = CreatePropellantResource(121.65*SII_UllageNum);
+		}
+		
+		th_ull[0] = CreateThruster (m_exhaust_pos10, _V( 0,0,1),102000 , ph_ullage2, 2516);
+		th_ull[1] = CreateThruster (m_exhaust_pos11, _V( 0,0,1),102000, ph_ullage2, 2516);
+		th_ull[2] = CreateThruster (m_exhaust_pos12, _V( 0,0,1),102000, ph_ullage2, 2516);
+		th_ull[3] = CreateThruster (m_exhaust_pos13, _V( 0,0,1),102000, ph_ullage2, 2516);
+		th_ull[4] = CreateThruster (m_exhaust_pos6, _V( 0,0,1), 102000 , ph_ullage2, 2516);
+		th_ull[5] = CreateThruster (m_exhaust_pos7, _V( 0,0,1), 102000 , ph_ullage2, 2516);
+		th_ull[6] = CreateThruster (m_exhaust_pos8, _V( 0,0,1), 102000 , ph_ullage2, 2516);
+		th_ull[7] = CreateThruster (m_exhaust_pos9, _V( 0,0,1), 102000 , ph_ullage2, 2516);
 
 		for (i = 0; i < SII_UllageNum; i ++) {
 			AddExhaust (th_ull[i], 5.0, 0.3, exhaust_tex);
 			AddExhaustStream (th_ull[i], &solid_exhaust);
 		}
 
-		thg_ull = CreateThrusterGroup (th_ull, SII_UllageNum, THGROUP_USER);
+		thg_ull = CreateThrusterGroup (th_ull, SII_UllageNum, (THGROUP_TYPE)(THGROUP_USER + 1));
 	}
 
-	SetSIICMixtureRatio(MixtureRatio);
+	sii->RecalculateEngineParameters(THRUST_SECOND_VAC);
 }
-
 
 void SaturnV::SetThirdStage ()
 
@@ -713,10 +827,18 @@ void SaturnV::SetThirdStage ()
 	SetPMI (_V(53.5,53.5,5));
 	SetCrossSections (_V(167,167,47));
 	SetCW (0.1, 0.3, 1.4, 1.4);
+	ClearAirfoilDefinitions();
+	CreateAirfoil3(LIFT_VERTICAL, _V(0, 0, 0), SaturnV3rdStage_Coeff, NULL, 6.604, 34.2534, 0.1);
 	SetRotDrag (_V(0.7,0.7,1.2));
-	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
-	SetLiftCoeffFunc (0);
+
+	double TCPS4B = -16;
+
+	double td_mass = Stage3Mass + (S4B_FuelMass / 2);
+	double td_width = 7.0;
+	double td_tdph = TCPS4B;
+	double td_height = 39.0;
+
+	ConfigTouchdownPoints(td_mass, td_width, td_tdph, td_height, -0.1);
 
 	//
 	// Clear SII Sep light just in case the interstage hung up.
@@ -753,7 +875,7 @@ void SaturnV::SetThirdStageMesh (double offset)
 	mesh_dir=_V(0, 0, 23.25 + offset);
 
 	UINT meshidx;
-	meshidx = AddMesh (hCM, &mesh_dir);
+	meshidx = AddMesh (hCMnh, &mesh_dir);
 	SetMeshVisibilityMode (meshidx, MESHVIS_VCEXTERNAL);
 
 	// And the Crew
@@ -769,34 +891,38 @@ void SaturnV::SetThirdStageMesh (double offset)
 	meshidx = AddMesh (hCMInt, &mesh_dir);
 	SetMeshVisibilityMode (meshidx, MESHVIS_EXTERNAL);
 
-	meshidx = AddMesh (hCMVC, &mesh_dir);
-	SetMeshVisibilityMode (meshidx, MESHVIS_VC);
-	VCMeshOffset = mesh_dir;
+	// Pointing Arrow
+	hcmPointingArrowidx = AddMesh(hcmPointingArrow, &mesh_dir);
+
+	// VC
+	UpdateVC(mesh_dir);
+	seatsfoldedidx = AddMesh(hcmseatsfolded, &mesh_dir);
+	seatsunfoldedidx = AddMesh(hcmseatsunfolded, &mesh_dir);
+	SetVCSeatsMesh();
+	coascdrreticleidx = AddMesh(hcmCOAScdrreticle, &mesh_dir);
+	coascdridx = AddMesh(hcmCOAScdr, &mesh_dir);
+	SetCOASMesh();
+
+	//Cue Cards Arrows
+	cmvccuecardsarrowsidx = AddMesh(hcmCueCardsArrows, &mesh_dir);
+	SetVCCueCardsArrows();
 
 	sidehatchidx = AddMesh (hFHC, &mesh_dir);
 	sidehatchopenidx = AddMesh (hFHO, &mesh_dir);
 	SetSideHatchMesh();
 
-	// Optics Cover
-	opticscoveridx = AddMesh (hopticscover, &mesh_dir);
-	SetOpticsCoverMesh();
+	//Forward Hatch
+	fwdhatchidx = AddMesh(hFHF, &mesh_dir);
+	SetFwdHatchMesh();
 
-	probeidx = -1;
-	probeextidx = -1;
+	AddCMMeshes(mesh_dir);
 
 	if (LESAttached)
 	{
 		TowerOffset = 28.2 + offset;
 		mesh_dir=_V(0, 0, TowerOffset);
 		meshidx = AddMesh (hsat5tower, &mesh_dir);
-		SetMeshVisibilityMode (meshidx, MESHVIS_VCEXTERNAL);
-	}
-	else {
-		if (HasProbe) {
-			probeidx = AddMesh(hprobe, &mesh_dir);
-			probeextidx = AddMesh(hprobeext, &mesh_dir);
-			SetDockingProbeMesh();
-		}
+		SetBPCMesh(meshidx);
 	}
 
 	VECTOR3 dockpos = {0,0,24.8 + offset};
@@ -810,13 +936,30 @@ void SaturnV::SetThirdStageMesh (double offset)
 
 void SaturnV::SetThirdStageEngines (double offset)
 {
-	DelThrusterGroup(THGROUP_MAIN, true);
-    ClearThrusterDefinitions();
+	ClearThrusterDefinitions();
+	ClearExhaustRefs();
+	ClearAttExhaustRefs();
+
+	//Add CSM RCS
+	if (SaturnHasCSM())
+	{
+		AddRCSJets(12.97, SM_RCS_THRUST);
+		AddRCS_CM(CM_RCS_THRUST, 15.25, false);
+	}
 
 	// ************************* propellant specs **********************************
 
 	if (!ph_3rd) 
 		ph_3rd  = CreatePropellantResource(S4B_FuelMass); //3rd stage Propellant
+
+	if (!ph_ullage3)
+	{
+		//
+		// Create SIVB stage ullage rocket propellant
+		//
+
+		ph_ullage3 = CreatePropellantResource(2*26.67);
+	}
 
 	SetDefaultPropellantResource (ph_3rd); // display 3rd stage propellant level in generic HUD
 
@@ -837,6 +980,12 @@ void SaturnV::SetThirdStageEngines (double offset)
 		ph_sep2 = 0;
 	}
 
+	if (ph_ullage2)
+	{
+		DelPropellantResource(ph_ullage2);
+		ph_ullage2 = 0;
+	}
+
 	//
 	// *********************** thruster definitions ********************************
 	//
@@ -854,24 +1003,21 @@ void SaturnV::SetThirdStageEngines (double offset)
 	// Seperation 'thrusters'.
 	//
 
-	if (viewpos != SATVIEW_ENG1 && viewpos != SATVIEW_ENG2) 
-	{
-		int i;
+	int i;
 
-		ph_sep = CreatePropellantResource(0.25);
+	ph_sep = CreatePropellantResource(0.25);
 
-		th_sep[0] = CreateThruster (s_exhaust_pos1, _V( 1,1,0), 1.0, ph_sep, 10.0, 10.0);
-		th_sep[1] = CreateThruster (s_exhaust_pos2, _V( 1,-1,0), 1.0, ph_sep, 10.0, 10.0);
-		th_sep[2] = CreateThruster (s_exhaust_pos3, _V( -1,1,0), 1.0, ph_sep, 10.0, 10.0);
-		th_sep[3] = CreateThruster (s_exhaust_pos4, _V( -1,-1,0), 1.0, ph_sep, 10.0, 10.0);
-		th_sep[4] = CreateThruster (s_exhaust_pos6, _V( 0,1,0), 1.0, ph_sep, 10.0, 10.0);
-		th_sep[5] = CreateThruster (s_exhaust_pos7, _V( 0,-1,0), 1.0, ph_sep, 10.0, 10.0);
-		th_sep[6] = CreateThruster (s_exhaust_pos8, _V( 1,0,0), 1.0, ph_sep, 10.0, 10.0);
-		th_sep[7] = CreateThruster (s_exhaust_pos9, _V( -1,0,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[0] = CreateThruster (s_exhaust_pos1, _V( 1,1,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[1] = CreateThruster (s_exhaust_pos2, _V( 1,-1,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[2] = CreateThruster (s_exhaust_pos3, _V( -1,1,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[3] = CreateThruster (s_exhaust_pos4, _V( -1,-1,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[4] = CreateThruster (s_exhaust_pos6, _V( 0,1,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[5] = CreateThruster (s_exhaust_pos7, _V( 0,-1,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[6] = CreateThruster (s_exhaust_pos8, _V( 1,0,0), 1.0, ph_sep, 10.0, 10.0);
+	th_sep[7] = CreateThruster (s_exhaust_pos9, _V( -1,0,0), 1.0, ph_sep, 10.0, 10.0);
 
-		for (i = 0; i < 8; i++) {
-			AddExhaustStream (th_sep[i], &seperation_junk);
-		}
+	for (i = 0; i < 8; i++) {
+		AddExhaustStream (th_sep[i], &seperation_junk);
 	}
 
 	VECTOR3 m_exhaust_pos1= {0,0,-9+ offset};
@@ -880,23 +1026,28 @@ void SaturnV::SetThirdStageEngines (double offset)
 	// orbiter main thrusters
 	//
 
-	th_main[0] = CreateThruster (m_exhaust_pos1, _V( 0,0,1), THRUST_THIRD_VAC, ph_3rd, ISP_THIRD_VAC);
-	thg_main = CreateThrusterGroup (th_main, 1, THGROUP_MAIN);
+	th_3rd[0] = CreateThruster (m_exhaust_pos1, _V( 0,0,1), THRUST_THIRD_VAC, ph_3rd, ISP_THIRD_VAC);
+	thg_3rd = CreateThrusterGroup (th_3rd, 1, THGROUP_USER);
 
-	AddExhaust (th_main[0], 30.0, 2.9 ,J2Tex);
+	EXHAUSTSPEC es_3rd[1] = {
+		{ th_3rd[0], NULL, NULL, NULL, 30.0, 2.9, 0, 0.1, J2Tex }
+	};
+
+	AddExhaust(es_3rd);
 
 	VECTOR3	u_exhaust_pos6= _V(3.6, -0.425, -3.6 + offset);
 	VECTOR3 u_exhaust_pos7= _V(-3.6, 0.925, -3.6 + offset);
 
-	th_ver[0] = CreateThruster (u_exhaust_pos6, _V( -0.4,0.0,1), 311 , ph_3rd, 45790.85);
-	th_ver[1] = CreateThruster (u_exhaust_pos7, _V( 0.4,0.0,1), 311 , ph_3rd, 45790.85);
+	th_ver[0] = CreateThruster(u_exhaust_pos6, _V(-0.368829, 0.043542, 0.928477), 15079.47, ph_ullage3, 2188.1);
+	th_ver[1] = CreateThruster(u_exhaust_pos7, _V(0.359706, -0.092425, 0.928477), 15079.47, ph_ullage3, 2188.1);
 
 	for (int i = 0; i < 2; i++)
 		AddExhaust (th_ver[i], 5.0, 0.25, exhaust_tex);
 
-	thg_ver = CreateThrusterGroup (th_ver, 2, THGROUP_USER);
-	SetSIVbCMixtureRatio(MixtureRatio);
+	thg_ver = CreateThrusterGroup (th_ver, 2, (THGROUP_TYPE)(THGROUP_USER + 1));
 
+	sivb->CreateParticleEffects(1645.1*0.0254); //Approx. CG location in Saturn IB coordinates
+	sivb->RecalculateEngineParameters(THRUST_THIRD_VAC);
 }
 
 void SaturnV::SeparateStage (int new_stage)
@@ -916,45 +1067,57 @@ void SaturnV::SeparateStage (int new_stage)
 	vs1.eng_main = vs1.eng_hovr = 0.0;
 	vs2.eng_main = vs2.eng_hovr = 0.0;
 
-	if (stage == LAUNCH_STAGE_ONE && !bAbort)
+	if (stage == LAUNCH_STAGE_ONE && new_stage == LAUNCH_STAGE_TWO)
 	{
 		ofs1 = OFS_STAGE1;
 		vel1 = _V(0, 0, -4.0);
 	}
 
-	if ((stage == PRELAUNCH_STAGE || stage == LAUNCH_STAGE_ONE) && bAbort )
+	if ((stage == PRELAUNCH_STAGE || stage == LAUNCH_STAGE_ONE) && new_stage > LAUNCH_STAGE_TWO)
 	{
 		ofs1= OFS_ABORT;
 		vel1 = _V(0,0,-4.0);
 	}
 
-	if (stage == LAUNCH_STAGE_TWO && !bAbort)
+	if (stage == LAUNCH_STAGE_TWO && new_stage == LAUNCH_STAGE_TWO_ISTG_JET)
 	{
 		ofs1 = OFS_STAGE12;
 		vel1 = _V(0,0,-4.0);
 	}
 
-	if ((stage == LAUNCH_STAGE_TWO || stage == LAUNCH_STAGE_TWO_ISTG_JET) && new_stage == CM_STAGE)
+	if ((stage == LAUNCH_STAGE_TWO || stage == LAUNCH_STAGE_TWO_ISTG_JET) && new_stage >= CSM_LEM_STAGE)
 	{
 		ofs1= OFS_ABORT2;
 		vel1 = _V(0,0,-4.0);
 	}
 
-	if (stage == LAUNCH_STAGE_TWO_ISTG_JET && new_stage != CM_STAGE)
+	if (stage == LAUNCH_STAGE_TWO_ISTG_JET && new_stage == LAUNCH_STAGE_SIVB)
 	{
 	 	ofs1 = OFS_STAGE2;
 		vel1 = _V(0,0,-6.0);
 	}
 
-	if (stage == LAUNCH_STAGE_SIVB || stage == STAGE_ORBIT_SIVB)
+	if ((stage == LAUNCH_STAGE_SIVB || stage == STAGE_ORBIT_SIVB) && new_stage != CM_STAGE)
 	{
 	 	ofs1 = _V(0.0, 0.0, S4Offset); // OFS_STAGE3;
 		vel1 = _V(0.0 ,0.0, 0.0);
 	}
 
+	if (stage == LAUNCH_STAGE_SIVB && new_stage == CM_STAGE)
+	{
+		ofs1 = _V(0.0, 0.0, S4Offset - 2.0499);
+		vel1 = _V(0, 0, -2.0);
+	}
+
+	if (stage == STAGE_ORBIT_SIVB && new_stage == CM_STAGE)
+	{
+		ofs1 = _V(0.0, 0.0, S4Offset - 2.0499);
+		vel1 = _V(0, 0, -0.2);
+	}
+
 	if (stage == CSM_LEM_STAGE)
 	{
-	 	ofs1 = OFS_SM;
+		ofs1 = OFS_SM - currentCoG;
 		vel1 = _V(0,0,-0.1);
 	}
 
@@ -985,7 +1148,7 @@ void SaturnV::SeparateStage (int new_stage)
 		SetChuteStage1 ();
 	}
 
-    if (stage == LAUNCH_STAGE_ONE && !bAbort )
+    if (stage == LAUNCH_STAGE_ONE && new_stage == LAUNCH_STAGE_TWO)
 	{
 	    vs1.vrot.x = 0.0025;
 		vs1.vrot.y = 0.0025;
@@ -994,7 +1157,9 @@ void SaturnV::SeparateStage (int new_stage)
 		vs2.vrot.y = 0.0;
 		vs2.vrot.z = 0.0;
 
-		StageS.play(NOLOOP, 255);
+		StageS.play(NOLOOP);
+
+		CreateStageOne();
 
 		//
 		// Seperate off the S1C stage and show it.
@@ -1015,18 +1180,29 @@ void SaturnV::SeparateStage (int new_stage)
 			S1Config.EmptyMass = SI_EmptyMass;
 			S1Config.MainFuelKg = GetPropellantMass(ph_1st);
 			S1Config.MissionTime = MissionTime;
-			S1Config.Realism = Realism;
 			S1Config.VehicleNo = VehicleNo;
 			S1Config.ISP_FIRST_SL = ISP_FIRST_SL;
 			S1Config.ISP_FIRST_VAC = ISP_FIRST_VAC;
 			S1Config.THRUST_FIRST_VAC = THRUST_FIRST_VAC;
-			S1Config.CurrentThrust = GetThrusterLevel(th_main[0]);
+			S1Config.CurrentThrust = GetThrusterLevel(th_1st[0]);
 			S1Config.LowRes = LowRes;
 			S1Config.Stretched = false;
 			S1Config.S4Interstage = (SaturnType == SAT_INT20);
 			S1Config.EngineNum = SI_EngineNum;
 
 			stage1->SetState(S1Config);
+		}
+
+		if (SaturnType == SAT_INT20)
+		{
+			//
+			// What's the correct value for the INT20?
+			//
+			ShiftCG(_V(0, 0, STG0O + STG2O - 24.5));
+		}
+		else
+		{
+			ShiftCG(_V(0, 0, STG0O + STG1O));
 		}
 
 		ConfigureStageMeshes (new_stage);
@@ -1036,31 +1212,10 @@ void SaturnV::SeparateStage (int new_stage)
 		// Fire 'seperation' thrusters.
 		//
 
-		if (viewpos != SATVIEW_ENG1 && viewpos != SATVIEW_ENG2) 
-		{
-			FireSeperationThrusters(th_sep);
-		}
-
-		if (viewpos == SATVIEW_ENG1) 
-		{
-			oapiSetFocusObject(hstg1);
-			oapiCameraAttach(hstg1, CAM_COCKPIT);
-		}
-
-		if (SaturnType == SAT_INT20)
-		{
-			//
-			// What's the correct value for the INT20?
-			//
-			ShiftCentreOfMass(_V(0, 0, STG0O + STG2O - 24.5));
-		}
-		else
-		{
-			ShiftCentreOfMass(_V(0, 0, STG0O + STG1O));
-		}
+		FireSeperationThrusters(th_sep);
 	}
 
-	if (stage == LAUNCH_STAGE_TWO && !bAbort )
+	if (stage == LAUNCH_STAGE_TWO && new_stage == LAUNCH_STAGE_TWO_ISTG_JET)
 	{
 	    vs1.vrot.x = 0.025;
 		vs1.vrot.y = 0.025;
@@ -1069,25 +1224,32 @@ void SaturnV::SeparateStage (int new_stage)
 		vs2.vrot.y = 0.0;
 		vs2.vrot.z = 0.0;
 
-		CrashBumpS.play(NOLOOP, 150);
+		//CrashBumpS.play(NOLOOP, 150);
 
 		char VName[256], *CName;
 
 		GetApolloName(VName);
 		strcat (VName, "-INTSTG");
 
-		switch (SII_UllageNum) {
-		case 4:
-			CName = "ProjectApollo/sat5intstg4";
-			break;
+		if (LowRes)
+		{
+			CName = "ProjectApollo/sat5intstglowres";
+		}
+		else
+		{
+			switch (SII_UllageNum) {
+			case 4:
+				CName = "ProjectApollo/sat5intstg4";
+				break;
 
-		case 8:
-			CName = "ProjectApollo/sat5intstg8";
-			break;
+			case 8:
+				CName = "ProjectApollo/sat5intstg8";
+				break;
 
-		default:
-			CName = "ProjectApollo/sat5intstg";
-			break;
+			default:
+				CName = "ProjectApollo/sat5intstg";
+				break;
+			}
 		}
 
 		hintstg = oapiCreateVessel(VName, CName, vs1);
@@ -1097,15 +1259,12 @@ void SaturnV::SeparateStage (int new_stage)
 		// Fire 'seperation' thrusters.
 		//
 
-		if (viewpos != SATVIEW_ENG1 && viewpos != SATVIEW_ENG2) 
-		{
-			FireSeperationThrusters(th_sep2);
-		}
+		FireSeperationThrusters(th_sep2);
 
 		ConfigureStageMeshes (new_stage);
 	}
 
-	if (stage == LAUNCH_STAGE_TWO_ISTG_JET && new_stage != CM_STAGE)
+	if (stage == LAUNCH_STAGE_TWO_ISTG_JET && new_stage == LAUNCH_STAGE_SIVB)
 	{
 	    vs1.vrot.x = 0.025;
 		vs1.vrot.y = 0.025;
@@ -1137,17 +1296,17 @@ void SaturnV::SeparateStage (int new_stage)
 		S2Config.EmptyMass = SII_EmptyMass;
 		S2Config.MainFuelKg = GetPropellantMass(ph_2nd);
 		S2Config.MissionTime = MissionTime;
-		S2Config.Realism = Realism;
 		S2Config.VehicleNo = VehicleNo;
 		S2Config.ISP_SECOND_SL = ISP_SECOND_SL;
 		S2Config.ISP_SECOND_VAC = ISP_SECOND_VAC;
 		S2Config.THRUST_SECOND_VAC = THRUST_SECOND_VAC;
-		S2Config.CurrentThrust = GetThrusterLevel(th_main[0]);
+		S2Config.CurrentThrust = GetThrusterLevel(th_2nd[0]);
 		S2Config.LowRes = LowRes;
 
 		SII *stage2 = static_cast<SII *> (oapiGetVesselInterface(hstg2));
 		stage2->SetState(S2Config);
 
+		ShiftCG(_V(0, 0, STG2O - STG1O));
 		ConfigureStageMeshes(new_stage);
 		ConfigureStageEngines(new_stage);
 
@@ -1155,15 +1314,10 @@ void SaturnV::SeparateStage (int new_stage)
 		// Fire 'seperation' thrusters.
 		//
 
-		if (viewpos != SATVIEW_ENG1 && viewpos != SATVIEW_ENG2)
-		{
-			FireSeperationThrusters(th_sep);
-		}
-
-		ShiftCentreOfMass(_V(0, 0, STG2O - STG1O));
+		FireSeperationThrusters(th_sep);
 	}
 
-	if (stage == LAUNCH_STAGE_SIVB || stage == STAGE_ORBIT_SIVB)
+	if ((stage == LAUNCH_STAGE_SIVB || stage == STAGE_ORBIT_SIVB) && new_stage != CM_STAGE)
 	{
 		vs1.vrot.x = 0.0;
 		vs1.vrot.y = 0.0;
@@ -1171,19 +1325,33 @@ void SaturnV::SeparateStage (int new_stage)
 
 		CreateSIVBStage("ProjectApollo/sat5stg3", vs1, true);
 
-		SeparationS.play(NOLOOP,255);
-		SetCSMStage();
+		SeparationS.play(NOLOOP);
 
-		ShiftCentreOfMass(_V(0, 0, 13.15));
-		SeparationSpeed = 0.15;
+		// Store RCS Propellant 
+		double proptemp[6] = { -1,-1,-1,-1,-1,-1 };
+
+		if (ph_rcs_cm_1) proptemp[0] = GetPropellantMass(ph_rcs_cm_1);
+		if (ph_rcs_cm_2) proptemp[1] = GetPropellantMass(ph_rcs_cm_2);
+		if (ph_rcs0) proptemp[2] = GetPropellantMass(ph_rcs0);
+		if (ph_rcs1) proptemp[3] = GetPropellantMass(ph_rcs1);
+		if (ph_rcs2) proptemp[4] = GetPropellantMass(ph_rcs2);
+		if (ph_rcs3) proptemp[5] = GetPropellantMass(ph_rcs3);
+		ClearPropellants();
+
+		SetCSMStage(_V(0, 0, 13.15));
+
+		// Restore RCS Propellant
+		if (proptemp[0] != -1) SetPropellantMass(ph_rcs_cm_1, proptemp[0]);
+		if (proptemp[1] != -1) SetPropellantMass(ph_rcs_cm_2, proptemp[1]);
+		if (proptemp[2] != -1) SetPropellantMass(ph_rcs0, proptemp[2]);
+		if (proptemp[3] != -1) SetPropellantMass(ph_rcs1, proptemp[3]);
+		if (proptemp[4] != -1) SetPropellantMass(ph_rcs2, proptemp[4]);
+		if (proptemp[5] != -1) SetPropellantMass(ph_rcs3, proptemp[5]);
 	}
 
 	if (stage == CSM_LEM_STAGE)
 	{
 		char VName[256];
-		vs1.vrot.x = 0.0;
-		vs1.vrot.y = 0.0;
-		vs1.vrot.z = 0.0;
 
 		//
 		// Play appropriate sound for SM seperation.
@@ -1191,7 +1359,7 @@ void SaturnV::SeparateStage (int new_stage)
 
 		if (ApolloExploded) 
 		{
-			SSMSepExploded.play(NOLOOP, 200);
+			SSMSepExploded.play(NOLOOP, 200.0 / 255.0);
 		}
 		else
 		{
@@ -1216,11 +1384,18 @@ void SaturnV::SeparateStage (int new_stage)
 		SMConfig.RCSCFuelKg = GetPropellantMass(ph_rcs2);
 		SMConfig.RCSDFuelKg = GetPropellantMass(ph_rcs3);
 		SMConfig.MissionTime = MissionTime;
-		SMConfig.Realism = Realism;
 		SMConfig.VehicleNo = VehicleNo;
 		SMConfig.LowRes = LowRes;
-		SMConfig.showHGA = !NoHGA;
+		SMConfig.showHGA = pMission->CSMHasHGA();
 		SMConfig.A13Exploded = ApolloExploded;
+		SMConfig.SIMBayPanelJett = SIMBayPanelJett;
+		SMConfig.HGAalpha = hga.GetAlpha();
+		SMConfig.HGAbeta = hga.GetBeta();
+		SMConfig.HGAgamma = hga.GetGamma();
+		SMConfig.SMBusAPowered = MainBusAController.IsSMBusPowered();
+		SMConfig.SMBusBPowered = MainBusBController.IsSMBusPowered();
+		if (secs.SMJCA) secs.SMJCA->GetState(SMConfig.SMJCAState);
+		if (secs.SMJCB) secs.SMJCB->GetState(SMConfig.SMJCBState);
 
 		SM *SMVessel = (SM *) oapiGetVesselInterface(hSMJet);
 		SMVessel->SetState(SMConfig);
@@ -1231,13 +1406,11 @@ void SaturnV::SeparateStage (int new_stage)
 		if (ph_rcs_cm_1) cmprop1 = GetPropellantMass(ph_rcs_cm_1);
 		if (ph_rcs_cm_2) cmprop2 = GetPropellantMass(ph_rcs_cm_2);
 
-		SetReentryStage();
+		SetReentryStage(_V(0, 0, 2.1));
 
 		// Restore CM Propellant
-		if (cmprop1 != -1) SetPropellantMass(ph_rcs_cm_1, cmprop1); 
-		if (cmprop2 != -1) SetPropellantMass(ph_rcs_cm_2, cmprop2); 
-
-		ShiftCentreOfMass(_V(0, 0, 2.1));
+		if (cmprop1 != -1) SetPropellantMass(ph_rcs_cm_1, cmprop1);
+		if (cmprop2 != -1) SetPropellantMass(ph_rcs_cm_2, cmprop2);
 	}
 
 	if (stage == CM_STAGE)
@@ -1260,22 +1433,63 @@ void SaturnV::SeparateStage (int new_stage)
 		SetSplashStage ();
 	}
 
-	if ((stage == PRELAUNCH_STAGE || stage == LAUNCH_STAGE_ONE) && bAbort )
+	if ((stage == PRELAUNCH_STAGE || stage == LAUNCH_STAGE_ONE) && new_stage >= CSM_LEM_STAGE)
 	{
-		vs1.vrot.x = 0.0;
-		vs1.vrot.y = 0.0;
-		vs1.vrot.z = 0.0;
+		VESSELSTATUS2 vs3;
+		memset(&vs3, 0, sizeof(vs3));
+		vs3.version = 2;
 
+		GetStatusEx(&vs3);
 		StageS.play();
 
-		char VName[256];
-		GetApolloName(VName); strcat (VName, "-ABORT");
-		habort = oapiCreateVessel (VName, "ProjectApollo/Saturn5Abort1", vs1);
-		SetReentryStage();
-		ShiftCentreOfMass(_V(0, 0, STG0O + 23.25));
+		if (vs3.status == 1) {
+			vs3.vrot.x = 102.5;
+
+			char VName[256];
+			GetApolloName(VName); strcat(VName, "-ABORT");
+			habort = oapiCreateVesselEx(VName, "ProjectApollo/Saturn5Abort1", &vs3);
+
+			Sat5Abort1 *stage1 = static_cast<Sat5Abort1 *> (oapiGetVesselInterface(habort));
+			stage1->SetState(new_stage == CM_STAGE, LowRes, SIVBPayload);
+
+			if (new_stage == CSM_LEM_STAGE)
+			{
+				vs3.vrot.x = 102.5 + 21;
+				DefSetStateEx(&vs3);
+				SetCSMStage(_V(0, 0, STG0O + 21.15));
+			}
+			else
+			{
+				vs3.vrot.x = 102.5 + 23.25;
+				DefSetStateEx(&vs3);
+				SetReentryStage(_V(0, 0, STG0O + 23.25));
+			}
+		}
+		else
+		{
+			vs1.vrot.x = 0.0;
+			vs1.vrot.y = 0.0;
+			vs1.vrot.z = 0.0;
+
+			char VName[256];
+			GetApolloName(VName); strcat(VName, "-ABORT");
+			habort = oapiCreateVessel(VName, "ProjectApollo/Saturn5Abort1", vs1);
+
+			Sat5Abort1 *stage1 = static_cast<Sat5Abort1 *> (oapiGetVesselInterface(habort));
+			stage1->SetState(new_stage == CM_STAGE, LowRes, SIVBPayload);
+
+			if (new_stage == CSM_LEM_STAGE)
+			{
+				SetCSMStage(_V(0, 0, STG0O + 21.15));
+			}
+			else
+			{
+				SetReentryStage(_V(0, 0, STG0O + 23.25));
+			}
+		}
 	}
 
-	if ((stage == LAUNCH_STAGE_TWO || stage == LAUNCH_STAGE_TWO_ISTG_JET) && new_stage == CM_STAGE)
+	if ((stage == LAUNCH_STAGE_TWO || stage == LAUNCH_STAGE_TWO_ISTG_JET) && new_stage >= CSM_LEM_STAGE)
 	{
 		vs1.vrot.x = 0.0;
 		vs1.vrot.y = 0.0;
@@ -1286,8 +1500,53 @@ void SaturnV::SeparateStage (int new_stage)
 		char VName[256];
 		GetApolloName(VName); strcat (VName, "-ABORT");
 		habort = oapiCreateVessel (VName, "ProjectApollo/Saturn5Abort2", vs1);
-		SetReentryStage();
-		ShiftCentreOfMass(_V(0, 0, -STG1O + 23.25));
+
+		int InterstageConfig = -1;
+
+		if (InterstageAttached) {
+			if (SII_UllageNum == 4) {
+				InterstageConfig = 4;
+			}
+			else if (SII_UllageNum == 8) {
+				InterstageConfig = 8;
+			}
+			else {
+				InterstageConfig = 1;
+			}
+		}
+
+		Sat5Abort2 *stage2 = static_cast<Sat5Abort2 *> (oapiGetVesselInterface(habort));
+		stage2->SetState(new_stage == CM_STAGE, LowRes, SIVBPayload, InterstageConfig);
+
+		if (new_stage == CSM_LEM_STAGE)
+		{
+			SetCSMStage(_V(0, 0, -STG1O + 21.15));
+		}
+		else
+		{
+			SetReentryStage(_V(0, 0, -STG1O + 23.25));
+		}
+	}
+
+	if ((stage == LAUNCH_STAGE_SIVB || stage == STAGE_ORBIT_SIVB) && new_stage == CM_STAGE)
+	{
+		vs1.vrot.x = 0.0;
+		vs1.vrot.y = 0.0;
+		vs1.vrot.z = 0.0;
+		
+		StageS.play();
+		
+		char VName[256];
+		GetApolloName(VName); strcat(VName, "-ABORT");
+		habort = oapiCreateVessel(VName, "ProjectApollo/Saturn5Abort3", vs1);
+
+		Sat5Abort3 *stage3 = static_cast<Sat5Abort3 *> (oapiGetVesselInterface(habort));
+		SMJCState sta, stb;
+		secs.SMJCA->GetState(sta);
+		secs.SMJCB->GetState(stb);
+		stage3->SetState(LowRes, VehicleNo, MainBusAController.IsSMBusPowered(), MainBusBController.IsSMBusPowered(), &sta, &stb);
+		
+		SetReentryStage(_V(0, 0, 13.15 + 2.1));
 	}
 }
 
@@ -1299,8 +1558,11 @@ void SaturnV::ActivatePrelaunchVenting()
 	//
 	static double lvl = 1.0;
 
+	//S-II
 	if (!prelaunchvent[0]) prelaunchvent[0] = AddParticleStream(&prelaunchvent1_spec, _V(-5.5, -1,   -24.0 + STG0O), _V(-1,  0, 0), &lvl);
+	//S-IVB
 	if (!prelaunchvent[2]) prelaunchvent[2] = AddParticleStream(&prelaunchvent3_spec, _V(-3.5,  1,    -3.5 + STG0O), _V(-1,  0, 0), &lvl);
+	//S-IC
 	if (!prelaunchvent[1]) prelaunchvent[1] = AddParticleStream(&prelaunchvent2_spec, _V(-3.7, -3.7, -38.0 + STG0O), _V(-1, -1, 0), &lvl);
 }
 

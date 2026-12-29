@@ -22,7 +22,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include "stdio.h"
@@ -37,31 +37,52 @@
 #include "apolloguidance.h"
 #include "LEMcomputer.h"
 #include "lm_channels.h"
-#include "dsky.h"
-#include "IMU.h"
 
 #include "LEM.h"
 #include "leva.h"
+#include "Sat5LMDSC.h"
+#include "LM_AscentStageResource.h"
+#include "LM_DescentStageResource.h"
+#include "LM_VC_Resource.h"
+#include "Mission.h"
 
-#include "CollisionSDK/CollisionSDK.h"
+#include "eva.h"
 
-static MESHHANDLE hLMPKD ;
-static MESHHANDLE hLMLanded ;
-static MESHHANDLE hLMDescent;
-static MESHHANDLE hLMAscent ;
-static MESHHANDLE hLMAscent2 ;
-static MESHHANDLE hAstro1 ;
-static MESHHANDLE hLemProbes;
+MESHHANDLE hLMDescent;
+MESHHANDLE hLMDescentNoLeg;
+MESHHANDLE hLMAscent;
+MESHHANDLE hLMVC;
+MESHHANDLE hLMWindowShades;
+MESHHANDLE hLMXpointerShades;
+MESHHANDLE hLMPointingArrow;
+MESHHANDLE hLMVCOptics;
+MESHHANDLE hLMCueCardsArrows;
 
+static PARTICLESTREAMSPEC lunar_dust = {
+	0,		// flag
+	1,	    // size
+	5,      // rate
+	20,	    // velocity
+	1,      // velocity distribution
+	2.0,    // lifetime
+	10,   	// growthrate
+	2.0,    // atmslowdown 
+	PARTICLESTREAMSPEC::DIFFUSE,
+	PARTICLESTREAMSPEC::LVL_LIN, 0, 1,
+	PARTICLESTREAMSPEC::ATM_PLOG, -0.1, 0.1
+};
 
-void LEM::ToggleEVA()
+VECTOR3 mesh_asc = _V(0.00, 0.99, 0.00);
+VECTOR3 mesh_dsc = _V(0.00, -1.25, 0.00);
 
+void LEM::ToggleEVA(bool isCDR)
 {
-	ToggleEva = false;	
+	ToggleEva = false;
+
+	int i = isCDR ? 0 : 1;
 	
-	if (CDREVA_IP) {
+	if (EVA_IP[i]) {
 		// Nothing for now, the EVA is ended, when the LEVA vessel calls StopEVA
-		/// \todo Support for 2 LEVA vessels
 	}
 	else {
 		VESSELSTATUS vs1;
@@ -70,289 +91,234 @@ void LEM::ToggleEVA()
 		// The LM must be in landed state
 		if (vs1.status != 1) return;
 
-		CDREVA_IP = true;
+		EVA_IP[i] = true;
 
 		OBJHANDLE hbody = GetGravityRef();
 		double radius = oapiGetSize(hbody);
 		vs1.vdata[0].x += 4.5 * sin(vs1.vdata[0].z) / radius;
 		vs1.vdata[0].y += 4.5 * cos(vs1.vdata[0].z) / radius;
 
-		char VName[256]="";
-		strcpy (VName, GetName()); strcat (VName, "-LEVA");
-		hLEVA = oapiCreateVessel(VName,"ProjectApollo/LEVA",vs1);
-		
-		SwitchFocusToLeva = 10;
+		// LEVA starts facing ladder
+		vs1.vdata[0].z += PI;
+		if (vs1.vdata[0].z > PI2) {
+			vs1.vdata[0].z -= PI2;
+		}
 
-		LEVA *leva = (LEVA *) oapiGetVesselInterface(hLEVA);
+		char VName[256] = "";
+		char VSuitName[256] = "";
+		if (isCDR)
+		{
+			strcpy(VName, pMission->GetCDRName().c_str());
+			strcpy(VSuitName, pMission->GetCDRSuitName().c_str());
+			SwitchFocusToLeva = 10;
+		}
+		else
+		{
+			strcpy(VName, pMission->GetLMPName().c_str());
+			strcpy(VSuitName, pMission->GetLMPSuitName().c_str());
+			SwitchFocusToLeva = -10;
+		}
+		hLEVA[i] = oapiCreateVessel(VName,"ProjectApollo/LEVA",vs1);
+
+		LEVA *leva = (LEVA *) oapiGetVesselInterface(hLEVA[i]);
 		if (leva) {
 			LEVASettings evas;
 
-			evas.MissionNo = agc.GetApolloNo();
-			evas.Realism = Realism;
+			evas.MissionNo = ApolloNo;
+			evas.isCDR = isCDR;
+			strcpy(evas.LEMName, GetName());
+			strcpy(evas.SuitName, VSuitName);
 			leva->SetEVAStats(evas);
 		}
 	}
 }
 
-
-void LEM::SetupEVA()
-
-{
-	if (CDREVA_IP) {
-		CDREVA_IP = true;
-		// nothing for now...
-	}
-}
-
-void LEM::StopEVA()
+void LEM::StopEVA(bool isCDR)
 
 {
 	// Called by LEVA vessel during destruction
-	CDREVA_IP = false;
+	if (isCDR)
+	{
+		EVA_IP[0] = false;
+	}
+	else
+	{
+		EVA_IP[1] = false;
+	}
 }
 
 void LEM::SetLmVesselDockStage()
 
-{	
-	double fuelmass;
-	int mnumber;
+{
 	ClearThrusterDefinitions();
-	agc.SetVesselStats(DPS_ISP, DPS_THRUST, true);
-	//
-	// Changed to reflect mission-specific empty and fuel mass
-	//
-	// From "Apollo by the Numbers"
-	//
-	mnumber=agc.GetApolloNo();
-	if(mnumber < 15) {
-		SetEmptyMass(6565);		
-		fuelmass=8375.;
-	} else {
-		SetEmptyMass(7334);
-		fuelmass=8891.;
-	}
-	SetSize (6);
-	// SetPMI (_V(2.8,2.29,2.37));
+	SetEmptyMass(AscentFuelMassKg + AscentEmptyMassKg + DescentEmptyMassKg);
+	if (oapiGetFocusObject() == GetHandle()) { SetSize(6); }
+	else { SetSize(visibilitySize); }
+	SetVisibilityLimit(1e-3, 4.6401e-4);
 	SetPMI(_V(2.5428, 2.2871, 2.7566));
-	// SetCrossSections (_V(21,23,17));
-	//SetPMI(_V(3.26, 2.22, 3.26));
 	SetCrossSections (_V(24.53,21.92,24.40));
-	SetCW (0.1, 0.3, 1.4, 1.4);
+	CreateAirfoils();
 	SetRotDrag (_V(0.7,0.7,0.7));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0); 
-	ClearMeshes();
+	ClearBeacons();
 	ClearExhaustRefs();
 	ClearAttExhaustRefs();
-	SetTouchdownPoints (_V(0,0,10), _V(-1,0,-10), _V(1,0,-10));
-    VECTOR3 mesh_dir=_V(0.0,-0.2,0.03);
 
-	UINT meshidx = AddMesh (hLMPKD, &mesh_dir);	
-	SetMeshVisibilityMode (meshidx, MESHVIS_VCEXTERNAL);
-    if (!ph_Dsc)  
-		ph_Dsc  = CreatePropellantResource(fuelmass); //2nd stage Propellant
-	SetDefaultPropellantResource (ph_Dsc); // display 2nd stage propellant level in generic HUD
+	DefineTouchdownPoints(0);
+
+	// Configure meshes if needed
+	if (!pMission->LMHasLegs()) InsertMesh(hLMDescentNoLeg, dscidx, &mesh_dsc);
+	SetLMMeshVis();
+	if (pMission->GetCrossPointerShades()) ShowXPointerShades();
+
+	if (!ph_Dsc)
+	{
+		ph_Dsc = CreatePropellantResource(DescentFuelMassKg); //2nd stage Propellant
+	}
+
+	SetDefaultPropellantResource(ph_Dsc); // display 2nd stage propellant level in generic HUD
 
 	// 133.084001 kg is 293.4 pounds, which is the fuel + oxidizer capacity of one RCS tank.
 	if (!ph_RCSA) {
-		ph_RCSA = CreatePropellantResource(133.084001);
+		ph_RCSA = CreatePropellantResource(LM_RCS_FUEL_PER_TANK);
 	}
 	if (!ph_RCSB) {
-		ph_RCSB = CreatePropellantResource(133.084001);
+		ph_RCSB = CreatePropellantResource(LM_RCS_FUEL_PER_TANK);
 	}
 
 	// orbiter main thrusters
-	th_hover[0] = CreateThruster (_V(0.0  , -3.3,  0.0),  _V(0,1,0), 46706.3, ph_Dsc, 3107);
-	th_hover[1] = CreateThruster (_V(0.013, -3.0, -0.03), _V(0,1,0),     0, ph_Dsc, 0);		//this is a "virtual engine",no thrust and no fuel
-																							//needed for visual gimbaling for corrected engine flames
-	DelThrusterGroup(THGROUP_HOVER,true);
-	thg_hover = CreateThrusterGroup(th_hover, 2, THGROUP_HOVER);
-	AddExhaust(th_hover[1], 10.0, 1.2, exhaustTex);
+	//Ascent stage mesh has RCS plane as reference, but it's shifted by 0.99 m up for center of full LM mesh
+	//RCS plane is at 254 inches in LM coordinates. DPS gimbal plane is at 154 inches in LM coordinates
+	//Therefore: 3.9116 m - (6.4516 m - 0.99 m) = -1.55 m for the DPS reference position
+	th_hover[0] = CreateThruster(_V(0.0, -1.55, 0.0), _V(0, 1, 0), 46706.3, ph_Dsc, 3107);
+	thg_hover = CreateThrusterGroup(th_hover, 1, THGROUP_USER);
+	
+	EXHAUSTSPEC es_hover[1] = {
+		{ th_hover[0], NULL, NULL, NULL, 10.0, 1.5, 1.16, 0.1, exhaustTex, EXHAUST_CONSTANTPOS }
+	};
 
-	SetCameraOffset (_V(-1,1.0,0.0));
-	SetEngineLevel(ENGINE_HOVER,0);
-	AddRCS_LMH(-1.85);
+	AddExhaust(es_hover);
+
+	AddDust();
+
 	status = 0;
 	stage = 0;
-	bModeDocked=true;
+	SetView();
+	AddRCS_LMH(-5.4616); //254 inches minus the 0.99m offset from mesh_asc = 5.4616 m
 
-	VECTOR3 dockpos = {0.0 ,2.6, 0.0};
-    VECTOR3 dockdir = {0,1,0};
-	VECTOR3 dockrot = { -0.8660254, 0, 0.5 };
-	SetDockParams(dockpos, dockdir, dockrot);
-	hattDROGUE = CreateAttachment(true, dockpos, dockdir, dockrot, "PADROGUE");
 	InitNavRadios (4);
-    LDGswitch=false;
-	ATT2switch=true;
-	ATT3switch=true;
-	ATT1switch=true;
-	AFEED1switch=false;
-	AFEED2switch=false;
-	AFEED3switch=false;
-	AFEED4switch=false;
 
-	// Descent stage attached.
-	agc.SetInputChannelBit(030, DescendStageAttached, true);
-
-	CheckRCS();
+	// Exterior lights
+	SetTrackLight();
+	SetDockingLights();
 }
 
 void LEM::SetLmVesselHoverStage()
 {
-	ClearThrusterDefinitions();
-	agc.SetVesselStats(DPS_ISP, DPS_THRUST, true);
-
-	SetEmptyMass(AscentFuelMassKg + 4374.0);
-
-	SetSize (7);
-	SetPMI (_V(3.26,2.22,3.26)); 
+	if (oapiGetFocusObject() == GetHandle()) { SetSize(7); }
+	else { SetSize(visibilitySize); }
+	SetVisibilityLimit(1e-3, 5.4135e-4);
+	SetPMI(_V(2.5428, 2.2871, 2.7566));
 	SetCrossSections (_V(24.53,21.92,24.40));
-	// SetPMI (_V(2.8,2.29,2.37));
-	// SetCrossSections (_V(21,23,17));
-	SetCW (0.1, 0.3, 1.4, 1.4);
+	CreateAirfoils();
 	SetRotDrag (_V(0.7,0.7,0.7));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
-	SetLiftCoeffFunc (0); 
-	ClearMeshes();
-	ClearExhaustRefs();
-	ClearAttExhaustRefs();
+	SetYawMomentScale (0);
+	SetLiftCoeffFunc (0);
 
-	SetTouchdownPoints (_V(0, -3.86, 5), _V(-5, -3.86, -5), _V(5, -3.86, -5));
-	VSSetTouchdownPoints(GetHandle(), _V(0, -3.86, 5), _V(-5, -3.86, -5), _V(5, -3.86, -5));
+	DefineTouchdownPoints(1);
 
-	VECTOR3 mesh_dir=_V(-0.003,-0.03,0.004);	
-	UINT meshidx;
-	if (Landed) {
-		meshidx = AddMesh (hLMLanded, &mesh_dir);
-	}else{
-		UINT probeidx;
-		meshidx = AddMesh (hLMLanded, &mesh_dir);
-		probeidx = AddMesh (hLemProbes, &mesh_dir);
-		SetMeshVisibilityMode (probeidx, MESHVIS_VCEXTERNAL);
-	}
-	SetMeshVisibilityMode (meshidx, MESHVIS_VCEXTERNAL);
-    
-	if (!ph_Dsc){  
-		ph_Dsc  = CreatePropellantResource(DescentFuelMassKg); //2nd stage Propellant
-	}
-
-	SetDefaultPropellantResource (ph_Dsc); // display 2nd stage propellant level in generic HUD
-
-	if (!ph_RCSA){
-		ph_RCSA = CreatePropellantResource(133.084001);
-	}
-	if (!ph_RCSB){
-		ph_RCSB = CreatePropellantResource(133.084001);
-	}
-	
-	// orbiter main thrusters
-	th_hover[0] = CreateThruster (_V(0.0  , -2.0,  0.0),   _V(0,1,0), 46706.3, ph_Dsc, 3107);
-	th_hover[1] = CreateThruster (_V(0.013, -2.8, -0.034), _V(0,1,0),     0, ph_Dsc, 0);	//this is a "virtual engine",no thrust and no fuel
-																							//needed for visual gimbaling for corrected engine flames
-    DelThrusterGroup(THGROUP_HOVER,true);
-	thg_hover = CreateThrusterGroup(th_hover, 2, THGROUP_HOVER);
-	AddExhaust (th_hover[1], 10.0, 1.5, exhaustTex);
-		
-	SetCameraOffset (_V(-1,1.0,0.0));
 	status = 1;
 	stage = 1;
-	SetEngineLevel(ENGINE_HOVER,0);
-	AddRCS_LMH(-1.85);
-	bModeHover=true;
-
-	VECTOR3 dockpos = {0.0 ,2.6, 0.0};	
-	VECTOR3 dockdir = {0,1,0};
-	VECTOR3 dockrot = { -0.8660254, 0, 0.5 };
-	SetDockParams(dockpos, dockdir, dockrot);
-	hattDROGUE = CreateAttachment(true, dockpos, dockdir, dockrot, "PADROGUE");
-	InitNavRadios (4);
-
-	LDGswitch=true;
-	ATT2switch=true;
-	ATT3switch=true;
-	ATT1switch=true;
-	AFEED1switch=false;
-	AFEED2switch=false;
-	AFEED3switch=false;
-	AFEED4switch=false;
-
-	// Descent stage attached.
-	agc.SetInputChannelBit(030, DescendStageAttached, true);
-
-	CheckRCS();
 }
-
 
 void LEM::SetLmAscentHoverStage()
 
 {
 	ClearThrusterDefinitions();
-	agc.SetVesselStats(APS_ISP, APS_THRUST, true);
-	ShiftCentreOfMass(_V(0.0,3.0,0.0));
-	SetSize (5);
-	SetCOG_elev (5);
-	SetEmptyMass (1920.0);
+	ShiftCG(_V(0.0,1.75,0.0) - currentCoG);
+	//We have shifted everything to the center of the mesh. If currentCoG gets used by the ascent stage it will be updated on the next timestep
+	currentCoG = _V(0, 0, 0);
+	LastFuelWeight = numeric_limits<double>::infinity(); // Ensure update at first opportunity
+	if (oapiGetFocusObject() == GetHandle()) { SetSize(5); }
+	else { SetSize(visibilitySize); }
+	SetVisibilityLimit(1e-3, 3.8668e-4);
+	SetEmptyMass (AscentEmptyMassKg);
 	SetPMI(_V(2.8, 2.29, 2.37));
 	SetCrossSections (_V(21,23,17));
-	SetCW (0.1, 0.3, 1.4, 1.4);
+	CreateAirfoils();
 	SetRotDrag (_V(0.7,0.7,0.7));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0); 
-	ClearMeshes();
+	ClearBeacons();
 	ClearExhaustRefs();
 	ClearAttExhaustRefs();
+	eds.DeleteAnimations();
+	DPS.DeleteAnimations();
+	LR.DeleteAnimations();
 
-	double tdph = -5.8;
-	SetTouchdownPoints (_V(0, tdph, 5), _V(-5, tdph, -5), _V(5, tdph, -5));
-	VSSetTouchdownPoints(GetHandle(), _V(0, tdph, 5), _V(-5, tdph, -5), _V(5, tdph, -5));
+	DefineTouchdownPoints(2);
 
-	VECTOR3 mesh_dir=_V(-0.191,-0.02,+0.383);	
-	UINT meshidx = AddMesh (hLMAscent, &mesh_dir);
-	SetMeshVisibilityMode (meshidx, MESHVIS_VCEXTERNAL);
+	// Configure meshes if needed
+	DelMesh(dscidx);
+	dscidx = -1;
 
-    if (!ph_Asc)  
-		ph_Asc  = CreatePropellantResource(AscentFuelMassKg);	// 2nd stage Propellant
+	if (!ph_Asc)
+	{
+		ph_Asc = CreatePropellantResource(AscentFuelMassKg);	// 2nd stage Propellant
+	}
+	else
+	{
+		SetPropellantMaxMass(ph_Asc, AscentFuelMassKg);
+	}
 	SetDefaultPropellantResource (ph_Asc);			// Display 2nd stage propellant level in generic HUD
+
+													// 133.084001 kg is 293.4 pounds, which is the fuel + oxidizer capacity of one RCS tank.
+	if (!ph_RCSA) {
+		ph_RCSA = CreatePropellantResource(LM_RCS_FUEL_PER_TANK);
+	}
+	if (!ph_RCSB) {
+		ph_RCSB = CreatePropellantResource(LM_RCS_FUEL_PER_TANK);
+	}
+
 	// orbiter main thrusters
-    th_hover[0] = CreateThruster (_V( 0.0,  -2.5, 0.0), _V( 0,1,0), APS_THRUST, ph_Asc, APS_ISP);
-	th_hover[1] = CreateThruster (_V( 0.01, -2.0, 0.0), _V( 0,1,0), 0,          ph_Asc, 0);		// this is a "virtual engine",no thrust and no fuel
-																								// needed for visual gimbaling for corrected engine flames
-    DelThrusterGroup(THGROUP_HOVER,true);
-	thg_hover = CreateThrusterGroup (th_hover, 2, THGROUP_HOVER);
-	AddExhaust (th_hover[1], 6.0, 0.8, exhaustTex);
+	//Point of thrust application of the APS is at 232.96 inches in LM coordinates
+	//Center of mesh is the RCS reference plane at 254 inches in LM coordinates
+	//Mesh is shifted up by 0.99 meters when it is loaded and then 1.75 meters down with ShiftCG in this function
+	//Therefore we need to calculate: 232.96 in - (254 in - 0.99 m + 1.75 m) = -1.294416 m
+	//Point of thrust application is also shifted 3.75 in (0.09525 m) in the z-axis.
+	//And it's canted at 1.5° to point through the CG which is located forward of the centerline
+    th_hover[0] = CreateThruster (_V( 0.0,  -1.294416, 0.09525), _V( 0,cos(1.5*RAD),sin(1.5*RAD)), APS_THRUST, ph_Asc, APS_ISP);
+	thg_hover = CreateThrusterGroup (th_hover, 1, THGROUP_USER);
 	
-	SetCameraOffset (_V(-1,1.0,0.0));
+	EXHAUSTSPEC es_hover[1] = {
+		{ th_hover[0], NULL, NULL, NULL, 6.0, 0.8, 0.5, 0.1, exhaustTex, EXHAUST_CONSTANTPOS }
+	};
+
+	AddExhaust(es_hover);
+	
 	status = 2;
 	stage = 2;
-	SetEngineLevel(ENGINE_HOVER,0);
-	AddRCS_LMH2(-1.86);
-	bModeHover=true;
+	SetView();
+	AddRCS_LMH(-7.2116);  //254 inches minus the 0.99m offset from mesh_asc and plus 1.75 m from the ShiftCG = 7.2116 m
 
 	if(ph_Dsc){
 		DelPropellantResource(ph_Dsc);
 		ph_Dsc = 0;
 	}
 	
-	VECTOR3 dockpos = {0.0 ,0.58, 0.0};
-	VECTOR3 dockdir = {0,1,0};
-
-	VECTOR3 dockrot = { -0.8660254, 0, 0.5 };
-	SetDockParams(dockpos, dockdir, dockrot);
-	hattDROGUE = CreateAttachment(true, dockpos, dockdir, dockrot, "PADROGUE");
+	// CSM/LM interface is located at 312.5 inches in LM coordinates
+	// Applying the same shift as for APS and RCS this gives: 312.5 in - (254 in - 0.99 m + 1.75 m) = 0.7259 m
+	// TBD: Implement that
+	SetLmDockingPort(0.85);
 	InitNavRadios (4);
-	LDGswitch=false;
-	AFEED1switch=true;
-	AFEED2switch=true;
-	AFEED3switch=true;
-	AFEED4switch=true;
 
-	// Descent stage detached.
-	agc.SetInputChannelBit(030, DescendStageAttached, false);
-
-	CheckRCS();
+	// Exterior lights
+	SetTrackLight();
+	SetDockingLights();
 }
 
 void LEM::SeparateStage (UINT stage)
@@ -360,54 +326,572 @@ void LEM::SeparateStage (UINT stage)
 {
 	ResetThrusters();
 
-	VESSELSTATUS vs1;
-	VECTOR3 ofs1 = _V(0,-5,0);
-	VECTOR3 vel1 = _V(0,0,0);
+	if (docksla) {
+		DelDock(docksla);
+		docksla = NULL;
+	}
 
-	if (stage == 1)	{
-	    GetStatus (vs1);
-		vs1.eng_main = vs1.eng_hovr = 0.0;
-		VECTOR3 rofs1, rvel1 = {vs1.rvel.x, vs1.rvel.y, vs1.rvel.z};
-		Local2Global (ofs1, vs1.rpos);
-		GlobalRot (vel1, rofs1);
-		vs1.rvel.x = rvel1.x+rofs1.x;
-		vs1.rvel.y = rvel1.y+rofs1.y;
-		vs1.rvel.z = rvel1.z+rofs1.z;
-	    vs1.vrot.x = 0.0;	
-		vs1.vrot.y = 0.0;
-		vs1.vrot.z = 0.0;
-		GetStatus (vs1);
-		// Wrong sound, is Saturn staging
-		// StageS.play(NOLOOP, 150);
+	VESSELSTATUS2 vs2;
+	memset(&vs2, 0, sizeof(vs2));
+	vs2.version = 2;
+
+	if (stage == 0) {
+		GetStatusEx(&vs2);
+		Local2Rel(OFS_LM_DSC - currentCoG, vs2.rpos);
 
 		char VName[256];
-		strcpy (VName, GetName()); strcat (VName, "-DESCENTSTG");
-		hdsc = oapiCreateVessel(VName, "ProjectApollo/sat5LMDSC", vs1);
+		strcpy(VName, GetName()); strcat(VName, "-DESCENTSTG");
+		hdsc = oapiCreateVesselEx(VName, "ProjectApollo/Sat5LMDSC", &vs2);
+
+		Sat5LMDSC *dscstage = static_cast<Sat5LMDSC *> (oapiGetVesselInterface(hdsc));
+		if (!pMission->LMHasLegs())
+		{
+			dscstage->SetState(0, ApolloNo);
+		}
+		else
+		{
+			dscstage->SetState(1, ApolloNo);
+		}
 
 		SetLmAscentHoverStage();
 	}
+	
+	if (stage == 1)	{
+		GetStatusEx(&vs2);
+		
+		if (vs2.status == 1) {
+			vs2.vrot.x = 2.32;
+			char VName[256];
+			strcpy(VName, GetName()); strcat(VName, "-DESCENTSTG");
+			hdsc = oapiCreateVesselEx(VName, "ProjectApollo/Sat5LMDSC", &vs2);
+			
+			Sat5LMDSC *dscstage = static_cast<Sat5LMDSC *> (oapiGetVesselInterface(hdsc));
+			if (!pMission->LMHasLegs())
+			{
+				dscstage->SetState(0, ApolloNo);
+			}
+			else if (Landed)
+			{
+				dscstage->SetState(3, ApolloNo);
+			}
+			else
+			{
+				dscstage->SetState(2, ApolloNo);
+			}
+			
+			vs2.vrot.x = 5.32;
+			DefSetStateEx(&vs2);
+			SetLmAscentHoverStage();
+		}
+		else
+		{
+			Local2Rel(OFS_LM_DSC - currentCoG, vs2.rpos);
+
+			char VName[256];
+			strcpy(VName, GetName()); strcat(VName, "-DESCENTSTG");
+			hdsc = oapiCreateVesselEx(VName, "ProjectApollo/Sat5LMDSC", &vs2);
+			
+			Sat5LMDSC *dscstage = static_cast<Sat5LMDSC *> (oapiGetVesselInterface(hdsc));
+			if (!pMission->LMHasLegs())
+			{
+				dscstage->SetState(0, ApolloNo);
+			}
+			else if (Landed)
+			{
+				dscstage->SetState(3, ApolloNo);
+			}
+			else
+			{
+				dscstage->SetState(2, ApolloNo);
+			}
+
+			SetLmAscentHoverStage();
+		}
+	}
+
+	CheckDescentStageSystems();
 }
 
 void LEM::SetLmLandedMesh() {
 
-	ClearMeshes();
-	VECTOR3 mesh_dir=_V(-0.003,-0.03,0.004);	
-	UINT meshidx = AddMesh (hLMLanded, &mesh_dir);
-	SetMeshVisibilityMode (meshidx, MESHVIS_VCEXTERNAL);
-
 	Landed = true;
+
+	HideProbes();
+}
+
+void LEM::SetLMMeshVis() {
+
+	SetLMMeshVisAsc();
+	SetLMMeshVisVC();
+	SetLMMeshVisDsc();
+}
+
+void LEM::SetLMMeshVisAsc() {
+
+	if (ascidx == -1)
+		return;
+
+	if (!ExtView && InPanel && (PanelId == LMPANEL_AOTZOOM || PanelId == LMPANEL_UPPERHATCH)) {
+		SetMeshVisibilityMode(ascidx, MESHVIS_ALWAYS);
+	}
+	else
+	{
+		SetMeshVisibilityMode(ascidx, MESHVIS_EXTERNAL);
+	}
+}
+
+void LEM::SetLMMeshVisVC() {
+
+	if (vcidx == -1)
+		return;
+
+	if (!ExtView && InPanel && PanelId == LMPANEL_LPDWINDOW) {
+		SetMeshVisibilityMode(vcidx, MESHVIS_ALWAYS);
+	}
+	else
+	{
+		SetMeshVisibilityMode(vcidx, MESHVIS_VC);
+	}
+
+	//Cue Cards Arrows
+	SetVCCueCardsArrows();
+	SetWindowShades();
+
+}
+
+void LEM::SetLMMeshVisDsc() {
+	
+	if (dscidx == -1)
+		return;
+
+	if (!ExtView && InPanel && PanelId == LMPANEL_LPDWINDOW) {
+		SetMeshVisibilityMode(dscidx, MESHVIS_ALWAYS);
+	}
+	else
+	{
+		SetMeshVisibilityMode(dscidx, MESHVIS_VCEXTERNAL);
+	}
+
+	if (pMission->LMHasLegs()) {
+		HideDeflectors();
+		HideCask();
+	}
+}
+
+void LEM::SetCrewMesh() {
+
+	static UINT meshgroup_LMP[11] = { AS_GRP_LMP1, AS_GRP_LMP2, AS_GRP_LMP3, AS_GRP_LMP4, AS_GRP_LMP5, AS_GRP_LMP6, AS_GRP_LMP7, AS_GRP_LMP8, AS_GRP_LMP9, AS_GRP_LMP91, AS_GRP_zLMP11 };
+	static UINT meshgroup_CDR[11] = { AS_GRP_CDR1, AS_GRP_CDR2, AS_GRP_CDR3, AS_GRP_CDR4, AS_GRP_CDR5, AS_GRP_CDR6, AS_GRP_CDR7, AS_GRP_CDR8, AS_GRP_CDR9, AS_GRP_CDR91, AS_GRP_zCDR11 };
+	GROUPEDITSPEC ges;
+
+	if (cdrmesh) {
+		if (Crewed && CDRSuited->number == 1) {
+			ges.flags = (GRPEDIT_SETUSERFLAG);
+			ges.UsrFlag = 0;
+			for (int i = 0; i < 11; i++) oapiEditMeshGroup(cdrmesh, meshgroup_CDR[i], &ges);
+		} else {
+			ges.flags = (GRPEDIT_ADDUSERFLAG);
+			ges.UsrFlag = 3;
+			for (int i = 0; i < 11; i++) oapiEditMeshGroup(cdrmesh, meshgroup_CDR[i], &ges);
+		}
+	}
+	if (lmpmesh) {
+		if (Crewed && LMPSuited->number == 1) {
+			ges.flags = (GRPEDIT_SETUSERFLAG);
+			ges.UsrFlag = 0;
+			for (int i = 0; i < 11; i++) oapiEditMeshGroup(cdrmesh, meshgroup_LMP[i], &ges);
+		} else {
+			ges.flags = (GRPEDIT_ADDUSERFLAG);
+			ges.UsrFlag = 3;
+			for (int i = 0; i < 11; i++) oapiEditMeshGroup(cdrmesh, meshgroup_LMP[i], &ges);
+		}
+	}
+}
+
+void LEM::DrogueVis() {
+
+	if (!drogue)
+		return;
+
+	static UINT meshgroup_Drogue = AS_GRP_Drogue;
+	GROUPEDITSPEC ges;
+
+	if (OverheadHatch.IsOpen()) {
+		ges.flags = (GRPEDIT_ADDUSERFLAG);
+		ges.UsrFlag = 3;
+		oapiEditMeshGroup(drogue, meshgroup_Drogue, &ges);
+	}
+	else
+	{
+		ges.flags = (GRPEDIT_SETUSERFLAG);
+		ges.UsrFlag = 0;
+		oapiEditMeshGroup(drogue, meshgroup_Drogue, &ges);
+	}
+}
+
+void LEM::HideProbes() {
+
+	if (!probes)
+		return;
+
+	if (Landed && pMission->LMHasLegs()) {
+		static UINT meshgroup_Probes1[3] = { DS_GRP_Probes1Aft, DS_GRP_Probes1Left, DS_GRP_Probes1Right };
+		static UINT meshgroup_Probes2[3] = { DS_GRP_Probes2Aft, DS_GRP_Probes2Left, DS_GRP_Probes2Right };
+		GROUPEDITSPEC ges;
+
+		for (int i = 0; i < 3; i++) {
+			ges.flags = (GRPEDIT_ADDUSERFLAG);
+			ges.UsrFlag = 3;
+			oapiEditMeshGroup(probes, meshgroup_Probes1[i], &ges);
+			oapiEditMeshGroup(probes, meshgroup_Probes2[i], &ges);
+		}
+	}
+}
+
+void LEM::HideDeflectors()
+{
+	if (!deflectors)
+		return;
+
+	if (!pMission->LMHasDeflectors()) {
+		static UINT meshgroup_deflectors[2] = { DS_GRP_DeflectorStrut, DS_GRP_RCSdeflector };
+
+		GROUPEDITSPEC ges;
+		ges.flags = (GRPEDIT_ADDUSERFLAG);
+		ges.UsrFlag = 3;
+
+		for (int i = 0; i < 2; i++) {
+			oapiEditMeshGroup(deflectors, meshgroup_deflectors[i], &ges);
+		}
+	}
+}
+
+void LEM::HideCask()
+{
+	if (!cask)
+		return;
+	if (!pMission->LMHasCask()) {
+		static UINT meshgroup_cask[4] = { DS_GRP_Cask, DS_GRP_CaskFoil, DS_GRP_CaskMount, DS_GRP_Cask_Handle };
+
+		GROUPEDITSPEC ges;
+		ges.flags = (GRPEDIT_ADDUSERFLAG);
+		ges.UsrFlag = 3;
+
+		for (int i = 0; i < 4; i++) {
+			oapiEditMeshGroup(cask, meshgroup_cask[i], &ges);
+		}
+	}
+}
+
+void LEM::ShowXPointerShades()
+{
+	xpointershadesidx = AddMesh(hLMXpointerShades, &mesh_asc);
+
+	if (xpointershadesidx == -1)
+		return;
+
+	SetMeshVisibilityMode(xpointershadesidx, MESHVIS_VC);
+}
+
+void LEM::SetTrackLight() {
+	
+	static VECTOR3 beaconCol = _V(1, 1, 1);
+	trackLight.shape = BEACONSHAPE_STAR;
+
+	if (stage == 2)
+	{
+		trackLightPos = _V(0.00, -0.38, 2.28);
+	}
+	else
+	{
+		trackLightPos = _V(0.00, 1.38, 2.28);
+	}
+
+	trackLight.pos = &trackLightPos;
+	trackLight.col = &beaconCol;
+	trackLight.size = 0.5;
+	trackLight.falloff = 0.5;
+	trackLight.period = 1.0;
+	trackLight.duration = 0.1;
+	trackLight.tofs = 0;
+	trackLight.active = false;
+	AddBeacon(&trackLight);
+}
+
+void LEM::SetDockingLights() {
+
+	int i;
+	double yoffset = -1.76;
+
+	if (stage == 2)
+	{
+		dockingLightsPos[0] = { 0.28, 1.47 + yoffset, 2.27 };
+		dockingLightsPos[1] = { 0.00, 1.85 + yoffset, -1.81 };
+		dockingLightsPos[2] = { -0.28, 1.47 + yoffset, 2.27 };
+		dockingLightsPos[3] = { -2.52, 0.59 + yoffset, 0.20 };
+		dockingLightsPos[4] = { 1.91, 0.29 + yoffset, 0.22 };
+	}
+	else
+	{
+		dockingLightsPos[0] = { 0.28, 1.47, 2.27 };
+		dockingLightsPos[1] = { 0.00, 1.85, -1.81 };
+		dockingLightsPos[2] = { -0.28, 1.47, 2.27 };
+		dockingLightsPos[3] = { -2.52, 0.59, 0.20 };
+		dockingLightsPos[4] = { 1.91, 0.29, 0.22 };
+	}
+
+	static VECTOR3 beaconCol[4] = { { 1.0, 1.0, 1.0 },{ 1.0, 1.0, 0.5 },{ 1.0, 0.5, 0.5 },{ 0.5, 1.0, 0.5 } };
+	for (i = 0; i < 5; i++) {
+		dockingLights[i].shape = BEACONSHAPE_DIFFUSE;
+		dockingLights[i].pos = &dockingLightsPos[i];
+		dockingLights[i].col = (i < 2 ? beaconCol : i < 3 ? beaconCol+1 : i < 4 ? beaconCol+2 : beaconCol+3);
+		dockingLights[i].size = 0.05;
+		dockingLights[i].falloff = 0.8;
+		dockingLights[i].period = 0.0;
+		dockingLights[i].duration = 1.0;
+		dockingLights[i].tofs = 0;
+		dockingLights[i].active = false;
+		AddBeacon(dockingLights+i);
+	}
+}
+
+void LEM::SetCOAS() {
+
+	if (!vcmesh)
+		return;
+
+	static UINT meshgroup_COASfwd[3] = { VC_GRP_COAS_1, VC_GRP_COAS_2, VC_GRP_zzzCOAS_Glass };
+	static UINT meshgroup_COASovhd[3] = { VC_GRP_COAS_1ovhd, VC_GRP_COAS_2ovhd, VC_GRP_zzzCOAS_Glassovhd };
+	static UINT meshgroup_ReticleFwd = VC_GRP_COAS_Reticle;
+	static UINT meshgroup_ReticleOvhd = VC_GRP_COAS_Reticleovhd;
+
+	GROUPEDITSPEC ges_on;
+	ges_on.flags = (GRPEDIT_SETUSERFLAG);
+	ges_on.UsrFlag = 0;
+	GROUPEDITSPEC ges_off;
+	ges_off.flags = (GRPEDIT_ADDUSERFLAG);
+	ges_off.UsrFlag = 3;
+
+	// FWD COAS
+	if (LEMCoas2Enabled) {
+		for (int i = 0; i < 3; i++) {
+			oapiEditMeshGroup(vcmesh, meshgroup_COASfwd[i], &ges_on);
+		}
+		if (InVC && oapiCameraInternal() && viewpos == LMVIEW_CDR && COASreticlevisible == 1) {
+			oapiEditMeshGroup(vcmesh, meshgroup_ReticleFwd, &ges_on);
+		} else {
+			oapiEditMeshGroup(vcmesh, meshgroup_ReticleFwd, &ges_off);
+		}
+	} else {
+		for (int i = 0; i < 3; i++) {
+			oapiEditMeshGroup(vcmesh, meshgroup_COASfwd[i], &ges_off);
+		}
+		oapiEditMeshGroup(vcmesh, meshgroup_ReticleFwd, &ges_off);
+	}
+
+	// OVHD COAS
+	if (LEMCoas1Enabled) {
+		for (int i = 0; i < 3; i++) {
+			oapiEditMeshGroup(vcmesh, meshgroup_COASovhd[i], &ges_on);
+		}
+		if (InVC && oapiCameraInternal() && viewpos == LMVIEW_RDVZWIN && COASreticlevisible == 2) {
+			oapiEditMeshGroup(vcmesh, meshgroup_ReticleOvhd, &ges_on);
+		}
+		else {
+			oapiEditMeshGroup(vcmesh, meshgroup_ReticleOvhd, &ges_off);
+		}
+	}
+	else {
+		for (int i = 0; i < 3; i++) {
+			oapiEditMeshGroup(vcmesh, meshgroup_COASovhd[i], &ges_off);
+		}
+		oapiEditMeshGroup(vcmesh, meshgroup_ReticleOvhd, &ges_off);
+	}
+}
+
+void LEM::SetVCCueCardsArrows() {
+	//	if (checkControl.getFlashing() || ViewCueCardArrows) {
+	if (ViewCueCardArrows) {
+		SetMeshVisibilityMode(LMvccuecardsarrowsidx, MESHVIS_VC);
+	}
+	else {
+		SetMeshVisibilityMode(LMvccuecardsarrowsidx, MESHVIS_NEVER);
+	}
+}
+
+void LEM::SetWindowShades() {
+
+	if (!hLMWindowShades)
+		return;
+
+	if (LEMWindowShades) {
+		SetMeshVisibilityMode(windowshadesidx, MESHVIS_VC | MESHVIS_EXTERNAL);
+	}
+	else {
+		SetMeshVisibilityMode(windowshadesidx, MESHVIS_NEVER);
+	}
+}
+
+void LEM::DefineTouchdownPoints(int s)
+{
+	//Touchdown Points
+	double xtarget = -1.0;
+	if (s == 0)
+	{
+		ConfigTouchdownPoints(7137.75, 3.5, 0.5, -3.7, 0, 3.86, xtarget); // landing gear retracted
+	}
+	else if (s == 1)
+	{
+		if (pMission->LMHasLegs())
+		{
+			ConfigTouchdownPoints(7137.75, 3.5, 4.25, -3.7, -5.41, 3.86, xtarget); // landing gear extended
+		}
+		else
+		{
+			ConfigTouchdownPoints(7137.75, 3.5, 0.5, -3.7, 0, 3.86, xtarget); // landing gear retracted
+		}
+	}
+	else
+	{
+		ConfigTouchdownPoints(4495.0, 3, 3, -5.42, 0, 2.8, xtarget);
+	}
+}
+
+void LEM::ConfigTouchdownPoints(double mass, double ro1, double ro2, double tdph, double probeh, double height, double x_target) {
+
+	static DWORD ntdvtx = 12;
+	static TOUCHDOWNVTX tdv[12];
+
+	double stiffness = (-1)*(mass*9.80655) / (3 * x_target);
+	double damping = 0.9*(2 * sqrt(mass*stiffness));
+	for (int i = 0; i < 12; i++) {
+		if (i < 9) {
+			tdv[i].damping = damping;
+			tdv[i].stiffness = stiffness;
+		}
+		else {
+			tdv[i].damping = damping / 200;
+			tdv[i].stiffness = stiffness / 200;
+		}
+		tdv[i].mu = 10;
+		tdv[i].mu_lng = 10;
+	}
+
+	tdv[0].pos.x = 0;
+	tdv[0].pos.y = tdph;
+	tdv[0].pos.z = ro2;
+	tdv[1].pos.x = -ro2;
+	tdv[1].pos.y = tdph;
+	tdv[1].pos.z = 0;
+	tdv[2].pos.x = 0;
+	tdv[2].pos.y = tdph;
+	tdv[2].pos.z = -ro2;
+	tdv[3].pos.x = ro2;
+	tdv[3].pos.y = tdph;
+	tdv[3].pos.z = 0;
+	tdv[4].pos.x = 0;
+	tdv[4].pos.y = 0;
+	tdv[4].pos.z = ro1;
+	tdv[5].pos.x = -ro1;
+	tdv[5].pos.y = 0;
+	tdv[5].pos.z = 0;
+	tdv[6].pos.x = 0;
+	tdv[6].pos.y = 0;
+	tdv[6].pos.z = -ro1;
+	tdv[7].pos.x = ro1;
+	tdv[7].pos.y = 0;
+	tdv[7].pos.z = 0;
+	tdv[8].pos.x = 0;
+	tdv[8].pos.y = height;
+	tdv[8].pos.z = 0;
+	tdv[9].pos.x = -ro2;
+	tdv[9].pos.y = probeh;
+	tdv[9].pos.z = 0;
+	tdv[10].pos.x = 0;
+	tdv[10].pos.y = probeh;
+	tdv[10].pos.z = -ro2;
+	tdv[11].pos.x = ro2;
+	tdv[11].pos.y = probeh;
+	tdv[11].pos.z = 0;
+
+	for (int i = 0;i < 12;i++)
+	{
+		tdv[i].pos -= currentCoG;
+	}
+
+	SetTouchdownPoints(tdv, ntdvtx);
+}
+
+void LEM::AddDust() {
+
+	// Simulate the dust kicked up near
+	// the lunar surface
+	int i;
+
+	VECTOR3	s_exhaust_pos1 = _V(0, -15, 0);
+	VECTOR3 s_exhaust_pos2 = _V(0, -15, 0);
+	VECTOR3	s_exhaust_pos3 = _V(0, -15, 0);
+	VECTOR3 s_exhaust_pos4 = _V(0, -15, 0);
+
+	th_dust[0] = CreateThruster(s_exhaust_pos1, _V(-1, 0, 1), 0, ph_Dsc);
+	th_dust[1] = CreateThruster(s_exhaust_pos2, _V(1, 0, 1), 0, ph_Dsc);
+	th_dust[2] = CreateThruster(s_exhaust_pos3, _V(1, 0, -1), 0, ph_Dsc);
+	th_dust[3] = CreateThruster(s_exhaust_pos4, _V(-1, 0, -1), 0, ph_Dsc);
+
+	for (i = 0; i < 4; i++) {
+		AddExhaustStream(th_dust[i], &lunar_dust);
+	}
+	thg_dust = CreateThrusterGroup(th_dust, 4, THGROUP_USER);
+}
+
+void LEM::SetMeshes() {
+	// Window Shades Mesh
+	windowshadesidx = AddMesh(hLMWindowShades, &mesh_asc);
+
+	// Ascent Stage Mesh
+	ascidx = AddMesh(hLMAscent, &mesh_asc);
+
+	// Pointing Arrow
+	hLMPointingArrowidx = AddMesh(hLMPointingArrow, &mesh_asc);
+
+	// Optics
+	hLMVCOpticsidx = AddMesh(hLMVCOptics, &mesh_asc);
+
+	// VC Mesh
+	vcidx = AddMesh(hLMVC, &mesh_asc);
+
+	// Descent Stage Mesh
+	dscidx = AddMesh(hLMDescent, &mesh_dsc);
+
+	// Cue Cards pointing arrow
+	LMvccuecardsarrowsidx = AddMesh(hLMCueCardsArrows, &mesh_asc);
+}
+
+void LEM::CreateAirfoils()
+{
+	if (docksla && GetDockStatus(docksla))
+	{
+		SetCW(0, 0, 0, 0);
+	}
+	else
+	{
+		SetCW(0.2, 0.2, 0.2, 0.2); //TBD: Set to 4.0 when RTCC can take drag into account properly
+	}
 }
 
 void LEMLoadMeshes()
 
 {
-	hLMPKD = oapiLoadMeshGlobal ("ProjectApollo/LM_NoWheel");
-	hLMLanded = oapiLoadMeshGlobal ("ProjectApollo/LM_Landed");
-	hLMDescent = oapiLoadMeshGlobal ("ProjectApollo/LM_descent");
-	hLMAscent = oapiLoadMeshGlobal ("ProjectApollo/LM_ascent");
-	hLMAscent2= oapiLoadMeshGlobal ("ProjectApollo/LM_ascent2");
-	hAstro1= oapiLoadMeshGlobal ("ProjectApollo/Sat5AstroS");
-	hLemProbes = oapiLoadMeshGlobal ("ProjectApollo/LM_ContactProbes");
+	hLMDescent = oapiLoadMeshGlobal ("ProjectApollo/LM_DescentStage");
+	hLMDescentNoLeg = oapiLoadMeshGlobal("ProjectApollo/LM_DescentStageNoLeg");
+	hLMAscent = oapiLoadMeshGlobal ("ProjectApollo/LM_AscentStage");
+	hLMVC = oapiLoadMeshGlobal("ProjectApollo/LM_VC");
+	hLMWindowShades = oapiLoadMeshGlobal("ProjectApollo/LM_Window_Shades");
+	hLMXpointerShades = oapiLoadMeshGlobal("ProjectApollo/LM_Xpointer_Shades");
+	lunar_dust.tex = oapiRegisterParticleTexture("ProjectApollo/dust");
+	hLMPointingArrow = oapiLoadMeshGlobal("ProjectApollo/Helpers/PointingArrow");
+	hLMVCOptics = oapiLoadMeshGlobal("ProjectApollo/LMVC_Optics");
+	hLMCueCardsArrows = oapiLoadMeshGlobal("ProjectApollo/Helpers/LM-CueCardsArrows");
 }
 
 //
@@ -434,3 +918,78 @@ void LEM::GetDockStatus()
 //	GetStatusEx(&vslm);
 }
 */
+
+void LEM::ToggleSpaceEVA()
+{
+	if (LMPinPLSS == 0) return;
+	if (spaceeva) return;
+
+	VESSELSTATUS vs1;
+	GetStatus(vs1);
+
+	char VName[256] = "";
+	strcpy(VName, pMission->GetLMPName().c_str());
+
+	VECTOR3 ofs = { 0, 0.685402, 2.55546 };
+
+	Local2Rel(ofs - currentCoG, vs1.rpos);
+
+	vs1.eng_main = vs1.eng_hovr = 0.0;
+	vs1.vrot.x = -vs1.vrot.x;
+	vs1.vrot.y = -vs1.vrot.y;
+	vs1.vrot.z = vs1.vrot.z;
+	hSPACEEVA = oapiCreateVessel(VName, "ProjectApollo/EVA", vs1);
+
+	spaceeva = true;
+
+	EVA* eva = (EVA*)oapiGetVesselInterface(hSPACEEVA);
+
+	EVASettingsLMP evaslmp;
+
+	evaslmp.MissionNo = ApolloNo;
+	evaslmp.isLMP = true;
+	strcpy(evaslmp.LEMName, GetName());
+	eva->SetEVAStatsLMP(evaslmp);
+
+	oapiSetFocusObject(hSPACEEVA);
+}
+
+void LEM::UpdateSpaceEVA()
+{
+	if (spaceeva)
+	{
+		char VName[256] = "";
+		strcpy(VName, pMission->GetLMPName().c_str());
+		hSPACEEVA = oapiGetObjectByName(VName);
+
+		if (hSPACEEVA == NULL)
+		{
+			spaceeva = false;
+		}
+	}
+}
+
+void LEM::StopSpaceEVA()
+{
+	VECTOR3 gpos;
+	VECTOR3 ghatch;
+	ghatch = { 0, 0.685402, 2.55546 };
+
+	Local2Global(ghatch - currentCoG, ghatch);
+
+	if (spaceeva)
+	{
+		char VName[256] = "";
+		strcpy(VName, pMission->GetLMPName().c_str());
+		hSPACEEVA = oapiGetObjectByName(VName);
+
+		oapiGetGlobalPos(hSPACEEVA, &gpos);
+		double distance = dist(gpos, ghatch);
+
+		if (distance < 0.75)
+		{
+			spaceeva = false;
+			oapiDeleteVessel(hSPACEEVA);
+		}
+	}
+}

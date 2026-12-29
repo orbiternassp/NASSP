@@ -23,7 +23,7 @@
   **************************************************************************/
 
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include "stdio.h"
@@ -53,13 +53,11 @@ CautionWarningSystem::CautionWarningSystem(Sound &mastersound, Sound &buttonsoun
 	LightsFailedRight = 0;
 
 	MasterAlarmLightEnabled = true;
-	MasterAlarmCycleTime = MINUS_INFINITY;
 	MasterAlarm = false;
 	MasterAlarmLit = false;
 	MasterAlarmPressed = false;
 	InhibitNextMasterAlarm = false;
 	PlaySounds = true;
-	UplinkTestState = 0;
 
 	for (int i = 0; i < 30; i++) {
 		LeftLights[i] = false;
@@ -156,23 +154,15 @@ void CautionWarningSystem::TimeStep(double simt)
 
 {
 	//
-	// Cycle master alarm light if required, and play sound if appropriate.
+	// Play sound if appropriate.
 	//
 
-	if (simt > MasterAlarmCycleTime){
-		if (MasterAlarm) {
-			MasterAlarmLit = !MasterAlarmLit;
+	if (MasterAlarm && IsPowered() && PlaySounds) {
+		if (!MasterAlarmSound.isPlaying()) {
+			MasterAlarmSound.play(LOOP);
 		}
-		if (MasterAlarm) { // || (UplinkTestState&010) != 0){ -- Incorrect?
-			MasterAlarmCycleTime = simt + 0.25;
-		}
-		if (MasterAlarm && IsPowered() && PlaySounds) {
-			if (!MasterAlarmSound.isPlaying()) {
-				MasterAlarmSound.play(LOOP, 255);
-			}
-		} else {
-			MasterAlarmSound.stop();
-		}
+	} else {
+		MasterAlarmSound.stop();
 	}
 }
 
@@ -184,10 +174,10 @@ void CautionWarningSystem::SystemTimestep(double simdt)
 	if (IsPowered()) {
 		consumption += 11.4;
 		if (MasterAlarmLit)
-			consumption += 2.0;			// This number is just made up for now.
+			consumption += 0.6;			// This number is just made up for now.
 	}
 	if (MasterAlarmLit && LightsPowered())
-		consumption += 1.0;				// This number is just made up for now.
+		consumption += 0.6;				// This number is just made up for now.
 
 	DCPower.DrawPower(consumption);
 }
@@ -195,25 +185,15 @@ void CautionWarningSystem::SystemTimestep(double simdt)
 void CautionWarningSystem::SetMasterAlarm(bool alarm)
 
 {
-	if (MasterAlarm != alarm)
-	{
-		MasterAlarm = alarm;
-
-		//
-		// Always set light state to false. If the alarm is enabled, the next timestep will
-		// take care of lighting it.
-		//
-
-		MasterAlarmLit = false;
-		MasterAlarmCycleTime = MINUS_INFINITY;
-	}
+	MasterAlarm = alarm;
+	MasterAlarmLit = alarm;
 }
 
 //
 // Render the lit master alarm light if required.
 //
 
-void CautionWarningSystem::RenderMasterAlarm(SURFHANDLE surf, SURFHANDLE alarmLit, SURFHANDLE border, CWSMasterAlarmPosition position)
+void CautionWarningSystem::RenderMasterAlarm(SURFHANDLE surf, SURFHANDLE alarmLit, SURFHANDLE border, CWSMasterAlarmPosition position, int TexMul)
 
 {
 	// In Boost-Mode only the left master alarm button is not illuminated (Apollo Operations Handbook 2.10.3)
@@ -222,16 +202,15 @@ void CautionWarningSystem::RenderMasterAlarm(SURFHANDLE surf, SURFHANDLE alarmLi
 	if (LightsPowered() && (
 	       (MasterAlarmLit && (MasterAlarmLightEnabled || position != CWS_MASTERALARMPOSITION_LEFT)) || 
 	       (TestState == CWS_TEST_LIGHTS_LEFT && position == CWS_MASTERALARMPOSITION_LEFT && MasterAlarmLightEnabled) ||
-	       (TestState == CWS_TEST_LIGHTS_RIGHT && position == CWS_MASTERALARMPOSITION_RIGHT) ||
-		   ((UplinkTestState&(int)position) != 0)
+	       (TestState == CWS_TEST_LIGHTS_RIGHT && position == CWS_MASTERALARMPOSITION_RIGHT)
 	   )) {
 		//
 		// Draw the master alarm lit bitmap.
 		//
-		oapiBlt(surf, alarmLit, 0, 0, 0, 0, 45, 36);
+		oapiBlt(surf, alarmLit, 0, 0, 0, 0, 45*TexMul, 36*TexMul);
 	}
 	if (border)
-		oapiBlt(surf, border, 0, 0, 0, 0, 45, 36, SURF_PREDEF_CK);
+		oapiBlt(surf, border, 0, 0, 0, 0, 45*TexMul, 36*TexMul, SURF_PREDEF_CK);
 }
 
 bool CautionWarningSystem::CheckMasterAlarmMouseClick(int event)
@@ -252,9 +231,11 @@ bool CautionWarningSystem::CheckMasterAlarmMouseClick(int event)
 void CautionWarningSystem::PushMasterAlarm()
 
 {
-	MasterAlarmSound.stop();
-	SetMasterAlarm(false); 
-	ButtonSound.play(NOLOOP, 255);
+	if (IsPowered()) {
+		MasterAlarmSound.stop();
+		SetMasterAlarm(false);
+	}
+	ButtonSound.play(NOLOOP);
 }
 
 
@@ -282,6 +263,31 @@ void CautionWarningSystem::SetMode(CWSOperationMode mode)
 	}
 }
 
+
+
+// by Jordan beginn
+//
+// Read mode
+//
+
+int CautionWarningSystem::GetMode()
+{
+	return Mode;
+}
+
+bool CautionWarningSystem::IsMasterAlarmLit(void)
+{
+	return MasterAlarmLit;
+}
+
+
+bool CautionWarningSystem::IsMasterAlarmLightEnabled(void)
+{
+	return MasterAlarmLightEnabled;
+}
+
+// by Jordan end
+
 void CautionWarningSystem::SetLight(int lightnum, bool state)
 
 {
@@ -306,7 +312,7 @@ void CautionWarningSystem::SetLight(int lightnum, bool state)
 	LightStates[lightnum] = state;
 }
 
-void CautionWarningSystem::RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel)
+void CautionWarningSystem::RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel, int TexMul)
 
 {
 	//
@@ -326,6 +332,30 @@ typedef union
 	} u;
 	unsigned long word;
 } CWSState;
+
+//
+// Functions to Read the CW lights states. Code by Jordan. Needs to be checked.
+//
+
+int CautionWarningSystem::GetCWLightStates(bool *LightState)
+
+{
+	for (int i = 0; i < CWS_LIGHTS_PER_PANEL; i++) {
+		LightState[i] = LeftLights[i];
+		LightState[i+30] = RightLights[i];
+	}
+	return 0;
+}
+
+//
+// Functions to Read the CW lights states. Code by Jordan. Needs to be checked.
+//
+
+int CautionWarningSystem::GetCWLightTest()
+
+{
+	return TestState ;
+}
 
 //
 // Functions to pack and unpack light states.

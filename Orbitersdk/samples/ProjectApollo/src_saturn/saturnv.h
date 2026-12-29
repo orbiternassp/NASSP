@@ -22,8 +22,9 @@
 
   **************************************************************************/
 
-// LVDC moved here
-#include "LVDC.h"
+#pragma once
+
+class SICSystems;
 
 ///
 /// \brief Saturn V launch vehicle class.
@@ -81,7 +82,24 @@ public:
 	///
 	/// \brief LVDC "Switch Selector" staging support utility function
 	/// 
-	void SwitchSelector(int item);
+	void SISwitchSelector(int channel);
+	void SIISwitchSelector(int channel);
+
+	void GetSIThrustOK(bool *ok);
+	void SIEDSCutoff(bool cut);
+	bool GetSIPropellantDepletionEngineCutoff();
+	bool GetSIInboardEngineOut();
+	bool GetSIOutboardEngineOut();
+	void SetSIThrusterDir(int n, double yaw, double pitch);
+	double GetSIThrustLevel();
+
+	void GetSIIThrustOK(bool *ok);
+	void SIIEDSCutoff(bool cut);
+	bool GetSIIPropellantDepletionEngineCutoff();
+	void SetSIIThrusterDir(int n, double yaw, double pitch);
+	double GetSIIFuelTankPressurePSI();
+
+	SICSystems *GetSIC() { return sic; }
 
 	//
 	// Functions that external code shouldn't need to access.
@@ -99,15 +117,10 @@ private:
 	void SetThirdStageMesh (double offset);
 	void SetThirdStageEngines (double offset);
 	MESHHANDLE GetInterstageMesh();
-	void AttitudeLaunch1();
-	void AttitudeLaunch2();
-	void AttitudeLaunch4();
-	void AutoPilot(double autoT);
-	void SetSIICMixtureRatio (double ratio);
-	void SetSIVbCMixtureRatio(double ratio);
 	void MoveEVA();
 
 	void SeparateStage (int stage);
+	void CheckSaturnSystemsState();
 
 	void SetVehicleStats();
 
@@ -126,22 +139,23 @@ protected:
 	// Mission stage functions.
 	//
 
-	void StageOne(double simt, double simdt);
-	void StageTwo(double simt);
-	void StageFour(double simt, double simdt);
-	void StageLaunchSIVB(double simt);
-
 	void ConfigureStageMeshes(int stage_state);
 	void ConfigureStageEngines(int stage_state);
 	void CreateStageOne();
+	void CreateStageSpecificSystems();
 
 	//
 	// Mission-support functions.
 	//
 
 	void SaveVehicleStats(FILEHANDLE scn);
-	void SaveLVDC(FILEHANDLE scn);
+	void LoadIU(FILEHANDLE scn);
 	void LoadLVDC(FILEHANDLE scn);
+	void LoadSIVB(FILEHANDLE scn);
+	void SaveSI(FILEHANDLE scn);
+	void LoadSI(FILEHANDLE scn);
+	void SaveSII(FILEHANDLE scn);
+	void LoadSII(FILEHANDLE scn);
 
 	//
 	// Odds and ends.
@@ -152,6 +166,7 @@ protected:
 	void DeactivatePrelaunchVenting();
 	void ActivateStagingVent();
 	void DeactivateStagingVent();
+	void SetFailure(int failuretype, bool condition);
 
 	//
 	// Class variables.
@@ -187,9 +202,13 @@ protected:
 	Sound S5P100;
 	Sound SRover;
 	Sound SecoSound;
-	
-	// DS20150804 LVDC++ ON WHEELS
-	LVDC* lvdc;
+
+	SICSystems *sic;
+	SIISystems *sii;
+
+	Pyro SICSIISepPyros;
+	Pyro SIIInterstagePyros;
+	Pyro SIISIVBSepPyros;
 
 	friend class MCC;
 	friend class ApolloRTCCMFD;

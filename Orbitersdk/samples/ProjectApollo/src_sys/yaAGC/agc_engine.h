@@ -84,6 +84,32 @@
 		09/30/16 MAS	Added InhibitAlarms as a configuration global,
 						alarm flags to state, and the constants related to
 						channel 77.
+		01/04/17 MAS	Added the fixed parity fail CH77 bit.
+		01/30/17 MAS	Added storage for parity bits and a flag to enable
+			      		parity bit checking.
+		03/09/17 MAS	Added a bit, SbyStillPressed, that makes sure PRO
+						is released before standby can be exited. Also
+                        added a new channel 163 bit, DSKY_EL_OFF, that
+                        signifies when the power supply for the EL lights
+                        should go off. yaDSKY2 support to follow.
+		03/26/17 RSB	A couple of additional integer types faked up for
+						Win10+Msys specifically, but probably for some other
+						Windows configurations as well.  Thanks to Romain Lamour.
+		03/26/17 MAS	Added previously-static items from agc_engine.c to agc_t.
+		03/27/17 MAS	Added a bit for Night Watchman's 1.28s-long assertion of
+						its channel 77 bit.
+		04/02/17 MAS	Added a couple of flags used for simulation of the
+						TC Trap hardware bug.
+		04/16/17 MAS    Added a voltage counter and input flag for the AGC
+						warning filter, as well as a channel 163 flag for
+						the AGC (CMC/LGC) warning light.
+		07/13/17 MAS	Added flags for the three HANDRUPT traps.
+		01/06/18 MAS	Added a new channel 163 bit for the TEMP light,
+						which is the logical OR of channel 11 bit 4 and
+						channel 30 bit 15. The AGC did this internally
+						so the light would still work in standby.
+		01/29/24 MAS	Added the 4-bit RadarGateCounter for timing
+						RADARUPT generation.
    
   For more insight, I'd highly recommend looking at the documents
   http://hrst.mit.edu/hrs/apollo/public/archive/1689.pdf and
@@ -106,7 +132,10 @@ extern "C" {
 #ifdef WIN32
 // Win32
 typedef short int16_t;
+typedef unsigned short uint16_t;
 typedef signed char int8_t;
+typedef unsigned char uint8_t; // 20170326
+typedef unsigned int uint32_t; // 20170326
 typedef int int32_t;
 typedef unsigned __int64 uint64_t;
 typedef __int64 int64_t;
@@ -222,9 +251,19 @@ extern long random (void);
 #define ChanSCALER1 04
 #define ChanS 07
 
-#define CH77_TC_TRAP        00004
-#define CH77_RUPT_LOCK      00010
-#define CH77_NIGHT_WATCHMAN 00020
+#define CH77_PARITY_FAIL    000001
+#define CH77_TC_TRAP        000004
+#define CH77_RUPT_LOCK      000010
+#define CH77_NIGHT_WATCHMAN 000020
+
+#define DSKY_AGC_WARN 000001
+#define DSKY_TEMP     000010
+#define DSKY_KEY_REL  000020
+#define DSKY_VN_FLASH 000040
+#define DSKY_OPER_ERR 000100
+#define DSKY_RESTART  000200
+#define DSKY_STBY     000400
+#define DSKY_EL_OFF   001000
 
 #define NUM_INTERRUPT_TYPES 10
 
@@ -299,12 +338,12 @@ typedef struct
   // numbers by the AGC can theoretically go 0-39 (0-047).  Therefore, I
   // provide some extra.
   int16_t Fixed[40][02000];	// Banks 2,3 are "fixed-fixed".
+  uint32_t Parities[40 * (02000 / 32)];
   // There are also "input/output channels".  Output channels are acted upon
   // immediately, but input channels are buffered from asynchronous data.
   int16_t InputChannel[NUM_CHANNELS];
   int16_t OutputChannel7;
   int16_t OutputChannel10[16];
-  int16_t Ch33Switches; // Special values for switches on ch 33
   // The indexing value.
   int16_t IndexValue;
   int8_t InterruptRequests[1 + NUM_INTERRUPT_TYPES];	// 0-index not used.
@@ -320,12 +359,32 @@ typedef struct
   //unsigned RegQ16:1;		// Bit "16" of register Q.
   unsigned DownruptTimeValid:1;	// Set if the DownruptTime field is valid.
   unsigned NightWatchman:1;     // Set when Night Watchman is watching. Cleared by accessing address 67.
+  unsigned NightWatchmanTripped:1; // Set when Night Watchman has been tripped and its CH77 bit is being asserted.
   unsigned RuptLock:1;          // Set when rupts are being watched. Cleared by executing any non-ISR instruction
   unsigned NoRupt:1;            // Set when rupts are being watched. Cleared by executing any ISR instruction
   unsigned TCTrap:1;            // Set when TC is being watched. Cleared by executing any non-TC/TCF instruction
   unsigned NoTC:1;              // Set when TC is being watched. Cleared by executing TC or TCF
-  int VoltageAlarm;         // AGC Voltage Alarm
+  unsigned Standby:1;           // Set while the computer is in standby mode.
+  unsigned SbyPressed:1;        // Set while PRO is being held down; cleared by releasing PRO
+  unsigned SbyStillPressed:1;   // Set upon entry to standby, until PRO is released
+  unsigned ParityFail:1;        // Set when a parity failure is encountered accessing memory (in yaAGC, just hitting banks 44+)
+  unsigned CheckParity:1;       // Enable parity checking for fixed memory.
+  unsigned RestartLight:1;      // The present state of the RESTART light
+  unsigned TookBZF:1;           // Flag for having just taken a BZF branch, used for simulation of a TC Trap hardware bug
+  unsigned TookBZMF:1;          // Flag for having just taken a BZMF branch, used for simulation of a TC Trap hardware bug
+  unsigned GeneratedWarning:1;  // Whether there is a pending input to the warning filter
+  unsigned Trap31A:1;           // Enable flag for Trap 31A
+  unsigned Trap31B:1;           // Enable flag for Trap 31B
+  unsigned Trap32:1;            // Enable flag for Trap 32
+  unsigned RadarGateCounter:4;  // Counter tracking radar cycle progress
+  uint32_t WarningFilter;       // Current voltage of the AGC warning filter
   uint64_t /*unsigned long long */ DownruptTime;	// Time when next DOWNRUPT occurs.
+  int NextZ;                    // Next value for the Z register
+  int ScalerCounter;            // Counter to keep track of scaler increment timing
+  int ChannelRoutineCount;      // Counter to keep track of channel interface routine timing
+  unsigned DskyTimer;           // Timer for DSKY-related timing
+  unsigned DskyFlash;           // DSKY flash counter (0 = flash occurring)
+  unsigned DskyChannel163;      // Copy of the fake DSKY channel 163
   // The following pointer is present for whatever use the Orbiter
   // integration squad wants.  The Virtual AGC code proper doesn't use it
   // in any way.
@@ -691,17 +750,8 @@ int ChannelInput (agc_t * State);
 void ChannelRoutine (agc_t *State);
 void ChannelRoutineGeneric (void *State, void (*UpdatePeripherals) (void *, Client_t *));
 void ShiftToDeda (agc_t *State, int Data);
+void RequestRadarData(agc_t *State);
 
-// DS20060402 Allow external DOWNRUPT generation
-void GenerateDOWNRUPT(agc_t * State);
-// DS20070101 And UPRUPT
-void GenerateUPRUPT(agc_t * State);
-void GenerateRADARUPT(agc_t * State);
-void GenerateHANDRUPT(agc_t * State);
-int IsUPRUPTActive (agc_t * State);
-// DS20060827 Change bits in channel 33
-void SetCh33Bits(agc_t * State, int16_t Value);
-void SetLMCh33Bits(agc_t * State, int16_t Value);
 // DS20060903 Make these available externally
 int CounterPINC (int16_t * Counter);
 int CounterPCDU (int16_t * Counter);

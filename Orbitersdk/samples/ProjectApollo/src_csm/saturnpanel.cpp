@@ -23,7 +23,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -40,15 +40,20 @@
 #include "toggleswitch.h"
 #include "apolloguidance.h"
 #include "dsky.h"
-#include "csmcomputer.h"
+#include "CSMcomputer.h"
 #include "ioChannels.h"
-#include "IMU.h"
-#include "lvimu.h"
 
 #include "saturn.h"
 #include "tracer.h"
+#include "Mission.h"
 
 extern GDIParams g_Param;
+
+// This is moved in saturn.h for using it in also in saturnvc.cpp
+// CSM Optics base direction, as given in the Colossus code CSM_GEOMETRY.agc
+// All flown Colossus versions use these values
+//#define OPTICS_BASE_COS  0.8431756920
+//#define OPTICS_BASE_SIN  0.5376381241
 
 void BaseInit() 
 
@@ -63,197 +68,223 @@ void BaseInit()
 	g_Param.col[5] = oapiGetColour(255, 0, 255);
 }
 
-//
-//Needle function by Rob Conley from Mercury code
-//
+double ReticleDigit0[9][2]  = { {0,1}, {0,7}, {1,8}, {4,8}, {5,7}, {5,1}, {4,0}, {1,0}, {0,1} };
+double ReticleDigit1[3][2]  = { {0,5}, {3,8}, {3,0} };
+double ReticleDigit2[9][2]  = { {5,0}, {0,0}, {0,1}, {5,5}, {5,6}, {4,8}, {1,8}, {0,6}, {0,5} };
+double ReticleDigit3[11][2] = { {0,1}, {1,0}, {4,0}, {5,1}, {5,3}, {3,4}, {5,5}, {5,7}, {4,8}, {1,8}, {0,7} };
+double ReticleDigit4[4][2]  = { {4,0} , {4,8}, {0,3}, {5,3} };
+double ReticleDigit5[9][2] = { {0,1}, {2,0}, {3,0}, {5,1}, {5,4}, {3,5}, {0,5}, {0,8}, {5,8} };
+int ReticleDigitLen[6] = { 9, 3, 9, 11, 4, 9 };
 
-void DrawNeedle (HDC hDC, int x, int y, double rad, double angle, HPEN pen0, HPEN pen1)
-{
-	double dx = rad * cos(angle), dy = rad * sin(angle);
-	HGDIOBJ oldObj;
-
-	oldObj = SelectObject (hDC, pen1);
-	MoveToEx (hDC, x, y, 0); LineTo (hDC, x + (int)(0.85*dx+0.5), y - (int)(0.85*dy+0.5));
-	SelectObject (hDC, oldObj);
-	oldObj = SelectObject (hDC, pen0);
-	MoveToEx (hDC, x, y, 0); LineTo (hDC, x + (int)(dx+0.5), y - (int)(dy+0.5));
-	SelectObject (hDC, oldObj);
+#define reticleDrawLine(fromX, fromY, toX, toY) {\
+	line.emplace_back(tan(RAD*fromX), tan(RAD*fromY));\
+	line.emplace_back(tan(RAD*toX), tan(RAD*toY));\
+	linelen.push_back(2);\
 }
 
-//
-// Altimeter Needle function by Rob Conley from Mercury code, Heavily modified to have non linear gauge range... :):)
-//
+#define reticleDrawNumber(number, Y) {\
+	double offsx=tan(RAD*3.0), offsy=tan(RAD*Y);\
+	for(int i=0; i<2; i++){\
+		char c=(number)[i];\
+		if (c >= '0' && c <= '5'){\
+			int npt=ReticleDigitLen[c-'0'];\
+			for (int k = 0; k < npt; k++) {\
+				double* digpt; \
+				switch(c){\
+				case '0': digpt=ReticleDigit0[k]; break;\
+				case '1': digpt=ReticleDigit1[k]; break;\
+				case '2': digpt=ReticleDigit2[k]; break;\
+				case '3': digpt=ReticleDigit3[k]; break;\
+				case '4': digpt=ReticleDigit4[k]; break;\
+				case '5': digpt=ReticleDigit5[k]; break;\
+				default: break;\
+				}\
+				line.emplace_back(offsx+0.1*RAD*(digpt[0]+8.0*i), offsy+0.1*RAD*(digpt[1]-4.0));\
+			}\
+			linelen.push_back(npt);\
+		}\
+	}\
+}
+void Saturn::InitReticle() {
+	std::vector<std::tuple<double, double>> line;
+	std::vector<int> linelen;
+	ReticleLineMaxLen = 0;
 
-void Saturn::RedrawPanel_Alt (SURFHANDLE surf)
-{
-	double alpha;
-	double range;
+	//SCT
 
-	alpha = GetAltitude();
-	alpha = alpha / 0.305;
+	// Outer Crosshair (30 deg range)
+	reticleDrawLine(0.0, 1.0, 0.0, 30.0);
+	reticleDrawLine(0.0, -1.0, 0.0, -24.0);
+	reticleDrawLine(0.0, -26.0, 0.0, -30.0);
+	reticleDrawLine(1.0, 0.0, 30.0, 0.0);
+	reticleDrawLine(-1.0, 0.0, -30.0, 0.0);
 
-#define ALTIMETER_X_CENTER	68
-#define ALTIMETER_Y_CENTER	69
-#define ALTIMETER_RADIUS	55.0
+	// Inner Crosshair (0.5 deg range)
+	reticleDrawLine(0.0, 4.0/60.0, 0.0, 0.5);
+	reticleDrawLine(0.0, -4.0 / 60.0, 0.0, -0.5);
+	reticleDrawLine(4.0 / 60.0, 0.0, 0.5, 0.0);
+	reticleDrawLine(-4.0 / 60.0, 0.0, -0.5, 0.0);
 
-	//sprintf(oapiDebugString(), "altitude %f", alpha);
-	if (alpha > 50000) alpha = 50000;
+	// Ticks on the right side of vertical line...
+	for (int i = 1; i <= 5; i++) {
+		reticleDrawLine(1.0, 5.0*i, 2.0, 5.0*i);
+		reticleDrawLine(1.0, -5.0*i, 2.0, -5.0*i);
+	}
+	// ...and one tick at 0 deg mark on the left side
+	reticleDrawLine(-1.0, -25.0, -2.0, -25.0);
 
-	if (alpha < 4001){
-		range = 120 * RAD;
-		range = range / 4000;
-		alpha = 4000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER_X_CENTER, ALTIMETER_Y_CENTER, ALTIMETER_RADIUS, (alpha*range)+150*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
+	// Ticks on the horizontal line (100', 200', 300', 400', 10deg, 15deg, 20deg, 25deg)
+	double x = 0.0;
+	for (int i = 1; i <= 7; i++) {
+		double height1= 4.0 / 60.0, height2=1.0;
+		if (i <= 4) {
+			x = x + (5.0 / 3.0);
+			height2 = 0.5;
+		}
+		else if (i == 5)
+			x = x + (10.0 / 3.0);
+		else
+			x = x + 5.0;
+
+		reticleDrawLine(x, height1, x, height2);
+		reticleDrawLine(-x, height1, -x, height2);
+		reticleDrawLine(x, -height1, x, -height2);
+		reticleDrawLine(-x, -height1, -x, -height2);
+
 	}
-	else if (alpha > 4001 && alpha < 6001){
-		range = 35 * RAD;
-		range = range / 2000;
-		alpha = 2000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER_X_CENTER, ALTIMETER_Y_CENTER, ALTIMETER_RADIUS, (alpha*range)+185*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
+
+	// Degree numbers
+	reticleDrawNumber("0 ", -25.0);
+	reticleDrawNumber("5 ", -20.0);
+	reticleDrawNumber("10", -15.0);
+	reticleDrawNumber("15", -10.0);
+	reticleDrawNumber("20", -5.0);
+	reticleDrawNumber("30", 5.0);
+	reticleDrawNumber("35", 10.0);
+	reticleDrawNumber("40", 15.0);
+	reticleDrawNumber("45", 20.0);
+	reticleDrawNumber("50", 25.0);
+
+	int cnt = linelen.size(), ptcnt= line.size();
+
+	ReticleLineCnt[0] = cnt;
+	ReticleLineLen[0] = new int[cnt];
+	ReticleLine[0][0] = new double[ptcnt];
+	ReticleLine[0][1] = new double[ptcnt];
+
+	for (int i = 0; i < cnt; i++) {
+		ReticleLineLen[0][i] = linelen[i];
+		if (linelen[i] > ReticleLineMaxLen)  ReticleLineMaxLen = linelen[i];
 	}
-	else if (alpha > 6001 && alpha < 8001){
-		range = 25 * RAD;
-		range = range / 2000;
-		alpha = 2000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER_X_CENTER, ALTIMETER_Y_CENTER, ALTIMETER_RADIUS, (alpha*range)+165*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
+
+	for (int i = 0; i < ptcnt; i++) {
+		ReticleLine[0][0][i] = std::get<0>(line[i]);
+		ReticleLine[0][1][i] = std::get<1>(line[i]);
 	}
-	else if (alpha > 8001 && alpha < 10001){
-		range = 20 * RAD;
-		range = range / 2000;
-		alpha = 2000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER_X_CENTER, ALTIMETER_Y_CENTER, ALTIMETER_RADIUS, (alpha*range)+150*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
+
+	//SXT
+	line.clear();
+	linelen.clear();
+
+	reticleDrawLine(0.5, -125.0 / 3600.0, 0.5, 125.0 / 3600.0); //30` right, vertically from -2'5'' to 2'5''
+	reticleDrawLine(-0.5, -125.0 / 3600.0, -0.5, 125.0 / 3600.0); //30` left, vertically from -2'5'' to 2'5''
+
+	reticleDrawLine(25.0 / 3600.0, 37.5 / 3600.0, 25.0 / 3600.0, 337.5 / 3600.0);   //Up ||, left-right 25'', horizontally 37.5'' to 5'37.5''
+	reticleDrawLine(-25.0 / 3600.0, 37.5 / 3600.0, -25.0 / 3600.0, 337.5 / 3600.0);
+
+	reticleDrawLine(0.0, -37.5 / 3600.0, 0.0, -337.5 / 3600.0); //Down |, horizontally middle, down from 37.5'' to 5'37.5''
+
+	reticleDrawLine(-37.5 / 3600.0, 25.0 / 3600.0, -337.5 / 3600.0, 25.0 / 3600.0);   //Left =, Up-down 25'', horizontally 37.5'' to 5'37.5''
+	reticleDrawLine(-37.5 / 3600.0, -25.0 / 3600.0, -337.5 / 3600.0, -25.0 / 3600.0);
+
+	reticleDrawLine(37.5 / 3600.0, 0.0, 337.5 / 3600.0, 0.0); //Right -, vertically middle, right from 37.5'' to 5'37.5''
+
+	cnt = linelen.size(), ptcnt = line.size();
+
+	ReticleLineCnt[1] = cnt;
+	ReticleLineLen[1] = new int[cnt];
+	ReticleLine[1][0] = new double[ptcnt];
+	ReticleLine[1][1] = new double[ptcnt];
+
+	for (int i = 0; i < cnt; i++) {
+		ReticleLineLen[1][i] = linelen[i];
+		if (linelen[i] > ReticleLineMaxLen)  ReticleLineMaxLen = linelen[i];
 	}
-	else if (alpha > 10001 && alpha < 20001){
-		range = 55 * RAD;
-		range = range / 10000;
-		alpha = 10000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER_X_CENTER, ALTIMETER_Y_CENTER, ALTIMETER_RADIUS, (alpha*range)+70*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
+
+	for (int i = 0; i < ptcnt; i++) {
+		ReticleLine[1][0][i] = std::get<0>(line[i]);
+		ReticleLine[1][1][i] = std::get<1>(line[i]);
 	}
-	else if (alpha > 20001 && alpha < 40001){
-		range = 65 * RAD;
-		range = range / 20000;
-		alpha = 20000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER_X_CENTER, ALTIMETER_Y_CENTER, ALTIMETER_RADIUS, (alpha*range)+15*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	else {
-		range = 20 * RAD;
-		range = range / 10000;
-		alpha = 10000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER_X_CENTER, ALTIMETER_Y_CENTER, ALTIMETER_RADIUS, (alpha*range)+10*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	oapiBlt(surf, srf[SRF_ALTIMETER], 0, 0, 0, 0, 137, 137, SURF_PREDEF_CK);
+
+	ReticlePoint = new oapi::IVECTOR2[ReticleLineMaxLen];
+	//printf("RetMaxlen:%d\n", ReticleLineMaxLen);
 }
 
-void Saturn::RedrawPanel_Alt2 (SURFHANDLE surf)
-{
-	double alpha;
-	double range;
-
-	alpha = GetAltitude();
-	alpha = alpha / 0.305;
-
-#define ALTIMETER2_X_CENTER	80
-#define ALTIMETER2_Y_CENTER	80
-#define ALTIMETER2_RADIUS	70.0
-
-	//sprintf(oapiDebugString(), "altitude %f", alpha);
-	if (alpha > 50000) alpha = 50000;
-
-	if (alpha < 4001){
-		range = 120 * RAD;
-		range = range / 4000;
-		alpha = 4000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER2_X_CENTER, ALTIMETER2_Y_CENTER, ALTIMETER2_RADIUS, (alpha*range)+150*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
+void drawReticle(SURFHANDLE surf, double shaft, double panelPixelHeight, int reticleLineCnt, int reticleLineLen[], double **reticleLine, oapi::IVECTOR2 ptbuf[]) {
+	oapi::Sketchpad* skp = oapiGetSketchpad(surf);
+	oapi::Pen* pen = oapiCreatePen(1, 1, RGB(211, 171, 23));
+	skp->SetPen(pen);
+	double reticleMul = 0.5 * panelPixelHeight / tan(oapiCameraAperture());
+	double cosShaft = cos(shaft), sinShaft = sin(shaft);
+	int idx = 0;
+	for (int i = 0; i < reticleLineCnt; i++) {
+		for (int k = 0; k < reticleLineLen[i]; k++) {
+			double xorig = reticleLine[0][idx], yorig = reticleLine[1][idx];
+			ptbuf[k].x = 268L + (LONG (reticleMul*(cosShaft*xorig + sinShaft*yorig)));
+			ptbuf[k].y = 268L - (LONG (reticleMul*(-sinShaft*xorig + cosShaft*yorig)));
+			idx++;
+		}
+		skp->Polyline(ptbuf, reticleLineLen[i]);
 	}
-	else if (alpha > 4001 && alpha < 6001){
-		range = 35 * RAD;
-		range = range / 2000;
-		alpha = 2000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER2_X_CENTER, ALTIMETER2_Y_CENTER, ALTIMETER2_RADIUS, (alpha*range)+185*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	else if (alpha > 6001 && alpha < 8001){
-		range = 25 * RAD;
-		range = range / 2000;
-		alpha = 2000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER2_X_CENTER, ALTIMETER2_Y_CENTER, ALTIMETER2_RADIUS, (alpha*range)+165*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	else if (alpha > 8001 && alpha < 10001){
-		range = 20 * RAD;
-		range = range / 2000;
-		alpha = 2000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER2_X_CENTER, ALTIMETER2_Y_CENTER, ALTIMETER2_RADIUS, (alpha*range)+150*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	else if (alpha > 10001 && alpha < 20001){
-		range = 55 * RAD;
-		range = range / 10000;
-		alpha = 10000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER2_X_CENTER, ALTIMETER2_Y_CENTER, ALTIMETER2_RADIUS, (alpha*range)+70*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	else if (alpha > 20001 && alpha < 40001){
-		range = 65 * RAD;
-		range = range / 20000;
-		alpha = 20000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER2_X_CENTER, ALTIMETER2_Y_CENTER, ALTIMETER2_RADIUS, (alpha*range)+15*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	else {
-		range = 20 * RAD;
-		range = range / 10000;
-		alpha = 10000 - alpha;
-		HDC hDC = oapiGetDC (surf);
-		DrawNeedle (hDC, ALTIMETER2_X_CENTER, ALTIMETER2_Y_CENTER, ALTIMETER2_RADIUS, (alpha*range)+10*RAD, g_Param.pen[1], g_Param.pen[4]);//(alpha * range)
-		oapiReleaseDC (surf, hDC);
-	}
-	oapiBlt(surf, srf[SRF_ALTIMETER2], 0, 0, 0, 0, 161, 161, SURF_PREDEF_CK);
+	oapiReleasePen(pen);
+	oapiReleaseSketchpad(skp);
 }
+
+void setCameraLOS(double shaft, double trunnion) {
+	double cosShaft = cos(shaft), sinShaft = sin(shaft);
+	double cosTrun = cos(trunnion), sinTrun = sin(trunnion);
+	double uzx = cosShaft*sinTrun, uzy = sinShaft*sinTrun, uzz = cosTrun;
+	double azimuth = 0.5*PI - acos(uzx), polar =-atan2(uzy, uzz);
+	//double oldAz = oapiCameraAzimuth(), oldPol= oapiCameraPolar();
+	oapiCameraSetCockpitDir(polar, azimuth, false);
+	//sprintf(oapiDebugString(), "Shaft:%lf Trunnion:%lf Polar:%lf Azimuth:%lf OldPolar:%lf OldAzimuth:%lf", shaft, trunnion, polar, azimuth ,oldAz, oldPol);
+}
+
 
 void Saturn::RedrawPanel_MFDButton(SURFHANDLE surf, int mfd, int side, int xoffset, int yoffset, int ydist) {
 
-	HDC hDC = oapiGetDC (surf);
-	SelectObject (hDC, g_Param.font[2]);
-	SetTextColor (hDC, RGB(196, 196, 196));
-	SetTextAlign (hDC, TA_CENTER);
-	SetBkMode (hDC, TRANSPARENT);
+	oapi::Sketchpad *skp = oapiGetSketchpad(surf);
+	skp->SetFont(g_Param.font[2]);
+	skp->SetTextColor (RGB(196, 196, 196));
+	skp->SetTextAlign(oapi::Sketchpad::CENTER);
+	skp->SetBackgroundMode(oapi::Sketchpad::BK_TRANSPARENT);
 	const char *label;
 	for (int bt = 0; bt < 6; bt++) {
 		if (label = oapiMFDButtonLabel (mfd, bt+side*6))
-			TextOut (hDC, 10 + xoffset, 3 + ydist * bt + yoffset, label, strlen(label));
+			skp->Text (10 + xoffset, 3 + ydist * bt + yoffset, label, strlen(label));
 		else break;
 	}
-	oapiReleaseDC (surf, hDC);
+	oapiReleaseSketchpad (skp);
 }
 
+//
+// Release Custom Camera.
+//
+
+void Saturn::ReleaseCustomCamera()
+{
+	if (hOpticsCustomCam)
+	{
+		if (pCore) pCore->DeleteCustomCamera(hOpticsCustomCam);
+		hOpticsCustomCam = NULL;
+	}
+}
 
 //
 // Free all allocated surfaces.
 //
 
-void Saturn::ReleaseSurfaces ()
+void Saturn::ReleaseSurfaces()
 {
 	for (int i = 0; i < nsurf; i++) {
 		if (srf[i]) {
@@ -352,7 +383,6 @@ void Saturn::InitPanel (int panel)
 	srf[SRF_SWLEVERTHREEPOS] 						= oapiCreateSurface (LOADBMP (IDB_SWLEVERTHREEPOS));
 	srf[SRF_ORDEAL_ROTARY] 							= oapiCreateSurface (LOADBMP (IDB_ORDEAL_ROTARY));
 	srf[SRF_LV_ENG_S1B]								= oapiCreateSurface (LOADBMP (IDB_LV_ENGINE_LIGHTS_S1B));
-	srf[SRF_SPS_INJ_VLV]						    = oapiCreateSurface (LOADBMP (IDB_SPS_INJ_VLV));
 	srf[SRF_THUMBWHEEL_GPI_PITCH]  					= oapiCreateSurface (LOADBMP (IDB_THUMBWHEEL_GPI_PITCH));
 	srf[SRF_THUMBWHEEL_GPI_YAW]  					= oapiCreateSurface (LOADBMP (IDB_THUMBWHEEL_GPI_YAW));
 	srf[SRF_THC]				  					= oapiCreateSurface (LOADBMP (IDB_THC));
@@ -404,6 +434,19 @@ void Saturn::InitPanel (int panel)
 	srf[SRF_CSM_TELESCOPECOVER]						= oapiCreateSurface (LOADBMP (IDB_CSM_TELESCOPECOVER));	
 	srf[SRF_CSM_SEXTANTCOVER]						= oapiCreateSurface (LOADBMP (IDB_CSM_SEXTANTCOVER));
 	srf[SRF_CWS_GNLIGHTS]      						= oapiCreateSurface (LOADBMP (IDB_CWS_GNLIGHTS));
+	srf[SRF_EVENT_TIMER_DIGITS90]					= oapiCreateSurface (LOADBMP (IDB_EVENT_TIMER90));
+	srf[SRF_DIGITAL90]								= oapiCreateSurface (LOADBMP (IDB_DIGITAL90));
+	srf[SRF_CSM_PRESS_EQUAL_HANDLE]                 = oapiCreateSurface (LOADBMP (IDB_CSM_PRESS_EQUAL_HANDLE));
+	srf[SRF_CSM_PANEL_181]                          = oapiCreateSurface (LOADBMP (IDB_CSM_PANEL_181));
+	srf[SRF_CSM_PANEL_277]                          = oapiCreateSurface (LOADBMP (IDB_CSM_PANEL_277));
+	srf[SRF_CSM_PANEL_278_CSM112]                   = oapiCreateSurface (LOADBMP (IDB_CSM_PANEL_278_CSM112));
+	srf[SRF_CSM_PANEL_278_CSM114]                   = oapiCreateSurface (LOADBMP (IDB_CSM_PANEL_278_CSM114));
+	srf[SRF_INDICATOR90]                            = oapiCreateSurface (LOADBMP (IDB_INDICATOR90));
+	srf[SRF_THREEPOSSWITCH90_RIGHT]					= oapiCreateSurface (LOADBMP (IDB_THREEPOSSWITCH90_RIGHT));
+	srf[SRF_CRYO_SWITCHES_J]                        = oapiCreateSurface (LOADBMP (IDB_CRYO_SWITCHES_J));
+	srf[SRF_CRYO_IND_J]                             = oapiCreateSurface (LOADBMP (IDB_CRYO_IND_J));
+	srf[SRF_SWITCHGUARDS90_RIGHT]                   = oapiCreateSurface (LOADBMP (IDB_SWITCHGUARDS90_RIGHT));
+
 
 	//
 	// Flashing borders.
@@ -492,6 +535,8 @@ void Saturn::InitPanel (int panel)
 	oapiSetSurfaceColourKey (srf[SRF_THREEPOSSWITCH30],						g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_THREEPOSSWITCH30LEFT],					g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_DSKYDISP],								g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_DIGITAL2],								g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_DIGITAL90],							g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_FDAI],									g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_FDAIROLL],								g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_SWITCHUPSMALL],						g_Param.col[4]);
@@ -525,7 +570,6 @@ void Saturn::InitPanel (int panel)
 	oapiSetSurfaceColourKey	(srf[SRF_THUMBWHEEL_LARGEFONTSINV],				g_Param.col[4]);
 	oapiSetSurfaceColourKey	(srf[SRF_SWLEVERTHREEPOS],						g_Param.col[4]);
 	oapiSetSurfaceColourKey	(srf[SRF_ORDEAL_ROTARY],						g_Param.col[4]);
-	oapiSetSurfaceColourKey	(srf[SRF_SPS_INJ_VLV],							g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_THUMBWHEEL_GPI_PITCH],    				g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_THUMBWHEEL_GPI_YAW],    				g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_THC],				    				g_Param.col[4]);
@@ -570,8 +614,14 @@ void Saturn::InitPanel (int panel)
 	oapiSetSurfaceColourKey (srf[SRF_EMS_SCROLL_BUG],						g_Param.col[4]);
 	oapiSetSurfaceColourKey (srf[SRF_SWITCH90],								g_Param.col[4]);	
 	oapiSetSurfaceColourKey (srf[SRF_CSM_CABINPRESSTESTSWITCH],				g_Param.col[4]);	
-	oapiSetSurfaceColourKey (srf[SRF_ORDEAL_PANEL],							g_Param.col[4]);	
-	
+	oapiSetSurfaceColourKey (srf[SRF_ORDEAL_PANEL],							g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_CSM_PRESS_EQUAL_HANDLE],               g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_CSM_PANEL_181],                        g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_THREEPOSSWITCH90_RIGHT],				g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_CRYO_SWITCHES_J],                      g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_CRYO_IND_J],                           g_Param.col[4]);
+	oapiSetSurfaceColourKey (srf[SRF_SWITCHGUARDS90_RIGHT],                 g_Param.col[4]);
+
 	//
 	// Borders need to set the center color to transparent so only the outline
 	// is visible.
@@ -635,17 +685,21 @@ void Saturn::InitPanel (int panel)
 	SetSwitches(panel);
 }
 
-int Saturn::GetRenderViewportIsWideScreen() {
+// GetRenderViewportIsWideScreen
+// Return value :
+// 0 = 4:3
+// 1 = 16:10
+// 2 = 16:9
 
-	HMODULE hpac = GetModuleHandle("Modules\\Startup\\ProjectApolloConfigurator.dll");
-	if (hpac) {
-		int (*pacRenderViewportIsWideScreen)();
-		pacRenderViewportIsWideScreen = (int (*)()) GetProcAddress(hpac, "pacRenderViewportIsWideScreen");
-		if (pacRenderViewportIsWideScreen) {
-			return pacRenderViewportIsWideScreen();
-		}
-	}
-	return 0;
+int Saturn::GetRenderViewportIsWideScreen() {
+	unsigned long w, h;
+	oapiGetViewportSize(&w, &h);
+	if (((double)w) / ((double)h) < 1.47)
+		return 0;
+	else if (((double)w) / ((double)h) < 1.69)
+		return 1;
+	else
+		return 2;
 }
 
 bool Saturn::clbkLoadPanel (int id) {
@@ -656,17 +710,12 @@ bool Saturn::clbkLoadPanel (int id) {
 	// Release all surfaces
 	//
 	ReleaseSurfaces();
+	ReleaseCustomCamera();
 
 	//
 	// Should we display a panel for unmanned flights?
 	//
 	if (!Crewed)
-		return false;
-
-	//
-	// No panel in engineering camera view.
-	//
-	if (viewpos == SATVIEW_ENG1 || viewpos == SATVIEW_ENG2 || viewpos == SATVIEW_ENG3)
 		return false;
 
 	//
@@ -689,7 +738,7 @@ bool Saturn::clbkLoadPanel (int id) {
 
 		oapiRegisterPanelBackground (hBmp, PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT, g_Param.col[4]);
 
-		oapiSetPanelNeighbours(SATPANEL_CABIN_PRESS_PANEL, SATPANEL_RIGHT_CB, SATPANEL_LOWER_MAIN, SATPANEL_TELESCOPE);
+		oapiSetPanelNeighbours(SATPANEL_CABIN_PRESS_PANEL, SATPANEL_RIGHT_CB, SATPANEL_TUNNEL, SATPANEL_TELESCOPE);
 
 		AddLeftLowerPanelAreas();
 		AddLeftCenterLowerPanelAreas(0);
@@ -731,7 +780,7 @@ bool Saturn::clbkLoadPanel (int id) {
 
 		oapiRegisterPanelBackground (hBmp, PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT, g_Param.col[4]);
 
-		oapiSetPanelNeighbours(SATPANEL_GN_LEFT, SATPANEL_GN_RIGHT, SATPANEL_LOWER_MAIN, SATPANEL_TELESCOPE);
+		oapiSetPanelNeighbours(SATPANEL_GN_LEFT, SATPANEL_GN_RIGHT, SATPANEL_TUNNEL, SATPANEL_TELESCOPE);
 
 		AddLeftCenterLowerPanelAreas(-1019);
 		AddCenterLowerPanelAreas(-1019);
@@ -896,7 +945,7 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelArea (AID_LEFTVHFAMSWITCH,								_R(1463,  523, 1497,  557), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_LEFTAUDIOCONTROLSWITCH,						_R(1255,  632, 1289,  666), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_LEFTSUITPOWERSWITCH,							_R(1320,  658, 1354,  692), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_VHFRNGSWITCH,								_R(1385,  684, 1419,  718), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea (AID_VHFRNGSWITCH,								_R(1385,  684, 1419,  718), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_STABCONTCIRCUITBREAKERS,						_R( 433,  898,  597,  927), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_AUTORCSSELECTSWITCHES,						_R( 659,  893, 1368,  922), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_STABILIZATIONCONTROLSYSTEMCIRCUITBREAKERS,	_R( 454, 1001, 1015, 1030), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
@@ -916,7 +965,7 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelArea (AID_TVCSERVOPOWERSWITCHES,						_R( 996, 1432, 1055, 1500), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_LOGICPOWERSWITCH,							_R( 941, 1505,  975, 1538), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_SIGCONDDRIVERBIASPOWERSWITCHES,				_R( 857, 1546,  916, 1614), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_LEFTINTERIORLIGHTROTARIES,					_R(1032,  989, 1360, 1079), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea (AID_LEFTINTERIORLIGHTROTARIES,					_R(1032,  989, 1360, 1079), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_FDAIPOWERROTARY,								_R( 866, 1401,  956, 1491), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_SCSELECTRONICSPOWERROTARY,					_R( 739, 1408,  829, 1498), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_BMAGPOWERROTARY1,							_R( 600, 1419,  690, 1509), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
@@ -1001,13 +1050,25 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelArea (AID_NONESSBUSSWITCH,								_R( 763,  881,  797,  910), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_INTERIORLIGHTSFLOODSSWITCHES,				_R( 570, 1003,  649, 1032), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_SPSGAUGINGSWITCH,							_R( 626, 1401,  660, 1434), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_RIGHTINTERIORLIGHTROTARIES,					_R( 319,  974,  542, 1064), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea (AID_RIGHTINTERIORLIGHTROTARIES,					_R( 319,  974,  542, 1064), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_PANEL275CIRCUITBRAKERS,				        _R(1467, 1092, 1496, 1464), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_PANEL275CIRCUITBRAKERS_LOWER,				_R(1467, 1494, 1496, 1717), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_PANEL276,									_R(1399,  878, 1490,  996), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_PANEL278,									_R(1422,  549, 1527,  628), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_PANEL227,									_R(1237,  206, 1267,  236), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_PANEL229CIRCUITBRAKERS,						_R( 288, 1550,  456, 1678), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+
+		if (Panel277)
+		{
+			oapiRegisterPanelArea(AID_CSM_PANEL_277, _R(1356, 662, 1511, 857), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
+		}
+
+		// Panel 278 Mission-Specific Additions
+
+		if (Panel278J)
+		{
+			oapiRegisterPanelArea(AID_CSM_PANEL_278J, _R(1356, 114, 1544, 547), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
+		}
 		
 		SetCameraDefaultDirection(_V(1.0, 0.0, 0.0));
 		oapiCameraSetCockpitDir(0,0);
@@ -1018,14 +1079,14 @@ bool Saturn::clbkLoadPanel (int id) {
 		int xoffset = 0, xoffset1 = 0, yoffset = 0, yoffset1 = 0, yoffset2 = 0;
 		if (renderViewportIsWideScreen == 1) {			
 			xoffset = 200;
-			yoffset = 13;
+			yoffset = 5;
 			xoffset1 = 400;
 			yoffset1 = 26;
 			yoffset2 = 19;
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_CSM_LEFT_RNDZ_WINDOW_WIDE));
 		} else if (renderViewportIsWideScreen == 2) {
 			xoffset = 293;
-			yoffset = 13;
+			yoffset = 5;
 			xoffset1 = 586;
 			yoffset1 = 26;
 			yoffset2 = 19;
@@ -1040,9 +1101,9 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelBackground (hBmp,PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT,  g_Param.col[4]);
 
 		if (MainPanelSplit) 
-			oapiSetPanelNeighbours(-1, SATPANEL_HATCH_WINDOW, -1, SATPANEL_MAIN_LEFT);
+			oapiSetPanelNeighbours(SATPANEL_LEFT_317_WINDOW, SATPANEL_HATCH_WINDOW, -1, SATPANEL_MAIN_LEFT);
 		else
-			oapiSetPanelNeighbours(-1, SATPANEL_HATCH_WINDOW, -1, SATPANEL_MAIN);
+			oapiSetPanelNeighbours(SATPANEL_LEFT_317_WINDOW, SATPANEL_HATCH_WINDOW, -1, SATPANEL_MAIN);
 
 		MFDSPEC mfds_dock = {{1019 + xoffset1, 784 + yoffset1, 1238 + xoffset1, 999 + yoffset1}, 6, 6, 31, 31};
         oapiRegisterMFD (MFD_RIGHT, mfds_dock);	// MFD_USER1
@@ -1055,6 +1116,25 @@ bool Saturn::clbkLoadPanel (int id) {
 		
 		SetCameraDefaultDirection(_V(0.0, 0.0, 1.0));
 		oapiCameraSetCockpitDir(0,0);
+		SetCameraRotationRange(0.0, 0.0, 0.0, 0.0);
+	}
+
+	if (id == SATPANEL_LEFT_317_WINDOW) { // left 31.7 degree line window
+
+		hBmp = LoadBitmap(g_Param.hDLL, MAKEINTRESOURCE(IDB_CSM_LEFT_317_WINDOW));
+
+		if (!hBmp) {
+			return false;
+		}
+
+		oapiRegisterPanelBackground(hBmp, PANEL_ATTACH_TOP | PANEL_ATTACH_BOTTOM | PANEL_ATTACH_LEFT | PANEL_MOVEOUT_RIGHT, g_Param.col[4]);
+		oapiSetPanelNeighbours(-1, SATPANEL_LEFT_RNDZ_WINDOW, -1, SATPANEL_MAIN);
+
+		//If a panel has no panel area at all then Orbiter doesn't get rid of the panel areas from the previous panel when the new one is loaded. Orbiter bug?
+		oapiRegisterPanelArea(AID_DUMMY_PANEL_AREA, _R(10, 10, 20, 20), PANEL_REDRAW_NEVER, PANEL_MOUSE_IGNORE, PANEL_MAP_BACKGROUND);
+
+		SetCameraDefaultDirection(_V(0.0, 0.5254716511, 0.8508111094));
+		oapiCameraSetCockpitDir(0, 0);
 		SetCameraRotationRange(0.0, 0.0, 0.0, 0.0);
 	}
 
@@ -1102,6 +1182,7 @@ bool Saturn::clbkLoadPanel (int id) {
 				hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_CSM_HATCH_WINDOW_OPEN));
 			}
 		} else {
+			xoffset = 360;
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_CSM_HATCH_WINDOW));
 		}
 		if (!hBmp) {
@@ -1122,13 +1203,13 @@ bool Saturn::clbkLoadPanel (int id) {
 			oapiRegisterPanelArea (AID_CSM_HATCH_600_LEFT,				_R(  0          ,  54,  150          , 768), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 			oapiRegisterPanelArea (AID_CSM_HATCH_600_RIGHT,				_R(875 + xoffset, 466, 1024 + xoffset, 768), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 		} else {
-			oapiRegisterPanelArea (AID_CSM_GEAR_BOX_ROTARY,				_R(1405,  50, 1649,  290), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);		
-			oapiRegisterPanelArea (AID_CSM_PUMP_HANDLE_ROTARY,			_R(1275, 534, 1515,  774), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-			oapiRegisterPanelArea (AID_CSM_VENT_VALVE_HANDLE,			_R(  64, 703,  328,  967), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-			oapiRegisterPanelArea (AID_CSM_HATCH_TOGGLE,				_R(1340, 790, 1540, 1090), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
+			oapiRegisterPanelArea (AID_CSM_GEAR_BOX_ROTARY,				_R(1405 + xoffset,  50, 1649 + xoffset,  290), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+			oapiRegisterPanelArea (AID_CSM_PUMP_HANDLE_ROTARY,			_R(1275 + xoffset, 534, 1515 + xoffset,  774), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+			oapiRegisterPanelArea (AID_CSM_VENT_VALVE_HANDLE,			_R(  64 + xoffset, 703,  328 + xoffset,  967), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+			oapiRegisterPanelArea (AID_CSM_HATCH_TOGGLE,				_R(1340 + xoffset, 790, 1540 + xoffset, 1090), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 
-			oapiRegisterPanelArea (AID_CSM_HATCH_600_LEFT,				_R(   0,  636,   150, 1350), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
-			oapiRegisterPanelArea (AID_CSM_HATCH_600_RIGHT,				_R(1530, 1047,  1679, 1349), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
+			oapiRegisterPanelArea (AID_CSM_HATCH_600_LEFT,				_R(   0 + xoffset,  636,   150 + xoffset, 1350), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
+			oapiRegisterPanelArea (AID_CSM_HATCH_600_RIGHT,				_R(1530 + xoffset, 1047,  1679 + xoffset, 1349), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 
 		}
 		SetCameraDefaultDirection(_V(0.0, 0.83867, 0.544639));
@@ -1183,9 +1264,9 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelBackground (hBmp,PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT,  g_Param.col[4]);
 
 		if (GNSplit) 
-			oapiSetPanelNeighbours(SATPANEL_CABIN_PRESS_PANEL, SATPANEL_LOWER_MAIN, SATPANEL_LEFT, SATPANEL_GN_LEFT);
+			oapiSetPanelNeighbours(SATPANEL_CABIN_PRESS_PANEL, SATPANEL_TUNNEL, SATPANEL_LEFT, SATPANEL_GN_LEFT);
 		else
-			oapiSetPanelNeighbours(SATPANEL_CABIN_PRESS_PANEL, SATPANEL_LOWER_MAIN, SATPANEL_LEFT, SATPANEL_GN);
+			oapiSetPanelNeighbours(SATPANEL_CABIN_PRESS_PANEL, SATPANEL_TUNNEL, SATPANEL_LEFT, SATPANEL_GN);
 
 		///////////////////////////
 		// Panel 300/301/302/303 //
@@ -1198,49 +1279,85 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelArea (AID_FOOD_PREPARATION_WATER,				_R(1164, 1044, 1419, 1162), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_CSM_PANEL_306,						_R(1093, 1410, 1123, 1720), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_CSM_PANEL_306_MISSIONTIMERSWITCH,	_R(1211, 1619, 1240, 1650), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
-		
+		oapiRegisterPanelArea (AID_EVENT_TIMER306,						_R(1185, 1431, 1203, 1502), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,			  PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea (AID_MISSION_CLOCK306,					_R(1302, 1401, 1325, 1571), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,			  PANEL_MAP_BACKGROUND);
+
+
 		SetCameraDefaultDirection(_V(0.0, 0.0, 1.0));
 		oapiCameraSetCockpitDir(0,0);
 		SetCameraRotationRange(0.0, 0.0, 0.0, 0.0);
 	}
 
-	if (id == SATPANEL_LOWER_MAIN) { 
-		hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_CSM_LOWER_MAIN_PANEL));
+	if (id == SATPANEL_LOWER_MAIN) {
+		hBmp = LoadBitmap(g_Param.hDLL, MAKEINTRESOURCE(IDB_CSM_LOWER_MAIN_PANEL));
 
-		if ( !hBmp )
+		if (!hBmp)
 		{
 			return false;
 		}
 
-		oapiRegisterPanelBackground (hBmp,PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT,  g_Param.col[4]);
+		oapiRegisterPanelBackground(hBmp, PANEL_ATTACH_TOP | PANEL_ATTACH_BOTTOM | PANEL_ATTACH_LEFT | PANEL_MOVEOUT_RIGHT, g_Param.col[4]);
 
-		int top, bottom;
-		if (GNSplit) 
-			bottom = SATPANEL_GN_CENTER;
-		else
-			bottom = SATPANEL_GN;
+		int top;
 
 		if (MainPanelSplit)
 			top = SATPANEL_MAIN_MIDDLE;
 		else
 			top = SATPANEL_MAIN;
-		
-		oapiSetPanelNeighbours(SATPANEL_LOWER_LEFT, SATPANEL_RIGHT_CB, top, bottom);
+
+		oapiSetPanelNeighbours(SATPANEL_LOWER_LEFT, SATPANEL_RIGHT_CB, top, SATPANEL_TUNNEL);
 
 		/////////////////
 		// Panel 10/12 //
 		/////////////////
-		
-		oapiRegisterPanelArea (AID_PANEL10_LEFT_SWITCHES,			_R( 774, 476,  808, 731), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_PANEL10_LEFT_THUMWBWHEELS,		_R( 836, 472,  853, 734), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_PANEL10_CENTER_SWITCHES,			_R( 943, 588,  977, 731), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_PANEL10_RIGHT_THUMBWHEELS,		_R(1067, 472, 1084, 734), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_PANEL10_RIGHT_SWITCHES,			_R(1112, 476, 1146, 731), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_LM_TUNNEL_VENT_VALVE,			_R(1709, 297, 1747, 335), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_LM_DP_GAUGE,						_R(1681, 448, 1767, 530), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,					PANEL_MAP_BACKGROUND);
+
+		oapiRegisterPanelArea(AID_PANEL10_LEFT_SWITCHES,               _R(774,  476,  808, 731), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                  PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea(AID_PANEL10_LEFT_THUMWBWHEELS,           _R(836,  472,  853, 734), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                  PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea(AID_PANEL10_CENTER_SWITCHES,             _R(943,  588,  977, 731), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                  PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea(AID_PANEL10_RIGHT_THUMBWHEELS,           _R(1067, 472, 1084, 734), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                  PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea(AID_PANEL10_RIGHT_SWITCHES,              _R(1112, 476, 1146, 731), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                  PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea(AID_LM_TUNNEL_VENT_VALVE,                _R(1709, 297, 1747, 335), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                  PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea(AID_LM_DP_GAUGE,                         _R(1681, 448, 1767, 530), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,                PANEL_MAP_BACKGROUND);
 
 		SetCameraDefaultDirection(_V(0.0, 0.0, 1.0));
-		oapiCameraSetCockpitDir(0,0);
+		oapiCameraSetCockpitDir(0, 0);
+		SetCameraRotationRange(0.0, 0.0, 0.0, 0.0);
+	}
+
+	if (id == SATPANEL_TUNNEL) {
+		if (ForwardHatch.IsOpen())
+		{
+			hBmp = LoadBitmap(g_Param.hDLL, MAKEINTRESOURCE(IDB_CSM_TUNNEL_OPEN));
+		}
+		else
+		{
+			hBmp = LoadBitmap(g_Param.hDLL, MAKEINTRESOURCE(IDB_CSM_TUNNEL));
+		}
+
+		if (!hBmp)
+		{
+			return false;
+		}
+
+		oapiRegisterPanelBackground(hBmp, PANEL_ATTACH_TOP | PANEL_ATTACH_BOTTOM | PANEL_ATTACH_LEFT | PANEL_MOVEOUT_RIGHT, g_Param.col[4]);
+
+		int bottom;
+		if (GNSplit)
+			bottom = SATPANEL_GN_CENTER;
+		else
+			bottom = SATPANEL_GN;
+
+		oapiSetPanelNeighbours(SATPANEL_LOWER_LEFT, SATPANEL_RIGHT_CB, SATPANEL_LOWER_MAIN, bottom);
+
+		if (!ForwardHatch.IsOpen())
+		{
+			oapiRegisterPanelArea(AID_PRESS_EQUAL_VALVE_HANDLE,      _R(900, 480, 1021, 601), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                    PANEL_MAP_BACKGROUND);
+		}
+
+		oapiRegisterPanelArea(AID_FORWARD_HATCH,                     _R(735, 367,  874, 702), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,                    PANEL_MAP_BACKGROUND);
+
+		SetCameraDefaultDirection(_V(0.0, 0.0, 1.0));
+		oapiCameraSetCockpitDir(0, 0);
 		SetCameraRotationRange(0.0, 0.0, 0.0, 0.0);
 	}
 
@@ -1255,9 +1372,9 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelBackground (hBmp,PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT,  g_Param.col[4]);
 
 		if (GNSplit) 
-			oapiSetPanelNeighbours(SATPANEL_LOWER_MAIN, -1, SATPANEL_RIGHT, SATPANEL_GN_RIGHT);
+			oapiSetPanelNeighbours(SATPANEL_TUNNEL, -1, SATPANEL_RIGHT, SATPANEL_GN_RIGHT);
 		else
-			oapiSetPanelNeighbours(SATPANEL_LOWER_MAIN, -1, SATPANEL_RIGHT, SATPANEL_GN);
+			oapiSetPanelNeighbours(SATPANEL_TUNNEL, -1, SATPANEL_RIGHT, SATPANEL_GN);
 
 		oapiRegisterPanelArea (AID_PANEL225CIRCUITBRAKERS,			_R(  77,  404,  370,  833), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_PANEL226CIRCUITBRAKERS,			_R( 572, 1097,  994, 1437), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
@@ -1277,20 +1394,31 @@ bool Saturn::clbkLoadPanel (int id) {
 	if (id == SATPANEL_SEXTANT) { // Sextant
 
 		int offset1 = 0, offset2 = 0;
+		double panelw, panelh = 768;
 		if (renderViewportIsWideScreen == 1) {
 			offset1 = 103;
 			offset2 = 205;
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_SEXTANT_WIDE));
+			panelw = 1229;
 		} else if (renderViewportIsWideScreen == 2) {
 			offset1 = 171;
 			offset2 = 342;
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_SEXTANT_16_9));
+			panelw = 1366;
 		} else {
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_SEXTANT));
+			panelw = 1024;
 		}
 		if ( !hBmp ) {
 			return false;
 		}
+
+		double panelscale = oapiGetPanelScale(), hscale = panelscale, vscale = panelscale;
+		DWORD screenw, screenh;
+		oapiGetViewportSize(&screenw, &screenh);
+		if (screenw > panelw*panelscale) hscale = ((double)screenw) / panelw;
+		if (screenh > panelh*panelscale) vscale = ((double)screenh) / panelh;
+		PanelPixelHeight = ((double)screenh) / (min(hscale, vscale));
 
 		oapiSetPanelNeighbours(-1, SATPANEL_TELESCOPE, SATPANEL_GN, SATPANEL_GN);
 		oapiRegisterPanelBackground (hBmp, PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT,  g_Param.col[4]);
@@ -1300,35 +1428,46 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelArea (AID_OPTICS_HANDCONTROLLER,		_R( 879 + offset1,  637,  924 + offset1,  686), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_MARKBUTTON,					_R( 928 + offset1,  639,  956 + offset1,  671), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_MARKREJECT,					_R( 961 + offset1,  655,  984 + offset1,  681), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_CONTROLLERSPEEDSWITCH,		_R( 502 + offset1,  719,  525 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_GNMODESWITCH,				_R( 401 + offset1,  719,  424 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea (AID_OPTICSMODESPEEDSWITCHES,		_R( 401 + offset1,  719,  525 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_CONTROLLERCOUPLINGSWITCH,	_R( 585 + offset1,  719,  608 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_OPTICS_DSKY,					_R( 721 + offset2,    0, 1024 + offset2,  349), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_MINIMPULSE_HANDCONTROLLER,	_R( 103 + offset1,  637,  148 + offset1,  686), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
 
 		oapiRegisterPanelArea (AID_OPTICSCLKAREASEXT,			_R(0, 0, 10, 10),								PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 
-		SetCameraDefaultDirection(_V(0.0, 0.53765284, 0.84316631));
+		SetCameraDefaultDirection(_V(0.0, -OPTICS_BASE_COS, OPTICS_BASE_SIN));
 		oapiCameraSetCockpitDir(0,0);
+		SetCameraCatchAngle(0.0);
 		SetCameraRotationRange( PI/2., PI/2., PI/2., PI/2.);
 	}
 
 	if (id == SATPANEL_TELESCOPE) { // Telescope
 		int offset1 = 0, offset2 = 0;
+		double panelw, panelh = 768;
 		if (renderViewportIsWideScreen == 1) {
 			offset1 = 103;
 			offset2 = 205;
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_TELESCOPE_WIDE));
+			panelw = 1229;
 		} else if (renderViewportIsWideScreen == 2) {
 			offset1 = 171;
 			offset2 = 342;
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_TELESCOPE_16_9));
+			panelw = 1366;
 		} else {
 			hBmp = LoadBitmap (g_Param.hDLL, MAKEINTRESOURCE (IDB_TELESCOPE));
+			panelw = 1024;
 		}
 		if ( !hBmp ) {
 			return false;
 		}
+
+		double panelscale = oapiGetPanelScale(), hscale = panelscale, vscale = panelscale;
+		DWORD screenw, screenh;
+		oapiGetViewportSize(&screenw, &screenh);
+		if (screenw > panelw*panelscale) hscale = ((double)screenw) / panelw;
+		if (screenh > panelh*panelscale) vscale = ((double)screenh) / panelh;
+		PanelPixelHeight = ((double)screenh) / (min(hscale, vscale));
 
 		oapiSetPanelNeighbours(SATPANEL_SEXTANT, -1, SATPANEL_GN, SATPANEL_GN);
 		oapiRegisterPanelBackground (hBmp, PANEL_ATTACH_TOP|PANEL_ATTACH_BOTTOM|PANEL_ATTACH_LEFT|PANEL_MOVEOUT_RIGHT,  g_Param.col[4]);
@@ -1338,18 +1477,21 @@ bool Saturn::clbkLoadPanel (int id) {
 		oapiRegisterPanelArea (AID_OPTICS_HANDCONTROLLER,		_R( 879 + offset1,  637,  924 + offset1,  686), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_MARKBUTTON,					_R( 928 + offset1,  639,  956 + offset1,  671), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_MARKREJECT,					_R( 961 + offset1,  655,  984 + offset1,  681), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_CONTROLLERSPEEDSWITCH,		_R( 502 + offset1,  719,  525 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-		oapiRegisterPanelArea (AID_GNMODESWITCH,				_R( 401 + offset1,  719,  424 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+		oapiRegisterPanelArea (AID_OPTICSMODESPEEDSWITCHES,		_R( 401 + offset1,  719,  525 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_CONTROLLERCOUPLINGSWITCH,	_R( 585 + offset1,  719,  608 + offset1,  739), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_OPTICS_DSKY,					_R( 721 + offset2,    0, 1024 + offset2,  349), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 		oapiRegisterPanelArea (AID_MINIMPULSE_HANDCONTROLLER,	_R( 103 + offset1,  637,  148 + offset1,  686), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
 
 		oapiRegisterPanelArea (AID_OPTICSCLKAREATELE,			_R(0, 0, 10, 10),								PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 
-		SetCameraDefaultDirection(_V(0.0, 0.53765284, 0.84316631));
+		SetCameraDefaultDirection(_V(0.0, -OPTICS_BASE_COS, OPTICS_BASE_SIN));
 		oapiCameraSetCockpitDir(0,0);
-		SetCameraRotationRange( PI/2., PI/2., PI/2., PI/2.);			
+		SetCameraCatchAngle(0.0);
+		SetCameraRotationRange( PI/2., PI/2., PI/2., PI/2.);
 	}
+
+	if (id != SATPANEL_SEXTANT && id != SATPANEL_TELESCOPE)
+		SetCameraCatchAngle(5.0*RAD);
 
 	InitPanel (id);
 
@@ -1376,7 +1518,7 @@ bool Saturn::clbkLoadPanel (int id) {
 void Saturn::AddLeftMainPanelAreas() {
 
 	oapiRegisterPanelArea (AID_THC,											_R(   0, 1251,   72, 1360), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);	
-	oapiRegisterPanelArea (AID_ABORT_BUTTON,								_R( 862,  600,  924,  631), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_ABORT_LIGHT,									_R( 862,  600,  924,  631), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_SEQUENCERSWITCHES,							_R( 802,  918,  990, 1100), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,   PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_LV_ENGINE_LIGHTS,							_R( 843,  735,  944,  879), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_IMU_CAGE_SWITCH,								_R( 289, 1237,  325, 1306), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
@@ -1425,7 +1567,6 @@ void Saturn::AddLeftMainPanelAreas() {
 	oapiRegisterPanelArea (AID_SPSGIMBALYAWTHUMBWHEEL,						_R( 739, 1067,  775, 1084), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 	// FDAI
 	fdaiLeft.RegisterMe(AID_FDAI_LEFT, 533, 612);
-	if (!hBmpFDAIRollIndicator)	hBmpFDAIRollIndicator = LoadBitmap(g_Param.hDLL, MAKEINTRESOURCE (IDB_FDAI_ROLLINDICATOR));
 	// ORDEAL
 	oapiRegisterPanelArea (AID_ORDEALSWITCHES,								_R( 359,   28,  836,  230), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_LBPRESSED|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
 }
@@ -1459,19 +1600,18 @@ void Saturn::AddLeftMiddleMainPanelAreas(int offset) {
 
 	// FDAI
 	fdaiRight.RegisterMe(AID_FDAI_RIGHT, 1090 + offset, 284);
-	if (!hBmpFDAIRollIndicator)	hBmpFDAIRollIndicator = LoadBitmap(g_Param.hDLL, MAKEINTRESOURCE (IDB_FDAI_ROLLINDICATOR));
 
 	// MFDs
-	MFDSPEC mfds_mainleft = {{1462 + offset, 1075, 1721 + offset, 1330}, 6, 6, 37, 37};
+	MFDSPEC mfds_mainleft = {{1405 + offset, 1019, 1715 + offset, 1328}, 6, 6, 55, 44 };
     oapiRegisterMFD(MFD_LEFT, mfds_mainleft);
-	oapiRegisterPanelArea (AID_MFDMAINLEFT,	    							_R(1413 + offset, 1060, 1772 + offset, 1360), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_MFDMAINLEFT,	    							_R(1347 + offset, 1006, 1772 + offset, 1360), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
 }
 
 void Saturn::AddRightMiddleMainPanelAreas(int offset) {
 
-	oapiRegisterPanelArea (AID_MISSION_CLOCK,								_R(1834 + offset,  303, 1977 + offset,  326), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_CYROTANKSWITCHES,        					_R(1912 + offset,  490, 2488 + offset,  520), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_CYROTANKINDICATORS,        					_R(2173 + offset,  315, 2495 + offset,  439), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_MISSION_CLOCK,								_R(1821 + offset,  302, 1996 + offset,  326), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_CYROTANKSWITCHES,        					_R(1902 + offset,  451, 2492 + offset,  537), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_CYROTANKINDICATORS,        					_R(2173 + offset,  295, 2495 + offset,  439), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_SUITCOMPRDELTAPMETER,       					_R(2069 + offset,  726, 2115 + offset,  770), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_CABININDICATORS,        						_R(2278 + offset,  593, 2504 + offset,  717), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_CAUTIONWARNING_SWITCHES,						_R(1908 + offset,  400, 2140 + offset,  434), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
@@ -1486,18 +1626,18 @@ void Saturn::AddRightMiddleMainPanelAreas(int offset) {
 	oapiRegisterPanelArea (AID_ECSRADIATORINDICATOR,		 				_R(1799 + offset,  683, 1822 + offset,  706), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_ECSRADIATORSWITCHES,         				_R(1796 + offset,  743, 2023 + offset,  772), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_ECSSWITCHES,					 				_R(1787 + offset,  848, 2327 + offset,  877), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_HIGHGAINANTENNAPITCHPOSITIONSWITCH,			_R(2268 + offset, 1016, 2358 + offset, 1116), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_HIGHGAINANTENNAPITCHPOSITIONSWITCH,			_R(2268 + offset, 1016, 2358 + offset, 1116), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_CABINTEMPAUTOCONTROLSWITCH,					_R(2441 + offset,  843, 2458 + offset,  879), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_POSTLANDINGVENTVALVELEVER,      				_R(2062 + offset,   76, 2112 + offset,  234), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_HIGHGAINANTENNAUPPERSWITCHES,      			_R(2185 + offset,  943, 2262 + offset,  972), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_HIGHGAINANTENNALOWERSWITCHES,      			_R(2381 + offset, 1157, 2458 + offset, 1186), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_HIGHGAINANTENNAYAWPOSITIONSWITCH,      		_R(2398 + offset, 1016, 2488 + offset, 1116), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,					PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_HIGHGAINANTENNAYAWPOSITIONSWITCH,      		_R(2398 + offset, 1016, 2488 + offset, 1116), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_HIGHGAINANTENNAMETERS,						_R(2283 + offset,  933, 2496 + offset,  985), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 
 	// MFDs
-	MFDSPEC mfds_mainright = {{1834 + offset, 1075, 2093 + offset, 1330}, 6, 6, 37, 37};
+	MFDSPEC mfds_mainright = {{1843 + offset, 1019, 2153 + offset, 1328}, 6, 6, 55, 44};
     oapiRegisterMFD(MFD_RIGHT, mfds_mainright);
-	oapiRegisterPanelArea (AID_MFDMAINRIGHT,								_R(1785 + offset, 1060, 2144 + offset, 1360), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_MFDMAINRIGHT,								_R(1785 + offset, 1006, 2210 + offset, 1360), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
 }
 
 void Saturn::AddRightMainPanelAreas(int offset) {
@@ -1551,7 +1691,7 @@ void Saturn::AddLeftLowerPanelAreas()
 {
 	// Panel 100
 	oapiRegisterPanelArea (AID_PANEL100SWITCHES,      						_R( 613,  678,  964,  747), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_PANEL100LIGHTINGROTARIES,					_R( 602,  813,  946,  903), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_PANEL100LIGHTINGROTARIES,					_R( 602,  813,  946,  903), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_LBPRESSED | PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
 				
 	// Panel 163
 	oapiRegisterPanelArea (AID_SCIUTILPOWERSWITCH,      					_R( 300, 1953,  334, 1982), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
@@ -1562,22 +1702,22 @@ void Saturn::AddLeftCenterLowerPanelAreas(int offset)
 	// Panel 101
 	oapiRegisterPanelArea (AID_DCVOLTS_PANEL101,							_R(1121 + offset,  65, 1231 + offset,  175), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,		PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_SYSTEMTESTROTARIES,							_R(1069 + offset,  213, 1280 + offset,  304), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_RNDZXPDRSWITCH,      						_R(1218 + offset,  350, 1252 + offset,  379), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_RNDZXPDRSWITCH,      						_R(1218 + offset,  350, 1252 + offset,  379), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,		PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_PANEL101LOWERSWITCHES,      				    _R(1093 + offset,  486, 1251 + offset,  515), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
 
-	oapiRegisterPanelArea (AID_GNMODESWITCH,								_R(1365 + offset,  951, 1399 + offset,  980), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_CONTROLLERSPEEDSWITCH,						_R(1496 + offset,  951, 1530 + offset,  980), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_GNZEROSWITCH,								_R(1365 + offset,  951, 1399 + offset,  980), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_TELESCOPETRUNNIONSWITCH,						_R(1496 + offset,  951, 1530 + offset,  980), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_CONTROLLERCOUPLINGSWITCH,					_R(1605 + offset,  951, 1639 + offset,  980), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_CONTORLLERSWITCHES,							_R(1496 + offset, 1090, 1639 + offset, 1119), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_OPTICSMODESPEEDSWITCHES,						_R(1496 + offset, 1090, 1639 + offset, 1119), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
 
-	MFDSPEC mfds_gnleft  =     {{ 1140 + 49 + offset,  1780 + 15, 1140 + 308 + offset, 1780 + 270}, 6, 6, 37, 37};
-	MFDSPEC mfds_gnuser1 =     {{ 1510 + 49 + offset,  1780 + 15, 1510 + 308 + offset, 1780 + 270}, 6, 6, 37, 37};
+	MFDSPEC mfds_gnleft  =     {{ 1048 + 58 + offset,  1726 + 13, 1048 + 368 + offset, 1726 + 322}, 6, 6, 55, 44 };
+	MFDSPEC mfds_gnuser1 =     {{ 1484 + 58 + offset,  1726 + 13, 1484 + 368 + offset, 1726 + 322}, 6, 6, 55, 44 };
 
 	oapiRegisterMFD(MFD_LEFT, mfds_gnleft);
 	oapiRegisterMFD(MFD_USER1, mfds_gnuser1);
 
-	oapiRegisterPanelArea (AID_MFDGNLEFT,									_R(1140 + offset, 1780, 1140 + 359 + offset, 1780 + 300), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_MFDGNUSER1,									_R(1510 + offset, 1780, 1510 + 359 + offset, 1780 + 300), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_MFDGNLEFT,									_R(1048 + offset, 1726, 1048 + 425 + offset, 1726 + 354), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_MFDGNUSER1,									_R(1484 + offset, 1726, 1484 + 425 + offset, 1726 + 354), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
 
 	// "Accelerator" areas
 	oapiRegisterPanelArea (AID_SWITCHTO_SEXTANT1,	     				    _R(1620 + offset,  585, 1760 + offset,  690), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,		PANEL_MAP_BACKGROUND);
@@ -1586,14 +1726,14 @@ void Saturn::AddLeftCenterLowerPanelAreas(int offset)
 
 void Saturn::AddCenterLowerPanelAreas(int offset)
 {
-	MFDSPEC mfds_gnuser2 =     {{ 1880 + 49 + offset,  1780 + 15, 1880 + 308 + offset, 1780 + 270}, 6, 6, 37, 37};
-	MFDSPEC mfds_gnright =     {{ 2250 + 49 + offset,  1780 + 15, 2250 + 308 + offset, 1780 + 270}, 6, 6, 37, 37};
+	MFDSPEC mfds_gnuser2 =     {{ 1920 + 58 + offset,  1726 + 13, 1920 + 368 + offset, 1726 + 322}, 6, 6, 55, 44 };
+	MFDSPEC mfds_gnright =     {{ 2356 + 58 + offset,  1726 + 13, 2356 + 368 + offset, 1726 + 322}, 6, 6, 55, 44 };
 
 	oapiRegisterMFD(MFD_USER2, mfds_gnuser2);
 	oapiRegisterMFD(MFD_RIGHT, mfds_gnright);		
 
-	oapiRegisterPanelArea (AID_MFDGNUSER2,									_R(1880 + offset, 1780, 1880 + 359 + offset, 1780 + 300), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
-	oapiRegisterPanelArea (AID_MFDGNRIGHT,									_R(2250 + offset, 1780, 2250 + 359 + offset, 1780 + 300), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_MFDGNUSER2,									_R(1920 + offset, 1726, 1920 + 425 + offset, 1726 + 354), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
+	oapiRegisterPanelArea (AID_MFDGNRIGHT,									_R(2356 + offset, 1726, 2356 + 425 + offset, 1726 + 354), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_LBDOWN|PANEL_MOUSE_LBPRESSED, PANEL_MAP_BACKGROUND);
 
 	oapiRegisterPanelArea (AID_CWS_GNLIGHTS,								_R(2102 + offset,  925, 2102+53 + offset, 925+76), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_MASTER_ALARM3,								_R(2104 + offset, 1036, 2149 + offset, 1072), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
@@ -1619,6 +1759,11 @@ void Saturn::AddRightCenterLowerPanelAreas(int offset)
 	oapiRegisterPanelArea (AID_DSKY2_DISPLAY,								_R(2602 + offset,  700, 2707 + offset,  876), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN,				PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_DSKY2_LIGHTS,								_R(2458 + offset,  705, 2560 + offset,  825), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_IGNORE,				PANEL_MAP_BACKGROUND);
 	oapiRegisterPanelArea (AID_DSKY2_KEY,			                        _R(2440 + offset,  896, 2725 + offset, 1016), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN|PANEL_MOUSE_UP,	PANEL_MAP_BACKGROUND);
+	
+	if (Panel181)
+	{
+		oapiRegisterPanelArea(AID_CSM_PANEL_181, _R(3241 + offset, 2180, 3673 + offset, 2431), PANEL_REDRAW_ALWAYS, PANEL_MOUSE_DOWN | PANEL_MOUSE_UP, PANEL_MAP_BACKGROUND);
+	}
 }
 
 void Saturn::AddRightLowerPanelAreas(int offset)
@@ -1640,20 +1785,23 @@ void Saturn::SetSwitches(int panel) {
 	// SATPANEL_MAIN
 	//
 
+	fdaiLeft.Init(this);
+	fdaiRight.Init(this);
+
 	MasterAlarmSwitchRow.Init(0, MainPanel);
 	MasterAlarmSwitch.Init(&cws);
 	MasterAlarmSwitchRow.AddSwitch(&MasterAlarmSwitch);
 
-	AccelGMeterRow.Init(AID_GMETER, MainPanel, &GaugePower);
+	AccelGMeterRow.Init(AID_GMETER, MainPanel);
 	AccelGMeter.Init(g_Param.pen[4], g_Param.pen[4], AccelGMeterRow, this);
 
 	THCRotaryRow.Init(AID_THC, MainPanel);
 	THCRotary.Init(0, 0, 72, 109, srf[SRF_THC], srf[SRF_BORDER_72x109], THCRotaryRow, this);
 
 	SequencerSwitchesRow.Init(AID_SEQUENCERSWITCHES, MainPanel);
-	LiftoffNoAutoAbortSwitch.Init     ( 20,   3, 39, 38, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_39x38], SequencerSwitchesRow, 0, 81);
+	LiftoffNoAutoAbortSwitch.Init     ( 20,   3, 39, 38, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_39x38], SequencerSwitchesRow, &secs, 0, 81);
 	LiftoffNoAutoAbortSwitch.InitGuard(  0,   1, 92, 40, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_92x40]);
-	LesMotorFireSwitch.Init			  ( 20,  49, 39, 38, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_39x38], SequencerSwitchesRow, this, 0, 119, 117, 231);
+	LesMotorFireSwitch.Init			  ( 20,  49, 39, 38, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_39x38], SequencerSwitchesRow, 0, 119, 117, 231);
 	LesMotorFireSwitch.InitGuard      (  0,  47, 92, 40, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_92x40]);
 	CanardDeploySwitch.Init           ( 20,  95, 39, 38, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_39x38], SequencerSwitchesRow, 0, 157, 99, 281);
 	CanardDeploySwitch.InitGuard      (  0,  93, 92, 40, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_92x40]);
@@ -1676,10 +1824,8 @@ void Saturn::SetSwitches(int panel) {
 	CsmLmFinalSep2Switch.InitGuard( 86,  0, 36, 69, srf[SRF_SWITCHGUARDS], srf[SRF_BORDER_36x69]);
 	CmSmSep1Switch.Init			  (131, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], SeparationSwitchesRow);
 	CmSmSep1Switch.InitGuard      (130,  0, 36, 69, srf[SRF_SWITCHGUARDS], srf[SRF_BORDER_36x69], 72);
-	CmSmSep1Switch.SetFailed(SwitchFail.SMJett1Fail != 0);
 	CmSmSep2Switch.Init			  (175, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], SeparationSwitchesRow);
 	CmSmSep2Switch.InitGuard      (174,  0, 36, 69, srf[SRF_SWITCHGUARDS], srf[SRF_BORDER_36x69], 72);
-	CmSmSep2Switch.SetFailed(SwitchFail.SMJett2Fail != 0);
 
 	if (!SkylabCM) {
 		SIVBPayloadSepSwitch.Init		  (219, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], SeparationSwitchesRow);
@@ -1687,17 +1833,17 @@ void Saturn::SetSwitches(int panel) {
 	}
 
 	CryoTankSwitchesRow.Init(AID_CYROTANKSWITCHES, MainPanel);
-	CabinFan1Switch.Init (  0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29],       CryoTankSwitchesRow);
-	CabinFan2Switch.Init ( 59, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29],       CryoTankSwitchesRow);
-	H2Heater1Switch.Init (114, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
-	H2Heater2Switch.Init (157, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
-	O2Heater1Switch.Init (200, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
-	O2Heater2Switch.Init (250, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
-	O2PressIndSwitch.Init(293, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29],       CryoTankSwitchesRow);
-	H2Fan1Switch.Init    (349, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
-	H2Fan2Switch.Init    (413, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
-	O2Fan1Switch.Init    (478, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
-	O2Fan2Switch.Init    (541, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	CabinFan1Switch.Init (  10, 39, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29],       CryoTankSwitchesRow);
+	CabinFan2Switch.Init ( 69, 39, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29],       CryoTankSwitchesRow);
+	H2Heater1Switch.Init (124, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	H2Heater2Switch.Init (167, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	O2Heater1Switch.Init (210, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	O2Heater2Switch.Init (260, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	O2PressIndSwitch.Init(303, 39, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29],       CryoTankSwitchesRow);
+	H2Fan1Switch.Init    (359, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	H2Fan2Switch.Init    (423, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	O2Fan1Switch.Init    (488, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
+	O2Fan2Switch.Init    (551, 39, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CryoTankSwitchesRow);
 
 	SCContCMCModeSwitchesRow.Init(AID_SCCONTCMCMODESWITCHES, MainPanel);
 	SCContSwitch.Init(  0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], SCContCMCModeSwitchesRow, this);
@@ -1726,12 +1872,13 @@ void Saturn::SetSwitches(int panel) {
 	TVCGimbalDriveYawSwitch.Init  (43, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], TVCGimbalDriveSwitchesRow);
 
 	CSMLightSwitchesRow.Init(AID_CSMLIGHTSWITCHES, MainPanel);
-	RunEVALightSwitch.Init(  0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], CSMLightSwitchesRow);
-	RndzLightSwitch.Init  ( 57, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CSMLightSwitchesRow);
+	RunEVALightSwitch.Init(0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], CSMLightSwitchesRow);
+    RndzLightSwitch.Init(57, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], CSMLightSwitchesRow, &LightingRndzMNACB, NULL, &RunEVATRGTAC2CB, RndzLight, SpotLight);
 	TunnelLightSwitch.Init(111, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], CSMLightSwitchesRow);
 
 	LMPowerSwitchRow.Init(AID_LMPOWERSWITCH, MainPanel);
 	LMPowerSwitch.Init( 0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], LMPowerSwitchRow, this);
+	LMPowerSwitch.SetDelayTime(1);
 
 	PostLDGVentValveLeverRow.Init(AID_POSTLANDINGVENTVALVELEVER, MainPanel);
 	PostLDGVentValveLever.Init( 0, 0, 50, 158, srf[SRF_POSTLDGVENTVLVLEVER], srf[SRF_BORDER_50x158], PostLDGVentValveLeverRow);
@@ -1774,7 +1921,7 @@ void Saturn::SetSwitches(int panel) {
 	SMRCSHelium2DSwitch.Init (303, 23, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], SMRCSHelium2Row);
 
 	CMUplinkSwitch.Init(0, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], SMRCSHelium2Row, &agc);
-	CMUplinkSwitch.SetChannelData(033, 10, true);	// Down is 'Block Uplink Input'
+	CMUplinkSwitch.SetChannelData(033, 10, false);	// Down is 'Block Uplink Input'
 
 	if (!SkylabCM)
 		IUUplinkSwitch.Init(43, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], SMRCSHelium2Row);
@@ -1793,7 +1940,7 @@ void Saturn::SetSwitches(int panel) {
 	// RCS Gauges.
 	//
 
-	RCSGaugeRow.Init(AID_RCS_GAUGES, MainPanel, &GaugePower);
+	RCSGaugeRow.Init(AID_RCS_GAUGES, MainPanel, &Panel276CB3);
 	RCSQuantityMeter.Init(srf[SRF_NEEDLE], RCSGaugeRow, &RCSIndicatorsSwitch, &SMRCSIndSwitch);
 	RCSFuelPressMeter.Init(srf[SRF_NEEDLE], RCSGaugeRow, &RCSIndicatorsSwitch);
 	RCSHeliumPressMeter.Init(srf[SRF_NEEDLE], RCSGaugeRow, &RCSIndicatorsSwitch);
@@ -1929,12 +2076,12 @@ void Saturn::SetSwitches(int panel) {
 
 	RCSIndicatorsSwitchRow.Init(AID_RCS_INDICATORS, MainPanel);
 	RCSIndicatorsSwitch.Init(0, 0, 90, 90, srf[SRF_ROTATIONALSWITCH], srf[SRF_BORDER_90x90], RCSIndicatorsSwitchRow);
-	RCSIndicatorsSwitch.SetCMSource(1, &CMRCS1);
-	RCSIndicatorsSwitch.SetCMSource(2, &CMRCS2);
-	RCSIndicatorsSwitch.SetSMSource(3, &SMQuadARCS);
-	RCSIndicatorsSwitch.SetSMSource(4, &SMQuadBRCS);
-	RCSIndicatorsSwitch.SetSMSource(5, &SMQuadCRCS);
-	RCSIndicatorsSwitch.SetSMSource(6, &SMQuadDRCS);
+	RCSIndicatorsSwitch.SetCMSource(0, &CMRCS1);
+	RCSIndicatorsSwitch.SetCMSource(1, &CMRCS2);
+	RCSIndicatorsSwitch.SetSMSource(2, &SMQuadARCS);
+	RCSIndicatorsSwitch.SetSMSource(3, &SMQuadBRCS);
+	RCSIndicatorsSwitch.SetSMSource(4, &SMQuadCRCS);
+	RCSIndicatorsSwitch.SetSMSource(5, &SMQuadDRCS);
 
 	//
 	// ECS Indicators rotary switch.
@@ -1948,8 +2095,9 @@ void Saturn::SetSwitches(int panel) {
 	//
 
 	LVRow.Init(AID_LV_SWITCHES, MainPanel);
-	LVGuidanceSwitch.Init	  ( 1, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], LVRow);
+	LVGuidanceSwitch.Init	  ( 1, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], LVRow, &agc);
 	LVGuidanceSwitch.InitGuard( 0,  0, 36, 69, srf[SRF_SWITCHGUARDS], srf[SRF_BORDER_36x69], 180);
+	LVGuidanceSwitch.SetChannelData(030, 9, false);
 
 	if (!SkylabCM) {
 		SIISIVBSepSwitch.Init     (48, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], LVRow);
@@ -1963,7 +2111,7 @@ void Saturn::SetSwitches(int panel) {
 
 	ELSRow.Init(AID_ELS_SWITCHES, MainPanel);
 	CGSwitch.Init(0, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], ELSRow, &agc);
-	CGSwitch.SetChannelData(32, 11, true);	// LM Attached flag.
+	CGSwitch.SetChannelData(032, 11, true);	// LM Attached flag.
 	ELSLogicSwitch.Init(44, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], ELSRow);
 	ELSLogicSwitch.InitGuard(43, 0, 36, 69, srf[SRF_SWITCHGUARDS], srf[SRF_BORDER_36x69]);
 	ELSAutoSwitch.Init(88, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], ELSRow);
@@ -2007,10 +2155,8 @@ void Saturn::SetSwitches(int panel) {
 	LVRateAutoSwitch.Init(110, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], AbortRow);
 	TowerJett1Switch.Init(169, 23, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], AbortRow);
 	TowerJett1Switch.InitGuard(168, 0, 36, 69, srf[SRF_SWITCHGUARDS], 180);
-	TowerJett1Switch.SetFailed(SwitchFail.TowerJett1Fail != 0);
 	TowerJett2Switch.Init(217, 23, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], AbortRow);
 	TowerJett2Switch.InitGuard(216, 0, 36, 69, srf[SRF_SWITCHGUARDS], 180);
-	TowerJett2Switch.SetFailed(SwitchFail.TowerJett2Fail != 0);
 
 	//
 	// Rotational controller power switches.
@@ -2101,6 +2247,7 @@ void Saturn::SetSwitches(int panel) {
 	UPTLMSwitchesRow.Init(AID_UPTLMSWITCHES, MainPanel);
 	UPTLMSwitch1.Init( 0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], UPTLMSwitchesRow);
 	UPTLMSwitch2.Init(53, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], UPTLMSwitchesRow);
+	UPTLMSwitch2.SetDelayTime(1);
 
 	SBandAntennaSwitchesRow.Init(AID_SBANDANTENNASWITCHES, MainPanel);
 	SBandAntennaSwitch1.Init( 0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], SBandAntennaSwitchesRow);
@@ -2172,14 +2319,14 @@ void Saturn::SetSwitches(int panel) {
 	CSMACVoltMeter.SetSurface(srf[SRF_ACVOLTS], 99, 98);
 
 	DCVoltMeterRow.Init(AID_DCVOLTS, MainPanel);
-	CSMDCVoltMeter.Init(g_Param.pen[4], g_Param.pen[4], DCVoltMeterRow, &DCIndicatorsRotary);
+	CSMDCVoltMeter.Init(g_Param.pen[4], g_Param.pen[4], DCVoltMeterRow, this, &DCIndicatorsRotary);
 	CSMDCVoltMeter.SetSurface(srf[SRF_DCVOLTS], 99, 98);
 
 	DCAmpMeterRow.Init(AID_DCAMPS, MainPanel);
 	DCAmpMeter.Init(g_Param.pen[4], g_Param.pen[4], DCAmpMeterRow, this, &DCIndicatorsRotary);
 	DCAmpMeter.SetSurface(srf[SRF_DCAMPS], 99, 98);
 
-	CryoTankMetersRow.Init(AID_CYROTANKINDICATORS, MainPanel, &GaugePower);
+	CryoTankMetersRow.Init(AID_CYROTANKINDICATORS, MainPanel, &InstrumentationPowerFeeder);
 	H2Pressure1Meter.Init(1, srf[SRF_NEEDLE], CryoTankMetersRow, this);
 	H2Pressure2Meter.Init(2, srf[SRF_NEEDLE], CryoTankMetersRow, this);
 	O2Pressure1Meter.Init(1, srf[SRF_NEEDLE], CryoTankMetersRow, this, &O2PressIndSwitch);
@@ -2201,18 +2348,25 @@ void Saturn::SetSwitches(int panel) {
 
 	CabinMetersRow.Init(AID_CABININDICATORS, MainPanel, &GaugePower);
 	SuitTempMeter.Init(srf[SRF_NEEDLE], CabinMetersRow, this);
+	SuitTempMeter.WireTo(&ECSTempTransducerFeeder);
 	CabinTempMeter.Init(srf[SRF_NEEDLE], CabinMetersRow, this);
+	CabinTempMeter.WireTo(&ECSTempTransducerFeeder);
 	SuitPressMeter.Init(srf[SRF_NEEDLE], CabinMetersRow, this);
+	SuitPressMeter.WireTo(&ECSPressGroups1Feeder);
 	CabinPressMeter.Init(srf[SRF_NEEDLE], CabinMetersRow, this);
+	CabinPressMeter.WireTo(&ECSPressGroups2Feeder);
 	PartPressCO2Meter.Init(srf[SRF_NEEDLE], CabinMetersRow, this);
+	PartPressCO2Meter.WireTo(&ECSPressGroups2Feeder);
 
 	SuitComprDeltaPMeterRow.Init(AID_SUITCOMPRDELTAPMETER, MainPanel, &GaugePower);
 	SuitComprDeltaPMeter.Init(g_Param.pen[4], g_Param.pen[4], SuitComprDeltaPMeterRow, this);
+	SuitComprDeltaPMeter.WireTo(&ECSPressGroups1Feeder);
 	LeftO2FlowMeter.Init(g_Param.pen[4], g_Param.pen[4], SuitComprDeltaPMeterRow, this);
 
 	SuitCabinDeltaPMeterRow.Init(AID_SUITCABINDELTAPMETER, MainPanel, &GaugePower);
 	SuitCabinDeltaPMeter.Init(g_Param.pen[4], g_Param.pen[4], SuitCabinDeltaPMeterRow, this);
 	SuitCabinDeltaPMeter.FrameSurface = srf[SRF_SUITCABINDELTAPMETER];
+	SuitCabinDeltaPMeter.WireTo(&Panel276CB2);
 	RightO2FlowMeter.Init(g_Param.pen[4], g_Param.pen[4], SuitCabinDeltaPMeterRow, this);
 	RightO2FlowMeter.FrameSurface = srf[SRF_SUITCABINDELTAPMETER];
 
@@ -2230,7 +2384,7 @@ void Saturn::SetSwitches(int panel) {
 
 	EcsQuantityMetersRow.Init(AID_ECSQUANTITYMETERS, MainPanel, &GaugePower);
 	AccumQuantityMeter.Init(g_Param.pen[4], g_Param.pen[4], EcsQuantityMetersRow, this, &ECSIndicatorsSwitch);
-	H2oQuantityMeter.Init(g_Param.pen[4], g_Param.pen[4], EcsQuantityMetersRow, this, &H2oQtyIndSwitch, &ECSTransducerWastePOTH2OMnACircuitBraker, &ECSTransducerWastePOTH2OMnBCircuitBraker);
+	H2oQuantityMeter.Init(g_Param.pen[4], g_Param.pen[4], EcsQuantityMetersRow, this, &H2oQtyIndSwitch, &ECSWastePotTransducerFeeder);
 
 	EcsRadiatorIndicatorRow.Init(AID_ECSRADIATORINDICATOR, MainPanel, &GaugePower);
 	EcsRadiatorIndicator.Init( 0, 0, 23, 23, srf[SRF_ECSINDICATOR], EcsRadiatorIndicatorRow);
@@ -2261,7 +2415,7 @@ void Saturn::SetSwitches(int panel) {
 
 	EcsGlycolPumpsSwitchRow.Init(AID_ECSGLYCOLPUMPSSWITCH, MainPanel);
 	EcsGlycolPumpsSwitch.Init(0, 0, 90, 90, srf[SRF_ECSGLYCOLPUMPROTARY], srf[SRF_BORDER_90x90], EcsGlycolPumpsSwitchRow,
-		                      (Pump *) Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP"),
+		                      (Pump *) Panelsdk.GetPointerByString("ELECTRIC:PRIMGLYCOLPUMP1"),
 							  &ECSGlycolPumpsAc1ACircuitBraker, &ECSGlycolPumpsAc1BCircuitBraker, &ECSGlycolPumpsAc1CCircuitBraker,
 							  &ECSGlycolPumpsAc2ACircuitBraker, &ECSGlycolPumpsAc2BCircuitBraker, &ECSGlycolPumpsAc2CCircuitBraker);
 
@@ -2283,11 +2437,11 @@ void Saturn::SetSwitches(int panel) {
 	// SPS switches (panel 3)
 	//
 	
-	SPSInjectorValveIndicatorsRow.Init(AID_SPS_INJ_VLV, MainPanel);
-	SPSInjectorValve1Indicator.Init(  0, 0, 34, 34, srf[SRF_SPS_INJ_VLV], SPSInjectorValveIndicatorsRow);
-	SPSInjectorValve2Indicator.Init( 48, 0, 34, 34, srf[SRF_SPS_INJ_VLV], SPSInjectorValveIndicatorsRow);
-	SPSInjectorValve3Indicator.Init( 96, 0, 34, 34, srf[SRF_SPS_INJ_VLV], SPSInjectorValveIndicatorsRow);
-	SPSInjectorValve4Indicator.Init(144, 0, 34, 34, srf[SRF_SPS_INJ_VLV], SPSInjectorValveIndicatorsRow);
+	SPSInjectorValveIndicatorsRow.Init(AID_SPS_INJ_VLV, MainPanel, &GaugePower);
+	SPSInjectorValve1Indicator.Init(g_Param.pen[5], g_Param.pen[5], SPSInjectorValveIndicatorsRow, this, 1);
+	SPSInjectorValve2Indicator.Init(g_Param.pen[5], g_Param.pen[5], SPSInjectorValveIndicatorsRow, this, 2);
+	SPSInjectorValve3Indicator.Init(g_Param.pen[5], g_Param.pen[5], SPSInjectorValveIndicatorsRow, this, 3);
+	SPSInjectorValve4Indicator.Init(g_Param.pen[5], g_Param.pen[5], SPSInjectorValveIndicatorsRow, this, 4);
 
 	SPSTestSwitchRow.Init(AID_SPSTESTSWITCH, MainPanel);
 	SPSTestSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], SPSTestSwitchRow);
@@ -2322,20 +2476,20 @@ void Saturn::SetSwitches(int panel) {
 	SPSOxidUnbalMeterRow.Init(AID_SPSOXIDUNBALMETER, MainPanel);
 	SPSOxidUnbalMeter.Init(g_Param.pen[3], g_Param.pen[3], SPSOxidUnbalMeterRow, this);
 
-	SPSMetersRow.Init(AID_SPSMETERS, MainPanel, &GaugePower);
-	SPSTempMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this);
-	SPSHeliumNitrogenPressMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this, &SPSPressIndSwitch);
-	SPSFuelPressMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this, true);
-	SPSOxidPressMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this, false);
+	SPSMetersRow.Init(AID_SPSMETERS, MainPanel);
+	SPSTempMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this, &Panel276CB3);
+	SPSHeliumNitrogenPressMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this, &SPSPressIndSwitch); // Needs wiring to multiple sources
+	SPSFuelPressMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this, true, &Panel276CB4);
+	SPSOxidPressMeter.Init(srf[SRF_NEEDLE], SPSMetersRow, this, false, &Panel276CB3);
 
 	LVSPSPcMeterRow.Init(AID_THRUSTMETER, MainPanel, &GaugePower);
 	LVSPSPcMeter.Init(g_Param.pen[4], g_Param.pen[4], LVSPSPcMeterRow, this, &LVSPSPcIndicatorSwitch, srf[SRF_THRUSTMETER]);
 
 	GPFPIMeterRow.Init(AID_GPFPI_METERS, MainPanel);
-	GPFPIPitch1Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, &LVFuelTankPressIndicatorSwitch, 15);
-	GPFPIPitch2Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, &LVFuelTankPressIndicatorSwitch, 53);	
-	GPFPIYaw1Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, &LVFuelTankPressIndicatorSwitch, 91);
-	GPFPIYaw2Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, &LVFuelTankPressIndicatorSwitch, 129);
+	GPFPIPitch1Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, 1, 15);
+	GPFPIPitch2Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, 2, 53);
+	GPFPIYaw1Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, 1, 91);
+	GPFPIYaw2Meter.Init(srf[SRF_NEEDLE], GPFPIMeterRow, this, 2, 129);
 
 	DirectUllageThrustOnRow.Init(AID_DIRECT_ULLAGE_THRUST_ON, MainPanel);
 	DirectUllageButton.Init( 0, 0, 39, 38, srf[SRF_SEQUENCERSWITCHES], srf[SRF_BORDER_39x38], DirectUllageThrustOnRow, 79, 119);
@@ -2382,6 +2536,7 @@ void Saturn::SetSwitches(int panel) {
 	GTASwitch.InitGuard(0,  0, 55, 111, srf[SRF_GTACOVER], srf[SRF_BORDER_55x111]);
 	
 	EMSDvDisplayRow.Init(AID_EMSDVDISPLAY, MainPanel, &GaugePower);
+	EMSDvSetSwitch.Init(this);
 	EMSDvDisplay.Init(srf[SRF_DIGITAL], EMSDvDisplayRow, this);
 	EMSScrollDisplay.Init(EMSDvDisplayRow, this); 	// dummy switch/display for checklist controller
 
@@ -2439,8 +2594,8 @@ void Saturn::SetSwitches(int panel) {
 	ECSRadiatorsCircuitBrakersRow.Init(AID_ECSRADIATORSCIRCUITBRAKERS, MainPanel);
 	ControllerAc1CircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow);
 	ControllerAc2CircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow);
-	CONTHTRSMnACircuitBraker.Init( 76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow);
-	CONTHTRSMnBCircuitBraker.Init(172,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow);
+	CONTHTRSMnACircuitBraker.Init( 76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow, MainBusA, 5.0);
+	CONTHTRSMnBCircuitBraker.Init(172,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow, MainBusB, 5.0);
 	HTRSOVLDBatACircuitBraker.Init(209,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow);
 	HTRSOVLDBatBCircuitBraker.Init(246,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSRadiatorsCircuitBrakersRow);
 
@@ -2452,8 +2607,8 @@ void Saturn::SetSwitches(int panel) {
 	BatteryChargerAcPwrCircuitBraker.Init(192,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], BatteryChargerCircuitBrakersRow, &BatCHGRSwitch);
 
 	InstrumentLightingCircuitBrakersRow.Init(AID_INSTRUMENTLIGHTINGCIRCUITBRAKERS, MainPanel);
-	InstrumentLightingESSMnACircuitBraker.Init(  0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], InstrumentLightingCircuitBrakersRow);
-	InstrumentLightingESSMnBCircuitBraker.Init( 38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], InstrumentLightingCircuitBrakersRow);
+	InstrumentLightingESSMnACircuitBraker.Init(  0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], InstrumentLightingCircuitBrakersRow, MainBusA, 15.0);
+	InstrumentLightingESSMnBCircuitBraker.Init( 38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], InstrumentLightingCircuitBrakersRow, MainBusB, 15.0);
 	InstrumentLightingNonESSCircuitBraker.Init(133,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], InstrumentLightingCircuitBrakersRow);
 	InstrumentLightingSCIEquipSEP1CircuitBraker.Init(171,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], InstrumentLightingCircuitBrakersRow);
 	InstrumentLightingSCIEquipSEP2CircuitBraker.Init(209,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], InstrumentLightingCircuitBrakersRow);
@@ -2466,19 +2621,19 @@ void Saturn::SetSwitches(int panel) {
 	ECSH2OAccumMnBCircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow);
 	ECSTransducerWastePOTH2OMnACircuitBraker.Init(262,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusA, 5.0);
 	ECSTransducerWastePOTH2OMnBCircuitBraker.Init(300,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusB, 5.0);
-	ECSTransducerPressGroup1MnACircuitBraker.Init(338,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow);
-	ECSTransducerPressGroup1MnBCircuitBraker.Init(376,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow);
-	ECSTransducerPressGroup2MnACircuitBraker.Init(432,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow);
-	ECSTransducerPressGroup2MnBCircuitBraker.Init(470,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow);
-	ECSTransducerTempMnACircuitBraker.Init(508,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow);
-	ECSTransducerTempMnBCircuitBraker.Init(546,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow);
+	ECSTransducerPressGroup1MnACircuitBraker.Init(338,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusA, 5.0);
+	ECSTransducerPressGroup1MnBCircuitBraker.Init(376,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusB, 5.0);
+	ECSTransducerPressGroup2MnACircuitBraker.Init(432,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusA, 5.0);
+	ECSTransducerPressGroup2MnBCircuitBraker.Init(470,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusB, 5.0);
+	ECSTransducerTempMnACircuitBraker.Init(508,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusB, 5.0);
+	ECSTransducerTempMnBCircuitBraker.Init(546,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSCircuitBrakersRow, MainBusB, 5.0);
 
 	ECSLowerRowCircuitBrakersRow.Init(AID_ECSLOWERROWCIRCUITBRAKERS, MainPanel);
 	ECSSecCoolLoopAc1CircuitBraker.Init(  0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, &ACBus1);
 	ECSSecCoolLoopAc2CircuitBraker.Init(102,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, &ACBus2);
-	ECSSecCoolLoopRADHTRMnACircuitBraker.Init(186,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow);
-	ECSSecCoolLoopXducersMnACircuitBraker.Init(224,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow);
-	ECSSecCoolLoopXducersMnBCircuitBraker.Init(262,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow);
+	ECSSecCoolLoopRADHTRMnACircuitBraker.Init(186,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, MainBusA, 5.0);
+	ECSSecCoolLoopXducersMnACircuitBraker.Init(224,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, MainBusA, 5.0);
+	ECSSecCoolLoopXducersMnBCircuitBraker.Init(262,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, MainBusB, 5.0);
 	ECSWasteH2OUrineDumpHTRMnACircuitBraker.Init(355,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, MainBusA, 5.0);
 	ECSWasteH2OUrineDumpHTRMnBCircuitBraker.Init(393,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, MainBusB, 5.0);
 	ECSCabinFanAC1ACircuitBraker.Init(585,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ECSLowerRowCircuitBrakersRow, &ACBus1PhaseA, 2.0);
@@ -2564,7 +2719,7 @@ void Saturn::SetSwitches(int panel) {
 	RightUtilityPowerSwitch.Init(0, 0, 34, 31, srf[SRF_SWITCH20], srf[SRF_BORDER_34x31], RightUtilityPowerSwitchRow);
 
 	RightDockingTargetSwitchRow.Init(AID_RIGHTDOCKINGTARGETSWITCH, MainPanel);
-	RightDockingTargetSwitch.Init(0, 0, 34, 31, srf[SRF_THREEPOSSWITCH20], srf[SRF_BORDER_34x31], RightDockingTargetSwitchRow);
+	RightDockingTargetSwitch.Init(0, 0, 34, 31, srf[SRF_THREEPOSSWITCH20], srf[SRF_BORDER_34x31], RightDockingTargetSwitchRow, this);
 
 	RightModeIntercomSwitchRow.Init(AID_RIGHTMODEINTERCOMSWITCH, MainPanel);
 	RightModeIntercomSwitch.Init(0, 0, 34, 31, srf[SRF_THREEPOSSWITCH30], srf[SRF_BORDER_34x31], RightModeIntercomSwitchRow);
@@ -2599,7 +2754,7 @@ void Saturn::SetSwitches(int panel) {
 
 	InteriorLightsFloodSwitchesRow.Init(AID_INTERIORLIGHTSFLOODSSWITCHES, MainPanel);
 	InteriorLightsFloodDimSwitch.Init(0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], InteriorLightsFloodSwitchesRow);
-	InteriorLightsFloodFixedSwitch.Init(45, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], InteriorLightsFloodSwitchesRow);
+	InteriorLightsFloodFixedSwitch.Init(45, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], InteriorLightsFloodSwitchesRow, &LightingFloodMNACB, NULL);
 
 	SPSGaugingSwitchRow.Init(AID_SPSGAUGINGSWITCH, MainPanel);
 	SPSGaugingSwitch.Init(0, 0, 34, 33, srf[SRF_THREEPOSSWITCH305], srf[SRF_BORDER_34x33], SPSGaugingSwitchRow, &GaugingAc1CircuitBraker, NULL, &GaugingAc2CircuitBraker);
@@ -2612,14 +2767,12 @@ void Saturn::SetSwitches(int panel) {
 	RightIntegralRotarySwitch.Init(0, 0, 90, 90, srf[SRF_ROTATIONALSWITCH], srf[SRF_BORDER_90x90], RightInteriorLightRotariesRow);
 	RightFloodRotarySwitch.Init( 133,  0, 90, 90, srf[SRF_ROTATIONALSWITCH], srf[SRF_BORDER_90x90], RightInteriorLightRotariesRow);
 
-	SystemTestAttenuator.Init(this, &LeftSystemTestRotarySwitch, &RightSystemTestRotarySwitch, &FlightBus);
-
 	SystemTestRotariesRow.Init(AID_SYSTEMTESTROTARIES, MainPanel);
 	LeftSystemTestRotarySwitch.Init(0, 0, 90, 90, srf[SRF_ROTATIONALSWITCH], srf[SRF_BORDER_90x90], SystemTestRotariesRow);
 	RightSystemTestRotarySwitch.Init(120, 0, 90, 90, srf[SRF_ROTATIONALSWITCH], srf[SRF_BORDER_90x90], SystemTestRotariesRow);
 
 	SystemTestMeterRow.Init(AID_DCVOLTS_PANEL101, MainPanel);
-	SystemTestVoltMeter.Init(g_Param.pen[4], g_Param.pen[4], SystemTestMeterRow, &SystemTestAttenuator);
+	SystemTestVoltMeter.Init(g_Param.pen[4], g_Param.pen[4], SystemTestMeterRow, this, &LeftSystemTestRotarySwitch, &RightSystemTestRotarySwitch);
 
 	SystemTestVoltMeter.SetSurface(srf[SRF_DCVOLTS_PANEL101], 110, 110);
 
@@ -2634,7 +2787,7 @@ void Saturn::SetSwitches(int panel) {
 	Panel100SwitchesRow.Init(AID_PANEL100SWITCHES, MainPanel);
 	UtilityPowerSwitch.Init      (  0, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel100SwitchesRow);
 	Panel100FloodDimSwitch.Init  ( 48, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel100SwitchesRow);	
-	Panel100FloodFixedSwitch.Init(113, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel100SwitchesRow);
+	Panel100FloodFixedSwitch.Init(113, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel100SwitchesRow, &LightingFloodMNBCB, NULL);
 	GNPowerOpticsSwitch.Init     (200, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel100SwitchesRow);
 	GNPowerIMUSwitch.Init        (260, 23, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel100SwitchesRow);
 	GNPowerIMUSwitch.InitGuard   (259,  0, 36, 69, srf[SRF_SWITCHGUARDS], 0, 180);
@@ -2657,24 +2810,24 @@ void Saturn::SetSwitches(int panel) {
 	PCMTLMGroup2CB.Init			(  0,   0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
 	FLTBusMNACB.Init			( 77, 228, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, MainBusA);
 	FLTBusMNBCB.Init			( 77, 157, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, MainBusB);
-	PMPPowerPrimCB.Init			( 77,  86, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	PMPPowerAuxCB.Init			( 77,  15, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	VHFStationAudioLCB.Init		(170, 395, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	VHFStationAudioCTRCB.Init	(170, 354, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	VHFStationAudioRCB.Init		(170, 313, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	UDLCB.Init					(170, 272, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	HGAFLTBus1CB.Init			(170, 231, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus);
-	HGAGroup2CB.Init			(171, 157, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &TelcomGroup2Switch);
-	SBandFMXMTRFLTBusCB.Init	(171,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	SBandFMXMTRGroup1CB.Init	(171,  15, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	CentralTimingEquipMNACB.Init(264, 400, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	CentralTimingEquipMNBCB.Init(264, 357, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	RNDZXPNDRFLTBusCB.Init		(264, 314, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	SIGCondrFLTBusCB.Init		(264, 271, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	SBandPWRAmpl1FLTBusCB.Init	(264, 228, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	SBandPWRAmpl1Group1CB.Init	(264, 157, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	SBandPWRAmpl2FLTBusCB.Init	(264,  86, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
-	SBandPWRAmpl2Group1CB.Init	(264,  15, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow);
+	PMPPowerPrimCB.Init			( 77,  86, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	PMPPowerAuxCB.Init			( 77,  15, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	VHFStationAudioLCB.Init		(170, 395, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightPostLandingBus, 5.0);
+	VHFStationAudioCTRCB.Init	(170, 354, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightPostLandingBus, 5.0);
+	VHFStationAudioRCB.Init		(170, 313, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightPostLandingBus, 5.0);
+	UDLCB.Init					(170, 272, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	HGAFLTBus1CB.Init			(170, 231, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	HGAGroup2CB.Init			(171, 157, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &TelcomGroup2Switch, 2.0);
+	SBandFMXMTRFLTBusCB.Init	(171,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	SBandFMXMTRGroup1CB.Init	(171,  15, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &TelcomGroup1Switch, 2.0);
+	CentralTimingEquipMNACB.Init(264, 400, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, MainBusA);
+	CentralTimingEquipMNBCB.Init(264, 357, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, MainBusB);
+	RNDZXPNDRFLTBusCB.Init		(264, 314, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 10.0);
+	SIGCondrFLTBusCB.Init		(264, 271, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	SBandPWRAmpl1FLTBusCB.Init	(264, 228, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	SBandPWRAmpl1Group1CB.Init	(264, 157, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &TelcomGroup1Switch, 2.0);
+	SBandPWRAmpl2FLTBusCB.Init	(264,  86, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &FlightBus, 5.0);
+	SBandPWRAmpl2Group1CB.Init	(264,  15, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel225CircuitBreakersRow, &TelcomGroup2Switch, 2.0);
 	
 	Panel226CircuitBreakersRow.Init(AID_PANEL226CIRCUITBRAKERS, MainPanel);
 	FuelCell1PumpsACCB.Init		 (  0, 292, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &FuelCellPumps1Switch);
@@ -2682,38 +2835,38 @@ void Saturn::SetSwitches(int panel) {
 	FuelCell1BusContCB.Init		 (  0, 182, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 10.);
 	FuelCell1PurgeCB.Init		 (  0, 121, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusA);
 	FuelCell1RadCB.Init			 (  0,  82, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 5.);
-	CryogenicH2HTR1CB.Init		 (  0,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicH2HTR2CB.Init		 (  0,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
+	CryogenicH2HTR1CB.Init		 (  0,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusA, 15);
+	CryogenicH2HTR2CB.Init		 (  0,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusB, 15);
 	FuelCell2PumpsACCB.Init		 (102, 292, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &FuelCellPumps2Switch);
 	FuelCell2ReacsCB.Init		 (102, 222, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 10.);
 	FuelCell2BusContCB.Init		 (102, 182, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 10.);
 	FuelCell2PurgeCB.Init		 (102, 121, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusB);
 	FuelCell2RadCB.Init			 (102,  82, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 5.);
-	CryogenicO2HTR1CB.Init		 (102,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicO2HTR2CB.Init		 (102,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
+	CryogenicO2HTR1CB.Init		 (102,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusA, 15);
+	CryogenicO2HTR2CB.Init		 (102,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusB, 15);
 	FuelCell3PumpsACCB.Init		 (205, 292, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &FuelCellPumps3Switch);
 	FuelCell3ReacsCB.Init		 (205, 222, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 10.);
 	FuelCell3BusContCB.Init		 (205, 182, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 10.);
 	FuelCell3PurgeCB.Init		 (205, 121, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusB);
 	FuelCell3RadCB.Init			 (205,  82, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &BatteryRelayBus, 5.);
-	CryogenicQTYAmpl1CB.Init	 (205,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicQTYAmpl2CB.Init	 (205,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicFanMotorsAC1ACB.Init(297, 305, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicFanMotorsAC1BCB.Init(297, 266, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicFanMotorsAC1CCB.Init(297, 227, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicFanMotorsAC2ACB.Init(297, 188, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicFanMotorsAC2BCB.Init(297, 121, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	CryogenicFanMotorsAC2CCB.Init(297,  82, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	LightingRndzMNACB.Init		 (297,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	LightingRndzMNBCB.Init		 (297,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	LightingFloodMNACB.Init		 (393, 311, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	LightingFloodMNBCB.Init		 (393, 268, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	LightingFloodFLTPLCB.Init	 (393, 225, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	LightingNumIntLEBCB.Init	 (393, 182, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus2);
-	LightingNumIntLMDCCB.Init	 (393, 129, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1);
-	LightingNumIntRMDCCB.Init	 (393,  86, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	RunEVATRGTAC1CB.Init		 (393,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
-	RunEVATRGTAC2CB.Init		 (393,   0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow);
+	CryogenicQTYAmpl1CB.Init	 (205,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1PhaseC, 2.0);
+	CryogenicQTYAmpl2CB.Init	 (205,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus2PhaseC, 2.0);
+	CryogenicFanMotorsAC1ACB.Init(297, 305, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1PhaseA, 2.0);
+	CryogenicFanMotorsAC1BCB.Init(297, 266, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1PhaseB, 2.0);
+	CryogenicFanMotorsAC1CCB.Init(297, 227, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1PhaseC, 2.0);
+	CryogenicFanMotorsAC2ACB.Init(297, 188, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus2PhaseA, 2.0);
+	CryogenicFanMotorsAC2BCB.Init(297, 121, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus2PhaseB, 2.0);
+	CryogenicFanMotorsAC2CCB.Init(297,  82, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus2PhaseC, 2.0);
+	LightingRndzMNACB.Init		 (297,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusA, 5.0);
+	LightingRndzMNBCB.Init		 (297,   4, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusB, 5.0);
+	LightingFloodMNACB.Init		 (393, 311, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusA, 7.5);
+	LightingFloodMNBCB.Init		 (393, 268, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, MainBusB, 7.5);
+	LightingFloodFLTPLCB.Init	 (393, 225, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &FlightPostLandingBus, 5.0);
+	LightingNumIntLEBCB.Init	 (393, 182, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus2PhaseA, 2.0);
+	LightingNumIntLMDCCB.Init	 (393, 129, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1PhaseA, 2.0);
+	LightingNumIntRMDCCB.Init	 (393,  86, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1PhaseB, 2.0);
+	RunEVATRGTAC1CB.Init		 (393,  43, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus1PhaseA, 2.0);
+	RunEVATRGTAC2CB.Init		 (393,   0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel226CircuitBreakersRow, &ACBus2PhaseB, 2.0);
 	
 	Panel229CircuitBreakersRow.Init(AID_PANEL229CIRCUITBRAKERS, MainPanel);
 	if (panel == SATPANEL_RIGHT) {
@@ -2722,24 +2875,24 @@ void Saturn::SetSwitches(int panel) {
 		EPSBatBusACircuitBraker.Init(121, 99, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, &BatteryBusA, 20.0);
 		EPSBatBusBCircuitBraker.Init(139, 65, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, &BatteryBusB, 20.0);
 	} else {
-		TimersMnBCircuitBraker.Init       (  0,   0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		TimersMnACircuitBraker.Init       (  0,  41, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnBGroup1CircuitBraker.Init    (  0,  82, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnAGroup1CircuitBraker.Init    (  0, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		SPSLineHtrsMnBCircuitBraker.Init  ( 71,   9, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		SPSLineHtrsMnACircuitBraker.Init  ( 71,  47, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnBGroup2CircuitBraker.Init    ( 71,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnAGroup2CircuitBraker.Init    ( 71, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
+		TimersMnACircuitBraker.Init       (  0,  41, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusA, 5.0);
+		TimersMnBCircuitBraker.Init       (  0,   0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusB, 5.0);
+		EPSMnBGroup1CircuitBraker.Init    (  0,  82, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusB);
+		EPSMnAGroup1CircuitBraker.Init    (  0, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusA);
+		SPSLineHtrsMnBCircuitBraker.Init  ( 71,   9, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusB, 10.0);
+		SPSLineHtrsMnACircuitBraker.Init  ( 71,  47, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusA, 10.0);
+		EPSMnBGroup2CircuitBraker.Init    ( 71,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusB);
+		EPSMnAGroup2CircuitBraker.Init    ( 71, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusA);
 		O2VacIonPumpsMnBCircuitBraker.Init(140,   9, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
 		O2VacIonPumpsMnACircuitBraker.Init(140,  47, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnBGroup3CircuitBraker.Init    (140,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnAGroup3CircuitBraker.Init    (140, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
+		EPSMnBGroup3CircuitBraker.Init    (140,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusB);
+		EPSMnAGroup3CircuitBraker.Init    (140, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusA);
 		MainReleasePyroBCircuitBraker.Init(210,   9, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, &PyroBusB, 5.0);
 		MainReleasePyroACircuitBraker.Init(210,  47, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, &PyroBusA, 5.0);
-		EPSMnBGroup4CircuitBraker.Init    (210,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnAGroup4CircuitBraker.Init    (210, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnBGroup5CircuitBraker.Init    (281,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
-		EPSMnAGroup5CircuitBraker.Init    (281, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
+		EPSMnBGroup4CircuitBraker.Init    (210,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusB);
+		EPSMnAGroup4CircuitBraker.Init    (210, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusA);
+		EPSMnBGroup5CircuitBraker.Init    (281,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusB);
+		EPSMnAGroup5CircuitBraker.Init    (281, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, MainBusA);
 		UtilityCB2.Init                   (352,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
 		UtilityCB1.Init                   (352, 123, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow);
 		EPSBatBusBCircuitBraker.Init      (489,  85, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel229CircuitBreakersRow, &BatteryBusB, 20.0);
@@ -2751,9 +2904,9 @@ void Saturn::SetSwitches(int panel) {
 	PyroASeqACircuitBraker.Init				( 55, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, PyroBatteryA, 20.0);
 	BatBusBToPyroBusTieCircuitBraker.Init	(115, 0, 29, 29, srf[SRF_CIRCUITBRAKER_YELLOW], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, &BatteryBusB, 20.0);
 	PyroBSeqBCircuitBraker.Init				(170, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, PyroBatteryB, 20.0);
-	BatAPWRCircuitBraker.Init				(246, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, EntryBatteryA, 80.0);
-	BatBPWRCircuitBraker.Init				(304, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, EntryBatteryB, 80.0);
-	BatCPWRCircuitBraker.Init				(362, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, EntryBatteryC, 80.0);
+	BatAPWRCircuitBraker.Init				(246, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, DiodeBatA, 80.0);
+	BatBPWRCircuitBraker.Init				(304, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, DiodeBatB, 80.0);
+	BatCPWRCircuitBraker.Init				(362, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, NULL, 80.0);
 	BatCtoBatBusACircuitBraker.Init			(420, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, &BatCPWRCircuitBraker, 80.0);
 	BatCtoBatBusBCircuitBraker.Init			(478, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, &BatCPWRCircuitBraker, 80.0);
 	BatCCHRGCircuitBraker.Init				(526, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel250CircuitBreakersRow, NULL, 10.0);
@@ -2781,14 +2934,14 @@ void Saturn::SetSwitches(int panel) {
 	InverterPower1MainACircuitBraker.Init     (  0, 149, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersRow, MainBusA, 70.0);
 	FlightPostLandingMainBCircuitBraker.Init  (  0, 194, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersRow, MainBusB, 10.0);
 	FlightPostLandingMainACircuitBraker.Init  (  0, 253, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersRow, MainBusA, 10.0);
-	FlightPostLandingBatCCircuitBraker.Init   (  0, 298, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersRow, EntryBatteryC,  7.5);
+	FlightPostLandingBatCCircuitBraker.Init   (  0, 298, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersRow, &BatCPWRCircuitBraker,  7.5);
 	FlightPostLandingBatBusBCircuitBraker.Init(  0, 343, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersRow, &BatteryBusB,   7.5);
 	
 	Panel275CircuitBrakersLowerRow.Init(AID_PANEL275CIRCUITBRAKERS_LOWER, MainPanel);
 	FlightPostLandingBatBusACircuitBraker.Init(  0,   0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersLowerRow, &BatteryBusA,   7.5);
 	MainBBatBusBCircuitBraker.Init            (  0,  45, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersLowerRow, &BatteryBusB,  80.0);
-	MainBBatCCircuitBraker.Init               (  0,  90, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersLowerRow, EntryBatteryC, 80.0);
-	MainABatCCircuitBraker.Init               (  0, 135, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersLowerRow, EntryBatteryC, 80.0);
+	MainBBatCCircuitBraker.Init               (  0,  90, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersLowerRow, &BatCPWRCircuitBraker, 80.0);
+	MainABatCCircuitBraker.Init               (  0, 135, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersLowerRow, &BatCPWRCircuitBraker, 80.0);
 	MainABatBusACircuitBraker.Init            (  0, 194, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel275CircuitBrakersLowerRow, &BatteryBusA,  80.0);
 	
 	//
@@ -2796,10 +2949,23 @@ void Saturn::SetSwitches(int panel) {
 	//
 	
 	Panel276CBRow.Init(AID_PANEL276, MainPanel);
-	Panel276CB1.Init( 0, 89, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow);
-	Panel276CB2.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow);
-	Panel276CB3.Init(62, 89, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow);
-	Panel276CB4.Init(62, 0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow);
+	Panel276CB1.Init( 0, 89, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow, &InstrumentationPowerFeeder, 5.0);
+	Panel276CB2.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow, &InstrumentationPowerFeeder, 5.0);
+	Panel276CB3.Init(62, 89, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow, &InstrumentationPowerFeeder, 5.0);
+	Panel276CB4.Init(62,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel276CBRow, &InstrumentationPowerFeeder, 5.0);
+
+	//
+	// Panel 277 (Apollo 15 and later)
+	//
+
+	if (Panel277)
+	{
+		Panel277->Panel277SwitchesRow.Init(AID_CSM_PANEL_277, MainPanel);
+		Panel277->SPSPressIndFuelSwitch.Init(43, 33, 29, 30, srf[SRF_SWITCH90], srf[SRF_BORDER_29x30], Panel277->Panel277SwitchesRow);
+		Panel277->SPSPressIndOxidSwitch.Init(110, 33, 29, 30, srf[SRF_SWITCH90], srf[SRF_BORDER_29x30], Panel277->Panel277SwitchesRow);
+		Panel277->CSMLMFinalSepABatABraker.Init(71, 147, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel277->Panel277SwitchesRow);
+		Panel277->CSMLMFinalSepBBatBBraker.Init(71, 97, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel277->Panel277SwitchesRow);
+	}
 
 	//
 	// Panel 278
@@ -2811,6 +2977,22 @@ void Saturn::SetSwitches(int panel) {
 	SIVBLMSepPyroACircuitBraker.Init(76, 50, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel278CBRow, &PyroBusA, 7.5);
 	SIVBLMSepPyroBCircuitBraker.Init(76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel278CBRow, &PyroBusB, 7.5);
 
+	// Panel 278 Mission-Specific Additions
+
+	if (Panel278J)
+	{
+		Panel278J->Panel278JSwitchesRow.Init(AID_CSM_PANEL_278J, MainPanel);
+		Panel278J->ExperimentCovers1Switch.Init(125, 337, 29, 30, srf[SRF_THREEPOSSWITCH90_RIGHT], srf[SRF_BORDER_29x30], Panel278J->Panel278JSwitchesRow);
+		Panel278J->ExperimentCovers2Switch.Init(125, 293, 29, 30, srf[SRF_THREEPOSSWITCH90_RIGHT], srf[SRF_BORDER_29x30], Panel278J->Panel278JSwitchesRow);
+		Panel278J->SMPowerSourceSwitch.Init(125, 124, 29, 30, srf[SRF_THREEPOSSWITCH90_RIGHT], srf[SRF_BORDER_29x30], Panel278J->Panel278JSwitchesRow);
+		Panel278J->SMPowerSourceSwitch.InitGuard(102, 121, 69, 36, srf[SRF_SWITCHGUARDS90_RIGHT], 345);
+		Panel278J->O2Tank3IsolSwitch.Init(125, 53, 29, 30, srf[SRF_THREEPOSSWITCH90_RIGHT], srf[SRF_BORDER_29x30], Panel278J->Panel278JSwitchesRow);
+		Panel278J->ExperimentCovers1Indicator.Init(36, 341, 23, 23, srf[SRF_INDICATOR90], Panel278J->Panel278JSwitchesRow);
+		Panel278J->ExperimentCovers2Indicator.Init(36, 297, 23, 23, srf[SRF_INDICATOR90], Panel278J->Panel278JSwitchesRow);
+		Panel278J->O2Tank3IsolIndicator.Init(37, 57, 23, 23, srf[SRF_INDICATOR90], Panel278J->Panel278JSwitchesRow);
+		Panel278J->ExperimentCoversDeployBraker.Init(124, 395, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel278J->Panel278JSwitchesRow);
+	}
+
 	SCIInstSwitchRow.Init(AID_PANEL227, MainPanel);
 	SCIInstSwitch.Init(0, 0, 29, 30, srf[SRF_SWITCH90], srf[SRF_BORDER_29x30], SCIInstSwitchRow); 
 
@@ -2819,7 +3001,7 @@ void Saturn::SetSwitches(int panel) {
 	//
 
 	LeftCOASPowerSwitchRow.Init(AID_LEFTCOASSWITCH, MainPanel);
-	LeftCOASPowerSwitch.Init(0, 0, 34, 31, srf[SRF_SWITCH20LEFT], srf[SRF_BORDER_34x31], LeftCOASPowerSwitchRow);
+	LeftCOASPowerSwitch.Init(0, 0, 34, 31, srf[SRF_SWITCH20LEFT], srf[SRF_BORDER_34x31], LeftCOASPowerSwitchRow, this);
 
 	LeftUtilityPowerSwitchRow.Init(AID_LEFTTUTILITYPOWERSWITCH, MainPanel);
 	LeftUtilityPowerSwitch.Init(0, 0, 34, 31, srf[SRF_SWITCH20LEFT], srf[SRF_BORDER_34x31], LeftUtilityPowerSwitchRow);
@@ -2904,54 +3086,54 @@ void Saturn::SetSwitches(int panel) {
 
 	StabilizationControlSystemCircuitBrakerRow.Init(AID_STABILIZATIONCONTROLSYSTEMCIRCUITBREAKERS, MainPanel);
 	ECATVCAc2CircuitBraker.Init(0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &ACBus2PhaseA);
-	DirectUllMnACircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusA);
-	DirectUllMnBCircuitBraker.Init(76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusB);
-	ContrDirectMnA1CircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusA);
-	ContrDirectMnB1CircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusB);
-	ContrDirectMnA2CircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusA);
-	ContrDirectMnB2CircuitBraker.Init(228,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusB);
-	ACRollMnACircuitBraker.Init(266,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusA, 15);
-	ACRollMnBCircuitBraker.Init(304,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusB, 15);
-	BDRollMnACircuitBraker.Init(342,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusA, 15);
-	BDRollMnBCircuitBraker.Init(380,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusB, 15);
-	PitchMnACircuitBraker.Init(418,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusA, 15);
-	PitchMnBCircuitBraker.Init(456,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusB, 15);
-	YawMnACircuitBraker.Init(494,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusA, 15);
-	YawMnBCircuitBraker.Init(532,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, MainBusB, 15);
+	DirectUllMnACircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnAGroup5CircuitBraker);
+	DirectUllMnBCircuitBraker.Init(76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnBGroup5CircuitBraker);
+	ContrDirectMnA1CircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnAGroup5CircuitBraker);
+	ContrDirectMnB1CircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnBGroup5CircuitBraker);
+	ContrDirectMnA2CircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnAGroup5CircuitBraker);
+	ContrDirectMnB2CircuitBraker.Init(228,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnBGroup5CircuitBraker);
+	ACRollMnACircuitBraker.Init(266,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnAGroup2CircuitBraker, 15);
+	ACRollMnBCircuitBraker.Init(304,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnBGroup2CircuitBraker, 15);
+	BDRollMnACircuitBraker.Init(342,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnAGroup4CircuitBraker, 15);
+	BDRollMnBCircuitBraker.Init(380,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnBGroup4CircuitBraker, 15);
+	PitchMnACircuitBraker.Init(418,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnAGroup1CircuitBraker, 15);
+	PitchMnBCircuitBraker.Init(456,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnBGroup1CircuitBraker, 15);
+	YawMnACircuitBraker.Init(494,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnAGroup3CircuitBraker, 15);
+	YawMnBCircuitBraker.Init(532,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystemCircuitBrakerRow, &EPSMnBGroup3CircuitBraker, 15);
 
 	StabilizationControlSystem2CircuitBrakerRow.Init(AID_STABILIZATIONCONTROLSYSTEMCIRCUITBREAKERS2, MainPanel);
 	OrdealAc2CircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &ACBus2);
-	OrdealMnBCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusB);
-	ContrAutoMnACircuitBraker.Init( 76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusA);
-	ContrAutoMnBCircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusB);
-	LogicBus12MnACircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusA);
-	LogicBus34MnACircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusA);
-	LogicBus14MnBCircuitBraker.Init(228,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusB);
-	LogicBus23MnBCircuitBraker.Init(266,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusB);
-	SystemMnACircuitBraker.Init(304,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusA, 15.0);
-	SystemMnBCircuitBraker.Init(342,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, MainBusB, 15.0);
+	OrdealMnBCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnBGroup3CircuitBraker);
+	ContrAutoMnACircuitBraker.Init( 76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnAGroup1CircuitBraker);
+	ContrAutoMnBCircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnBGroup1CircuitBraker);
+	LogicBus12MnACircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnAGroup3CircuitBraker, 3.0);
+	LogicBus34MnACircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnAGroup1CircuitBraker, 3.0);
+	LogicBus14MnBCircuitBraker.Init(228,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnBGroup3CircuitBraker, 3.0);
+	LogicBus23MnBCircuitBraker.Init(266,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnBGroup1CircuitBraker, 3.0);
+	SystemMnACircuitBraker.Init(304,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnAGroup2CircuitBraker, 15.0);
+	SystemMnBCircuitBraker.Init(342,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], StabilizationControlSystem2CircuitBrakerRow, &EPSMnBGroup2CircuitBraker, 15.0);
 
 	FloodDimSwitchRow.Init(AID_FLOODDIMSWITCH, MainPanel);
 	FloodDimSwitch.Init(0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], FloodDimSwitchRow);
 
 	FloodFixedSwitchRow.Init(AID_FLOODFIXEDSWITCH, MainPanel);
-	FloodFixedSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], FloodFixedSwitchRow);
+	FloodFixedSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], FloodFixedSwitchRow, &LightingFloodMNBCB, NULL, &LightingFloodFLTPLCB);
 
 	ReactionControlSystemCircuitBrakerRow.Init(AID_REACTIONCONTROLSYSTEMCIRCUITBREAKERS, MainPanel);
-	CMHeater1MnACircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusA);
-	CMHeater2MnBCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusB);
-	SMHeatersAMnBCircuitBraker.Init( 76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusB, 7.5);
-	SMHeatersCMnBCircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusB, 7.5);
-	SMHeatersBMnACircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusA, 7.5);
-	SMHeatersDMnACircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusA, 7.5);
-	PrplntIsolMnACircuitBraker.Init(228,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusA, 10.0);
-	PrplntIsolMnBCircuitBraker.Init(266,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusB, 10.0);
-	RCSLogicMnACircuitBraker.Init(304,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusA);
-	RCSLogicMnBCircuitBraker.Init(342,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusB);
-	EMSMnACircuitBraker.Init(380,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusA);
-	EMSMnBCircuitBraker.Init(418,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusB);
-	DockProbeMnACircuitBraker.Init(456,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusA);
-	DockProbeMnBCircuitBraker.Init(494,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, MainBusB);
+	CMHeater1MnACircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnAGroup5CircuitBraker, 20.0);
+	CMHeater2MnBCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnBGroup5CircuitBraker, 20.0);
+	SMHeatersAMnBCircuitBraker.Init( 76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnBGroup3CircuitBraker, 7.5);
+	SMHeatersCMnBCircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnBGroup1CircuitBraker, 7.5);
+	SMHeatersBMnACircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnAGroup3CircuitBraker, 7.5);
+	SMHeatersDMnACircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnAGroup1CircuitBraker, 7.5);
+	PrplntIsolMnACircuitBraker.Init(228,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnAGroup1CircuitBraker, 10.0);
+	PrplntIsolMnBCircuitBraker.Init(266,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnBGroup1CircuitBraker, 10.0);
+	RCSLogicMnACircuitBraker.Init(304,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnAGroup5CircuitBraker);
+	RCSLogicMnBCircuitBraker.Init(342,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnBGroup5CircuitBraker);
+	EMSMnACircuitBraker.Init(380,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnAGroup4CircuitBraker);
+	EMSMnBCircuitBraker.Init(418,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnBGroup4CircuitBraker);
+	DockProbeMnACircuitBraker.Init(456,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnAGroup4CircuitBraker);
+	DockProbeMnBCircuitBraker.Init(494,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ReactionControlSystemCircuitBrakerRow, &EPSMnBGroup4CircuitBraker);
 
 	FloatBagSwitchRow.Init(AID_FLOATBAGSWITCHES, MainPanel);
 	FloatBagSwitch1.Init(  0, 0, 38, 52, srf[SRF_SWLEVERTHREEPOS], srf[SRF_BORDER_38x52], FloatBagSwitchRow);
@@ -2988,7 +3170,7 @@ void Saturn::SetSwitches(int panel) {
 	FDAIPowerRotaryRow.Init(AID_FDAIPOWERROTARY, MainPanel);
 	FDAIPowerRotarySwitch.Init(0,  0, 90, 90, srf[SRF_FDAIPOWERROTARY], srf[SRF_BORDER_90x90], FDAIPowerRotaryRow, &fdaiLeft, &fdaiRight,
 		                       &SystemMnACircuitBraker, &SystemMnBCircuitBraker, &StabContSystemAc1CircuitBraker, &StabContSystemAc2CircuitBraker,
-							   &GPFPIPitch1Meter, &GPFPIPitch2Meter, &GPFPIYaw1Meter, &GPFPIYaw2Meter);
+							   &GPFPIPitch1Meter, &GPFPIPitch2Meter, &GPFPIYaw1Meter, &GPFPIYaw2Meter, &eda);
 
 	SCSElectronicsPowerRotaryRow.Init(AID_SCSELECTRONICSPOWERROTARY, MainPanel);
 	SCSElectronicsPowerRotarySwitch.Init(0,  0, 90, 90, srf[SRF_ECSGLYCOLPUMPROTARY], srf[SRF_BORDER_90x90], SCSElectronicsPowerRotaryRow);
@@ -3003,18 +3185,18 @@ void Saturn::SetSwitches(int panel) {
 	DirectO2RotarySwitch.Init(0,  0, 70, 70, srf[SRF_DIRECTO2ROTARY], srf[SRF_BORDER_70x70], DirectO2RotaryRow, (h_Pipe *) Panelsdk.GetPointerByString("HYDRAULIC:DIRECTO2VALVE"));
 
 	ServicePropulsionSysCircuitBrakerRow.Init(AID_SERVICEPROPULSIONSYSCIRCUITBREAKERS, MainPanel);
-	GaugingMnACircuitBraker.Init(0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, MainBusA);
-	GaugingMnBCircuitBraker.Init( 38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, MainBusB);
+	GaugingMnACircuitBraker.Init(0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &EPSMnAGroup4CircuitBraker);
+	GaugingMnBCircuitBraker.Init( 38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &EPSMnBGroup4CircuitBraker);
 	GaugingAc1CircuitBraker.Init( 76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &ACBus1);
 	GaugingAc2CircuitBraker.Init(114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &ACBus2);
-	HeValveMnACircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, MainBusA);
-	HeValveMnBCircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, MainBusB);
+	HeValveMnACircuitBraker.Init(152,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &EPSMnAGroup4CircuitBraker);
+	HeValveMnBCircuitBraker.Init(190,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &EPSMnBGroup4CircuitBraker);
 	PitchBatACircuitBraker.Init(228,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &BatteryBusA);
 	PitchBatBCircuitBraker.Init(266,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &BatteryBusB);
 	YawBatACircuitBraker.Init(304,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &BatteryBusA);
 	YawBatBCircuitBraker.Init(342,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &BatteryBusB);
-	PilotValveMnACircuitBraker.Init(380,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, MainBusA);
-	PilotValveMnBCircuitBraker.Init(418,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, MainBusB);
+	PilotValveMnACircuitBraker.Init(380,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &EPSMnAGroup5CircuitBraker);
+	PilotValveMnBCircuitBraker.Init(418,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ServicePropulsionSysCircuitBrakerRow, &EPSMnBGroup5CircuitBraker);
 
 	FloatBagCircuitBrakerRow.Init(AID_FLOATBAGCIRCUITBREAKERS, MainPanel);
 	FloatBag1BatACircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], FloatBagCircuitBrakerRow, &EPSBatBusACircuitBraker, 5.0);
@@ -3028,13 +3210,13 @@ void Saturn::SetSwitches(int panel) {
 	SECSArmBatBCircuitBraker.Init( 114,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], SeqEventsContSysCircuitBrakerRow, &EPSBatBusBCircuitBraker, 5.0); 
 	
 	EDSCircuitBrakerRow.Init(AID_EDSCIRCUITBREAKERS, MainPanel);
-	EDS1BatACircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], EDSCircuitBrakerRow);
-	EDS2BatBCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], EDSCircuitBrakerRow);
-	EDS3BatCCircuitBraker.Init(76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], EDSCircuitBrakerRow);
+	EDS1BatACircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], EDSCircuitBrakerRow, &EPSBatBusACircuitBraker, 5.0);
+	EDS2BatCCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], EDSCircuitBrakerRow, &BatCCHRGCircuitBraker, 5.0);
+	EDS3BatBCircuitBraker.Init(76,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], EDSCircuitBrakerRow, &EPSBatBusACircuitBraker, 5.0);
 
 	ELSCircuitBrakerRow.Init(AID_ELSCIRCUITBREAKERS, MainPanel);
-	ELSBatACircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ELSCircuitBrakerRow);
-	ELSBatBCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ELSCircuitBrakerRow);
+	ELSBatACircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ELSCircuitBrakerRow, &EPSBatBusACircuitBraker, 5.0);
+	ELSBatBCircuitBraker.Init(38,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], ELSCircuitBrakerRow, &EPSBatBusBCircuitBraker, 5.0);
 
 	PLVentCircuitBrakerRow.Init(AID_PLVENTCIRCUITBREAKER, MainPanel);
 	FLTPLCircuitBraker.Init( 0,  0, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], PLVentCircuitBrakerRow, &FlightPostLandingBus);
@@ -3053,23 +3235,24 @@ void Saturn::SetSwitches(int panel) {
 	// G&N lower equipment bay //
 	/////////////////////////////
 
-	ModeSwitchRow.Init(AID_GNMODESWITCH, MainPanel);
-	ControllerSpeedSwitchRow.Init(AID_CONTROLLERSPEEDSWITCH, MainPanel);
+	ZeroSwitchRow.Init(AID_GNZEROSWITCH, MainPanel);
+	OpticsZeroSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], ZeroSwitchRow, 68);
+
+	TelescopeTrunnionSwitchRow.Init(AID_TELESCOPETRUNNIONSWITCH, MainPanel);
+	ControllerTelescopeTrunnionSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], TelescopeTrunnionSwitchRow);
+
 	ControllerCouplingSwitchRow.Init(AID_CONTROLLERCOUPLINGSWITCH, MainPanel);
+	OpticsModeSpeedSwitchesRow.Init(AID_OPTICSMODESPEEDSWITCHES, MainPanel);
 
 	if (panel == SATPANEL_SEXTANT || panel == SATPANEL_TELESCOPE) {
-		ModeSwitch.Init(0, 0, 23, 20, srf[SRF_THREEPOSSWITCHSMALL], srf[SRF_BORDER_23x20], ModeSwitchRow, &agc);
-		ControllerSpeedSwitch.Init(0, 0, 23, 20, srf[SRF_THREEPOSSWITCHSMALL], srf[SRF_BORDER_23x20], ControllerSpeedSwitchRow);
+		OpticsModeSwitch.Init(0, 0, 23, 20, srf[SRF_SWITCHUPSMALL], srf[SRF_BORDER_23x20], OpticsModeSpeedSwitchesRow);
+		ControllerSpeedSwitch.Init(101, 0, 23, 20, srf[SRF_THREEPOSSWITCHSMALL], srf[SRF_BORDER_23x20], OpticsModeSpeedSwitchesRow);
 		ControllerCouplingSwitch.Init(0, 0, 23, 20, srf[SRF_SWITCHUPSMALL], srf[SRF_BORDER_23x20], ControllerCouplingSwitchRow);
 	} else {
-		ModeSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], ModeSwitchRow, &agc);
-		ControllerSpeedSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], ControllerSpeedSwitchRow);
+		OpticsModeSwitch.Init(0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], OpticsModeSpeedSwitchesRow);
+		ControllerSpeedSwitch.Init(109, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], OpticsModeSpeedSwitchesRow);
 		ControllerCouplingSwitch.Init(0, 0, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], ControllerCouplingSwitchRow);
 	}
-
-	ControllerSwitchesRow.Init(AID_CONTORLLERSWITCHES, MainPanel);
-	ControllerTrackerSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], ControllerSwitchesRow);
-	ControllerTelescopeTrunnionSwitch.Init(109, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], ControllerSwitchesRow);
 
 	ConditionLampsSwitchRow.Init(AID_CONDITIONLAMPSSWITCH, MainPanel);
 	ConditionLampsSwitch.Init(0, 0, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], ConditionLampsSwitchRow);
@@ -3088,6 +3271,22 @@ void Saturn::SetSwitches(int panel) {
 
 	MinImpulseHandcontrollerSwitchRow.Init(AID_MINIMPULSE_HANDCONTROLLER, MainPanel);
 	MinImpulseHandcontrollerSwitch.Init(0, 0, 45, 49, srf[SRF_MINIMPULSE_HANDCONTROLLER], srf[SRF_BORDER_45x49], MinImpulseHandcontrollerSwitchRow, this);
+
+	if (Panel181)
+	{
+		Panel181->SMSector1SwitchesRow.Init(AID_CSM_PANEL_181, MainPanel);
+		Panel181->SMSector1DoorJettisonSwitch.Init(79, 169, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1DoorJettisonSwitch.InitGuard(78, 146, 36, 69, srf[SRF_SWITCHGUARDS], srf[SRF_BORDER_36x69]);
+		Panel181->SMSector1LogicPower1Switch.Init(144, 155, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1LogicPower2Switch.Init(188, 155, 34, 29, srf[SRF_THREEPOSSWITCH], srf[SRF_BORDER_34x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1Cryo3ACPowerSwitch.Init(82, 70, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1SMACPowerSwitch.Init(188, 70, 34, 29, srf[SRF_SWITCHUP], srf[SRF_BORDER_34x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1AC2ASystemBraker.Init(264, 70, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1AC2BSystemBraker.Init(302, 70, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1AC2CSystemBraker.Init(340, 70, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1LogicPowerMNABraker.Init(264, 155, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel181->SMSector1SwitchesRow);
+		Panel181->SMSector1LogicPowerMNBBraker.Init(302, 155, 29, 29, srf[SRF_CIRCUITBRAKER], srf[SRF_BORDER_29x29], Panel181->SMSector1SwitchesRow);
+	}
 
 	///////////////////////////////////
 	// Panel 300/301/302/303/305/306 //
@@ -3110,13 +3309,19 @@ void Saturn::SetSwitches(int panel) {
 	FoodPreparationWaterColdLever.Init(137, 0, 118, 118, srf[SRF_CSM_FOOT_PREP_WATER_LEVER], srf[SRF_BORDER_118x118], FoodPreparationWaterLeversRow);
 
 	Panel306Row.Init(AID_CSM_PANEL_306, MainPanel);
-	/// \todo set event timer parameter when available
-	EventTimerUpDown306Switch.Init(0, 0, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, NULL); 
-	EventTimerControl306Switch.Init(0, 46, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, NULL);
+	EventTimerUpDown306Switch.Init(0, 0, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, &EventTimer306Display);
+	EventTimerUpDown306Switch.SetDelayTime(1);
+	EventTimerControl306Switch.Init(0, 46, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, &EventTimer306Display);
+	EventTimerControl306Switch.SetDelayTime(1);
+	EventTimer306MinutesSwitch.Init(0, 92, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, TIME_UPDATE_MINUTES, &EventTimer306Display);
+	EventTimer306SecondsSwitch.Init(0, 138, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, TIME_UPDATE_SECONDS, &EventTimer306Display);
+	SaturnEventTimer306Display.Init(Panel306Row, this); 	// dummy switch/display for checklist controller
+	MissionTimer306HoursSwitch.Init(0, 184, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, TIME_UPDATE_HOURS, &MissionTimer306Display);
+	MissionTimer306MinutesSwitch.Init(0, 230, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, TIME_UPDATE_MINUTES, &MissionTimer306Display);
+	MissionTimer306SecondsSwitch.Init(0, 276, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], Panel306Row, TIME_UPDATE_SECONDS, &MissionTimer306Display);
 
 	MissionTimer306SwitchRow.Init(AID_CSM_PANEL_306_MISSIONTIMERSWITCH, MainPanel);
-	/// \todo set mission timer parameter when available
-	MissionTimer306Switch.Init(0, 0, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], MissionTimer306SwitchRow, NULL); 
+	MissionTimer306Switch.Init(0, 0, 29, 30, srf[SRF_THREEPOSSWITCH90_LEFT], srf[SRF_BORDER_29x30], MissionTimer306SwitchRow, &MissionTimer306Display);
 
 
 	/////////////////
@@ -3153,6 +3358,9 @@ void Saturn::SetSwitches(int panel) {
 	LMDPGaugeRow.Init(AID_LM_DP_GAUGE, MainPanel, &GaugePower);
 	LMDPGauge.Init(g_Param.pen[6], g_Param.pen[6], LMDPGaugeRow, this);
 
+	PressEqualValveRow.Init(AID_PRESS_EQUAL_VALVE_HANDLE, MainPanel);
+	PressEqualValve.Init(0, 0, 121, 121, srf[SRF_CSM_PRESS_EQUAL_HANDLE], NULL, PressEqualValveRow);
+	
 	////////////////////////
 	// Panel 325/326 etc. //
 	////////////////////////
@@ -3221,7 +3429,7 @@ void Saturn::SetSwitches(int panel) {
 	PLVCSwitch.Init(0, 0, 29, 30, srf[SRF_SWITCH90], srf[SRF_BORDER_29x30], PLVCSwitchRow); 
 
 	///////////////
-	// Panel 252 //
+	// Panel 352 //
 	///////////////
 	
 	WaterControlPanelRow.Init(AID_PANEL_352, MainPanel);
@@ -3317,7 +3525,7 @@ void Saturn::SetSwitches(int panel) {
 	DskySwitchSix.Init(164, 40, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 164, 40);
 	DskySwitchThree.Init(164, 80, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 164, 80);
 	DskySwitchClear.Init(205, 0, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 205, 0);
-	DskySwitchProg.Init(205, 40, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 205, 40);
+	DskySwitchProceed.Init(205, 40, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 205, 40);
 	DskySwitchKeyRel.Init(205, 80, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 205, 80);
 	DskySwitchEnter.Init(246, 20, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 246, 20);
 	DskySwitchReset.Init(246, 60, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], DskySwitchRow, 246, 60);
@@ -3345,7 +3553,7 @@ void Saturn::SetSwitches(int panel) {
 	Dsky2SwitchSix.Init(164 + dx, 40 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 164, 40);
 	Dsky2SwitchThree.Init(164 + dx, 80 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 164, 80);
 	Dsky2SwitchClear.Init(205 + dx, 0 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 205, 0);
-	Dsky2SwitchProg.Init(205 + dx, 40 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 205, 40);
+	Dsky2SwitchProceed.Init(205 + dx, 40 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 205, 40);
 	Dsky2SwitchKeyRel.Init(205 + dx, 80 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 205, 80);
 	Dsky2SwitchEnter.Init(246 + dx, 20 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 246, 20);
 	Dsky2SwitchReset.Init(246 + dx, 60 + dy, 38, 38, srf[SRF_DSKYKEY], srf[SRF_BORDER_38x38], Dsky2SwitchRow, 246, 60);
@@ -3353,10 +3561,11 @@ void Saturn::SetSwitches(int panel) {
 	ASCPRollSwitch.Init(GDCAlignButtonRow, this, 0); 	// dummy switch/display for checklist controller, GDCAlignButtonRow is arbitrary
 	ASCPPitchSwitch.Init(GDCAlignButtonRow, this, 1);
 	ASCPYawSwitch.Init(GDCAlignButtonRow, this, 2);
-	AbortSwitch.Init(GDCAlignButtonRow, this);
+
+	Altimeter.Init(srf[SRF_ALTIMETER], srf[SRF_ALTIMETER2], this);
 }
 
-void SetupgParam(HINSTANCE hModule) {
+DLLCLBK void InitModule(HINSTANCE hModule) {
 
 	g_Param.hDLL = hModule;
 
@@ -3364,33 +3573,33 @@ void SetupgParam(HINSTANCE hModule) {
 	// allocate GDI resources
 	//
 
-	g_Param.font[0]  = CreateFont (-13, 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 0, 0, "Arial");
-	g_Param.font[1]  = CreateFont (-10, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, "Arial");
-	g_Param.font[2]  = CreateFont (-8, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 0, 0, "Arial");
-	g_Param.brush[0] = CreateSolidBrush (RGB(0,255,0));    // green
-	g_Param.brush[1] = CreateSolidBrush (RGB(255,0,0));    // red
-	g_Param.brush[2] = CreateSolidBrush (RGB(154,154,154));  // Grey
-	g_Param.brush[3] = CreateSolidBrush (RGB(3,3,3));  // Black
-	g_Param.pen[0] = CreatePen (PS_SOLID, 3, RGB(224, 224, 224));
-	g_Param.pen[1] = CreatePen (PS_SOLID, 4, RGB(  0,   0,   0));
-	g_Param.pen[2] = CreatePen (PS_SOLID, 1, RGB(  0,   0,   0));
-	g_Param.pen[3] = CreatePen (PS_SOLID, 3, RGB( 77,  77,  77));
-	g_Param.pen[4] = CreatePen (PS_SOLID, 3, RGB(  0,   0,   0));
-	g_Param.pen[5] = CreatePen (PS_SOLID, 1, RGB(255,   0,   0));
-	g_Param.pen[6] = CreatePen (PS_SOLID, 3, RGB(255, 255, 255));
+	g_Param.font[0] = oapiCreateFont(-13, true, "Arial", FONT_BOLD);
+	g_Param.font[1] = oapiCreateFont(-10, true, "Arial");
+	g_Param.font[2] = oapiCreateFont(-8, true, "Arial");
+	g_Param.brush[0] = oapiCreateBrush (RGB(0,255,0));    // green
+	g_Param.brush[1] = oapiCreateBrush (RGB(255,0,0));    // red
+	g_Param.brush[2] = oapiCreateBrush (RGB(154,154,154));  // Grey
+	g_Param.brush[3] = oapiCreateBrush (RGB(3,3,3));  // Black
+	g_Param.pen[0] = oapiCreatePen (1, 3, RGB(224, 224, 224));
+	g_Param.pen[1] = oapiCreatePen (1, 4, RGB(  0,   0,   0));
+	g_Param.pen[2] = oapiCreatePen (1, 1, RGB(  0,   0,   0));
+	g_Param.pen[3] = oapiCreatePen (1, 3, RGB( 77,  77,  77));
+	g_Param.pen[4] = oapiCreatePen (1, 3, RGB(  0,   0,   0));
+	g_Param.pen[5] = oapiCreatePen (1, 5, RGB(  0,   0,   0));
+	g_Param.pen[6] = oapiCreatePen (1, 3, RGB(255, 255, 255));
 }
 
-void DeletegParam() {
+DLLCLBK void ExitModule(HINSTANCE hDll) {
 
 	int i;
 
 	//
-	// deallocate GDI resources
+	// deallocate sketchpad resources
 	//
 
-	for (i = 0; i < 3; i++) DeleteObject (g_Param.font[i]);
-	for (i = 0; i < 4; i++) DeleteObject (g_Param.brush[i]);
-	for (i = 0; i < 6; i++) DeleteObject (g_Param.pen[i]);
+	for (i = 0; i < 3; i++) oapiReleaseFont(g_Param.font[i]);
+	for (i = 0; i < 4; i++) oapiReleaseBrush(g_Param.brush[i]);
+	for (i = 0; i < 6; i++) oapiReleasePen(g_Param.pen[i]);
 }
 
 bool Saturn::clbkPanelMouseEvent (int id, int event, int mx, int my)
@@ -3489,6 +3698,11 @@ bool Saturn::clbkPanelMouseEvent (int id, int event, int mx, int my)
 	case AID_EMSDVSETSWITCH:
 		return EMSDvSetSwitch.CheckMouseClick(event, mx, my);			
 
+	// Forward Hatch
+	case AID_FORWARD_HATCH:
+		ForwardHatch.Toggle();
+		return true;
+
 	// CWS
 	case AID_MASTER_ALARM:
 	case AID_MASTER_ALARM2:
@@ -3562,17 +3776,6 @@ bool Saturn::clbkPanelMouseEvent (int id, int event, int mx, int my)
 		}
 		return true;
 
-	case AID_ABORT_BUTTON:
-		if (mx > 1 && mx < 62 && my > 1 && my < 31) {
-			if (event == PANEL_MOUSE_LBDOWN) {
-				bAbort = true;
-				ButtonClick();
-			} else if (event == PANEL_MOUSE_LBUP) {
-				bAbort = false;
-			}
-		}
-		return true;
-
 	case AID_COAS:
 		if (coasEnabled)
 			coasEnabled = false;
@@ -3641,42 +3844,9 @@ bool Saturn::clbkPanelMouseEvent (int id, int event, int mx, int my)
 	return false;
 }
 
-void Saturn::PanelSwitchToggled(ToggleSwitch *s) {
+void Saturn::PanelSwitchToggled(TwoPositionSwitch *s) {
 
-	if (s == &O2Heater1Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:O2TANK1HEATER:PUMP"));
-
-	} else if (s == &O2Heater2Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:O2TANK2HEATER:PUMP"));
-
-	} else if (s == &H2Heater1Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:H2TANK1HEATER:PUMP"));
-
-	} else if (s == &H2Heater2Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:H2TANK2HEATER:PUMP"));
-
-	} else if (s == &O2Fan1Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:O2TANK1FAN:PUMP"));
-
-	} else if (s == &O2Fan2Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:O2TANK2FAN:PUMP"));
-
-	} else if (s == &H2Fan1Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:H2TANK1FAN:PUMP"));
-
-	} else if (s == &H2Fan2Switch) {
-		CryoTankHeaterSwitchToggled(s,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:H2TANK2FAN:PUMP"));
-
-
-	} else if (s == &FuelCellRadiators1Switch) {
+	if (s == &FuelCellRadiators1Switch) {
 		if (FuelCell1RadCB.IsPowered()) {
 			if (FuelCellRadiators1Switch.IsUp())
 				FuelCellCoolingBypass(1, false);
@@ -3713,18 +3883,18 @@ void Saturn::PanelSwitchToggled(ToggleSwitch *s) {
 		FuelCellHeaterSwitchToggled(s,
 			(int*) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3HEATER:PUMP"));
 
-
+		//Fuel cell reaactant valve switches now control the reactant valves themselves and not fuel cell operation directly
 	} else if (s == &FuelCellReactants1Switch) {
 		FuelCellReactantsSwitchToggled(s, &FuelCell1ReacsCB, &FuelCell1BusContCB,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL1:START"));
+			(int*) Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL1MANIFOLD:OUT:OPEN"), (int*) Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD:OUT:OPEN"));
 
 	} else if (s == &FuelCellReactants2Switch) {
 		FuelCellReactantsSwitchToggled(s, &FuelCell2ReacsCB, &FuelCell2BusContCB,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL2:START"));
+			(int*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL2MANIFOLD:OUT:OPEN"), (int*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL2MANIFOLD:OUT:OPEN"));
 
 	} else if (s == &FuelCellReactants3Switch) {
 		FuelCellReactantsSwitchToggled(s, &FuelCell3ReacsCB, &FuelCell3BusContCB,
-			(int*) Panelsdk.GetPointerByString("ELECTRIC:FUELCELL3:START"));
+			(int*)Panelsdk.GetPointerByString("HYDRAULIC:H2FUELCELL3MANIFOLD:OUT:OPEN"), (int*)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3MANIFOLD:OUT:OPEN"));
 
 
 	} else if (s == &MainBusTieBatAcSwitch) {
@@ -3789,25 +3959,56 @@ void Saturn::PanelSwitchToggled(ToggleSwitch *s) {
 		else
 			*pump = SP_VALVE_NONE;
 
-	} else if (s == &SPSTestSwitch) {
-		SPSPropellant.SPSTestSwitchToggled();
-	
-	} else if (s == &SPSLineHTRSSwitch) {  
-		int *pump1 = (int*) Panelsdk.GetPointerByString("ELECTRIC:SPSPROPELLANTLINEHEATERA:PUMP");
-		int *pump2 = (int*) Panelsdk.GetPointerByString("ELECTRIC:SPSPROPELLANTLINEHEATERB:PUMP");
+	} else if (s == &SPSLineHTRSSwitch) {
 
-		if (s->IsUp()) {
-			*pump1 = SP_PUMP_ON;
-			*pump2 = SP_PUMP_ON;
+	if (s->IsUp()) {
+		SPSFuelSumpTankHeaterA->SetPumpOn();
+		SPSFuelSumpTankHeaterB->SetPumpOn();
+		SPSFuelInterfaceFeedHeaterA->SetPumpOn();
+		SPSFuelInterfaceFeedHeaterB->SetPumpOn();
+		SPSFuelBallValveHeaterA->SetPumpOn();
+		SPSFuelBallValveHeaterB->SetPumpOn();
 
-		} else if (s->IsDown()) {
-			*pump1 = SP_PUMP_ON;
-			*pump2 = SP_PUMP_OFF;
+		SPSOxSumpTankHeaterA->SetPumpOn();
+		SPSOxSumpTankHeaterB->SetPumpOn();
+		SPSOxInterfaceFeedHeaterA->SetPumpOn();
+		SPSOxInterfaceFeedHeaterB->SetPumpOn();
+		SPSOxBallValveHeaterA->SetPumpOn();
+		SPSOxBallValveHeaterB->SetPumpOn();
+	}
 
-		} else {
-			*pump1 = SP_PUMP_OFF;
-			*pump2 = SP_PUMP_OFF;
-		}
+	else if (s->IsDown()) {
+		SPSFuelSumpTankHeaterA->SetPumpOn();
+		SPSFuelSumpTankHeaterB->SetPumpOff();
+		SPSFuelInterfaceFeedHeaterA->SetPumpOn();
+		SPSFuelInterfaceFeedHeaterB->SetPumpOff();
+		SPSFuelBallValveHeaterA->SetPumpOn();
+		SPSFuelBallValveHeaterB->SetPumpOff();
+
+		SPSOxSumpTankHeaterA->SetPumpOn();
+		SPSOxSumpTankHeaterB->SetPumpOff();
+		SPSOxInterfaceFeedHeaterA->SetPumpOn();
+		SPSOxInterfaceFeedHeaterB->SetPumpOff();
+		SPSOxBallValveHeaterA->SetPumpOn();
+		SPSOxBallValveHeaterB->SetPumpOff();
+	}
+
+	else {
+		SPSFuelSumpTankHeaterA->SetPumpOff();
+		SPSFuelSumpTankHeaterB->SetPumpOff();
+		SPSFuelInterfaceFeedHeaterA->SetPumpOff();
+		SPSFuelInterfaceFeedHeaterB->SetPumpOff();
+		SPSFuelBallValveHeaterA->SetPumpOff();
+		SPSFuelBallValveHeaterB->SetPumpOff();
+
+		SPSOxSumpTankHeaterA->SetPumpOff();
+		SPSOxSumpTankHeaterB->SetPumpOff();
+		SPSOxInterfaceFeedHeaterA->SetPumpOff();
+		SPSOxInterfaceFeedHeaterB->SetPumpOff();
+		SPSOxBallValveHeaterA->SetPumpOff();
+		SPSOxBallValveHeaterB->SetPumpOff();
+	}
+
 	} else if (s == &EMSModeSwitch) {
 		ems.SwitchChanged();
 
@@ -3824,21 +4025,23 @@ void Saturn::PanelSwitchToggled(ToggleSwitch *s) {
 		} else {
 			agc.SetInputChannelBit(016, MarkReject, 0);
 		}
+	} else if (s == &OpticsModeSwitch || s == &OpticsZeroSwitch) {
+		optics.OpticsSwitchToggled();
 	}
 }
 
 void Saturn::PanelIndicatorSwitchStateRequested(IndicatorSwitch *s) {
 
 	if (s == &FuelCellPhIndicator) {
-		if (stage <= CSM_LEM_STAGE)
-			FuelCellPhIndicator.SetState(1);	// Not simulated at the moment
+		if (stage <= CSM_LEM_STAGE && FuelCell1PumpsACCB.IsPowered())
+			FuelCellPhIndicator.SetState(1);	// Not simulated at the moment. Gets power from FC1 pump CB.
 		else
 			FuelCellPhIndicator.SetState(0);	
 
 	} else if (s == &FuelCellRadTempIndicator) {
 		FuelCellStatus fc;
-		GetFuelCellStatus(FuelCellIndicatorsSwitch.GetState(), fc);
-		if (fc.CoolingTempF < -30.0 || stage > CSM_LEM_STAGE)	// indication if temperature below -30°F
+		GetFuelCellStatus(FuelCellIndicatorsSwitch.GetState() + 1, fc);
+		if (fc.CoolingTempF < -30.0 || stage > CSM_LEM_STAGE)	// indication if temperature below -30ï¿½F
 			FuelCellRadTempIndicator.SetState(0);
 		else
 			FuelCellRadTempIndicator.SetState(1);
@@ -3852,17 +4055,28 @@ void Saturn::PanelIndicatorSwitchStateRequested(IndicatorSwitch *s) {
 	} else if (s == &FuelCellRadiators3Indicator) {
 		FuelCellRadiators3Indicator.SetState(!FuelCellCoolingBypassed(3) && stage <= CSM_LEM_STAGE ? 1 : 0);
 
-	} else if (s == &FuelCellReactants1Indicator) {
-		if (FuelCells[0]->running != 0 && FuelCell1BusContCB.IsPowered()) FuelCellReactants1Indicator.SetState(0);
+		
+	}
+	//Reaction valves for Apollo 13 and before were wired in series with the indicators so both valves had to close before the talkback would barberpole
+	else if (s == &FuelCellReactants1Indicator) {
+		if ((FuelCellH2Manifold[0]->OUT_valve.open == 0) &&
+			(FuelCellO2Manifold[0]->OUT_valve.open == 0) &&
+			FuelCell1BusContCB.IsPowered()) FuelCellReactants1Indicator.SetState(0);
 		else FuelCellReactants1Indicator.SetState(1);
 
-	} else if (s == &FuelCellReactants2Indicator) {
-		if (FuelCells[1]->running != 0 && FuelCell2BusContCB.IsPowered()) FuelCellReactants2Indicator.SetState(0);
+	}
+	else if (s == &FuelCellReactants2Indicator) {
+		if ((FuelCellH2Manifold[1]->OUT_valve.open == 0) &&
+			(FuelCellO2Manifold[1]->OUT_valve.open == 0) &&
+			FuelCell2BusContCB.IsPowered()) FuelCellReactants2Indicator.SetState(0);
 		else FuelCellReactants2Indicator.SetState(1);
 
-	} else if (s == &FuelCellReactants3Indicator) {
-		if (FuelCells[2]->running != 0 && FuelCell3BusContCB.IsPowered()) FuelCellReactants3Indicator.SetState(0);
-        else FuelCellReactants3Indicator.SetState(1);
+	}
+	else if (s == &FuelCellReactants3Indicator) {
+		if ((FuelCellH2Manifold[2]->OUT_valve.open == 0) &&
+			(FuelCellO2Manifold[2]->OUT_valve.open == 0) &&
+			FuelCell3BusContCB.IsPowered()) FuelCellReactants3Indicator.SetState(0);
+		else FuelCellReactants3Indicator.SetState(1);
 
 	} else if (s == &EcsRadiatorIndicator) {
 		if (EcsRadiatorsFlowContPwrSwitch.IsUp()) {
@@ -3888,18 +4102,6 @@ void Saturn::PanelIndicatorSwitchStateRequested(IndicatorSwitch *s) {
 
 	} else if (s == &SPSHeliumValveBIndicator) {
 		SPSHeliumValveBIndicator.SetState(SPSPropellant.IsHeliumValveBOpen() ? 1 : 0);
-	
-	}  else if (s == &SPSInjectorValve1Indicator) {
-		SPSInjectorValve1Indicator.SetState(SPSEngine.GetInjectorValves12Open() ? 1 : 0);
-
-	}  else if (s == &SPSInjectorValve2Indicator) {
-		SPSInjectorValve2Indicator.SetState(SPSEngine.GetInjectorValves12Open() ? 1 : 0);
-
-	}  else if (s == &SPSInjectorValve3Indicator) {
-		SPSInjectorValve3Indicator.SetState(SPSEngine.GetInjectorValves34Open() ? 1 : 0);
-
-	}  else if (s == &SPSInjectorValve4Indicator) {
-		SPSInjectorValve4Indicator.SetState(SPSEngine.GetInjectorValves34Open() ? 1 : 0);
 	}
 }
 
@@ -3930,17 +4132,7 @@ void Saturn::PanelRotationalSwitchChanged(RotationalSwitch *s) {
 	}
 }
 
-void Saturn::CryoTankHeaterSwitchToggled(ToggleSwitch *s, int *pump) {
-
-	if (s->IsUp())
-		*pump = SP_PUMP_AUTO;
-	else if (s->IsCenter())
-		*pump = SP_PUMP_OFF;
-	else if (s->IsDown())
-		*pump = SP_PUMP_ON;
-}
-
-void Saturn::FuelCellHeaterSwitchToggled(ToggleSwitch *s, int *pump) {
+void Saturn::FuelCellHeaterSwitchToggled(TwoPositionSwitch *s, int *pump) {
 
 	if (s->IsUp())
 		*pump = SP_PUMP_AUTO;
@@ -3948,64 +4140,97 @@ void Saturn::FuelCellHeaterSwitchToggled(ToggleSwitch *s, int *pump) {
 		*pump = SP_PUMP_OFF;
 }
 
-void Saturn::FuelCellReactantsSwitchToggled(ToggleSwitch *s, CircuitBrakerSwitch *cb, CircuitBrakerSwitch *cbLatch, int *start) {
+void Saturn::FuelCellReactantsSwitchToggled(TwoPositionSwitch *s, CircuitBrakerSwitch *cb, CircuitBrakerSwitch *cbLatch, int *h2open, int *o2open) {
 
 	// Is the reactants valve latched?
 	if (s->IsDown() && FCReacsValvesSwitch.IsDown() && cbLatch->IsPowered()) return;
 	// Switch powered?
 	if (!cb->IsPowered()) return;
 
-	if (s->IsUp())
-		*start = SP_FUELCELL_START;
-	else if (s->IsCenter())
-		*start = SP_FUELCELL_NONE;
-	else if (s->IsDown())
-		*start = SP_FUELCELL_STOP;
+	if (s->IsUp()) {
+	*h2open = SP_VALVE_OPEN, *o2open = SP_VALVE_OPEN;
+}
+	else if (s->IsCenter()) {
+		*h2open = SP_VALVE_NONE, *o2open = SP_VALVE_NONE;
+	}
+	else if (s->IsDown()) {
+		*h2open = SP_VALVE_CLOSE, 
+		*o2open = SP_VALVE_CLOSE;
+	}
 }
 
-void Saturn::PanelRefreshHatch() {
+void Saturn::PanelRefreshForwardHatch() {
+
+	if (InPanel && PanelId == SATPANEL_TUNNEL) {
+		if (oapiCameraInternal()) {
+			oapiSetPanel(SATPANEL_TUNNEL);
+		} else {
+			RefreshPanelIdInTimestep = true;
+		}
+	}
+	else if (InVC && oapiCameraInternal())
+	{
+		VECTOR3 ofs;
+		GetMeshOffset(vcidx, ofs);
+		UpdateForwardHatchClickspots(ofs);
+	}
+}
+
+void Saturn::PanelRefreshSideHatch() {
 
 	if (InPanel && PanelId == SATPANEL_HATCH_WINDOW) {
 		if (oapiCameraInternal()) {
 			oapiSetPanel(SATPANEL_HATCH_WINDOW);
-		} else {
+		}
+		else {
 			RefreshPanelIdInTimestep = true;
 		}
+	}
+	else if (InVC && oapiCameraInternal())
+	{
+		VECTOR3 ofs;
+		GetMeshOffset(vcidx, ofs);
+		UpdateSideHatchClickspots(ofs);
 	}
 }
 
 void Saturn::MousePanel_MFDButton(int mfd, int event, int mx, int my) {
 
 	if (oapiGetMFDMode(mfd) != MFD_NONE) {
-		if (my > 277 && my < 293) {
+		if (my > 330 && my < 352) {
 			if (event & PANEL_MOUSE_LBDOWN) {
-				if (mx > 57 && mx < 80) {
+				if (mx > 67 && mx < 96) {
 					ButtonClick();
 					oapiToggleMFD_on(mfd);
-				} else if (mx > 248 && mx < 271) {
+				}
+				else if (mx > 295 && mx < 324) {
 					ButtonClick();
 					oapiSendMFDKey(mfd, OAPI_KEY_F1);
-				} else if (mx > 278 && mx < 301) {
+				}
+				else if (mx > 329 && mx < 356) {
 					ButtonClick();
 					oapiSendMFDKey(mfd, OAPI_KEY_GRAVE);
 				}
 			}
-		} else if (mx > 8 && mx < 31 && my > 46 && my < 247) {
-			if ((my - 46) % 37 < 16) {
-				int bt = (my - 46) / 37 + 0;
+		}
+		else if (mx > 10 && mx < 38 && my > 53 && my < 294) {
+			if ((my - 53) % 44 < 21) {
+				int bt = (my - 53) / 44 + 0;
 				if (event & PANEL_MOUSE_LBDOWN)
 					ButtonClick();
-				oapiProcessMFDButton (mfd, bt, event);
-			}
-		} else if (mx > 326 && mx < 349 && my > 46 && my < 247) {
-			if ((my - 46) % 37 < 16) {
-				int bt = (my - 46) / 37 + 6;
-				if (event & PANEL_MOUSE_LBDOWN)
-					ButtonClick();
-				oapiProcessMFDButton (mfd, bt, event);
+				oapiProcessMFDButton(mfd, bt, event);
 			}
 		}
-	} else if (event & PANEL_MOUSE_LBDOWN) {
+		else if (mx > 386 && mx < 416 && my > 53 && my < 294) {
+			if ((my - 53) % 44 < 21) {
+				int bt = (my - 53) / 44 + 6;
+				if (event & PANEL_MOUSE_LBDOWN)
+					ButtonClick();
+				oapiProcessMFDButton(mfd, bt, event);
+			}
+		}
+	}
+	else if (event & PANEL_MOUSE_LBDOWN) {
 		ButtonClick();
 		oapiToggleMFD_on(mfd);
 	}
@@ -4014,25 +4239,25 @@ void Saturn::MousePanel_MFDButton(int mfd, int event, int mx, int my) {
 void Saturn::SwitchClick()
 
 {
-	Sclick.play(NOLOOP,255);
+	Sclick.play(NOLOOP);
 }
 
 void Saturn::ButtonClick()
 
 {
-	Bclick.play(NOLOOP,255);
+	Bclick.play(NOLOOP);
 }
 
 void Saturn::GuardClick()
 
 {
-	Gclick.play(NOLOOP,255);
+	Gclick.play(NOLOOP);
 }
 
 void Saturn::ProbeSound()
 
 {
-	Psound.play(NOLOOP,255);
+	Psound.play(NOLOOP);
 }
 
 void Saturn::CabinFanSound()
@@ -4045,22 +4270,18 @@ void Saturn::CabinFanSound()
 	//
 
 	if (CabinFan1Switch.IsUp()) {
-		volume += ECSCabinFanAC1ACircuitBraker.Voltage();
-		volume += ECSCabinFanAC1BCircuitBraker.Voltage();
-		volume += ECSCabinFanAC1CCircuitBraker.Voltage();
+		volume = (CabinFan1Feeder.Voltage() * 3);
 	}
 
 	if (CabinFan2Switch.IsUp()) {
-		volume += ECSCabinFanAC2ACircuitBraker.Voltage();
-		volume += ECSCabinFanAC2BCircuitBraker.Voltage();
-		volume += ECSCabinFanAC2CCircuitBraker.Voltage();
+		volume = (CabinFan2Feeder.Voltage() * 3);
 	}
 
 	//
 	// Scale volume appropriately based on the expected max voltage (115V per phase)
 	//
 
-	CabinFans.play(LOOP, (int) ((64.0 * volume / 400.0) + 127.0));
+	CabinFans.play(((64.0 * volume / 400.0) + 127.0) / 255.0);
 }
 
 void Saturn::StopCabinFanSound()
@@ -4094,26 +4315,29 @@ void Saturn::StopMasterAlarm()
 	cws.SetMasterAlarm(false);
 }
 
-void Saturn::RenderS1bEngineLight(bool EngineOn, SURFHANDLE dest, SURFHANDLE src, int xoffs, int yoffs)
+void Saturn::RenderS1bEngineLight(bool EngineOn, SURFHANDLE dest, SURFHANDLE src, int xoffs, int yoffs, int TexMul)
 
 {
+	xoffs *= TexMul;
+	yoffs *= TexMul;
 	if (EngineOn)
 	{
-		oapiBlt(dest, src, xoffs, yoffs, xoffs, yoffs, 29, 29);
+		oapiBlt(dest, src, xoffs, yoffs, xoffs, yoffs, 33*TexMul, 30*TexMul);
 	}
 	else
 	{
-		oapiBlt(dest, src, xoffs, yoffs, xoffs + 101, yoffs, 29, 29);
+		oapiBlt(dest, src, xoffs, yoffs, xoffs + 102*TexMul, yoffs,33*TexMul, 30*TexMul);
 	}
+}
+
+bool Saturn::AbortLightLogic()
+{
+	return ((secs.AbortLightPowerA() && udl.GetAbortLightA()) || ((secs.AbortLightPowerB() && udl.GetAbortLightB())) || (iuCommandConnector.GetAbortLight()));
 }
 
 bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 
 {
-	HDC hDC;
-	HGDIOBJ brush = NULL;
-	HGDIOBJ pen = NULL;
-
 	// Enable this to trace the redraws, but then it's running horrible slow!
 	// char tracebuffer[100];
 	// sprintf(tracebuffer, "Saturn::clbkPanelRedrawEvent id %i", id);
@@ -4123,20 +4347,6 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 	// Note: if you crash in this function with a NULL surf handle, odds are you screwed up
 	// the region definition so maxX < minX or maxY < minY.
 	//
-
-	//
-	// Special handling illuminated "sequencer switches".
-	// \todo This should really be moved into the switch code.
-	//
-
-	if (LAUNCHIND[0]) {
-		if (EDSSwitch.GetState() || MissionTime >= 120)
-			LiftoffNoAutoAbortSwitch.SetOffset(78, 81);
-		else
-			LiftoffNoAutoAbortSwitch.SetOffset(234, 81);
-	} else {
-		LiftoffNoAutoAbortSwitch.SetOffset(0, 81);
-	}
 
 	//
 	// Special handling for docking panel
@@ -4269,6 +4479,40 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 	}
 
 	//
+	// Special handling panels 181,277,278,cryo (Apollo 15 and later)
+	//
+	if (id == AID_CSM_PANEL_181)
+		oapiBlt(surf, srf[SRF_CSM_PANEL_181], 0, 0, 0, 0, 432, 251, SURF_PREDEF_CK);
+
+	if (id == AID_CSM_PANEL_277)
+		oapiBlt(surf, srf[SRF_CSM_PANEL_277], 0, 0, 0, 0, 155, 195, SURF_PREDEF_CK);
+
+	if (id == AID_CSM_PANEL_278J)
+	{
+		if (pMission->GetPanel278Version() == 2)
+		{
+			oapiBlt(surf, srf[SRF_CSM_PANEL_278_CSM112], 0, 0, 0, 0, 188, 433, SURF_PREDEF_CK);
+		}
+		else if (pMission->GetPanel278Version() == 3)
+		{
+			oapiBlt(surf, srf[SRF_CSM_PANEL_278_CSM114], 0, 0, 0, 0, 188, 433, SURF_PREDEF_CK);
+		}
+	}
+
+	/*if (pMission->IsJMission())   // Disabled for now
+	{
+		if (id == AID_CYROTANKINDICATORS)
+		{
+			oapiBlt(surf, srf[SRF_CRYO_IND_J], 0, 0, 0, 0, 321, 9, SURF_PREDEF_CK);
+		}
+
+		if (id == AID_CYROTANKSWITCHES)
+		{
+			oapiBlt(surf, srf[SRF_CRYO_SWITCHES_J], 0, 0, 0, 0, 590, 86, SURF_PREDEF_CK);
+		}
+	}*/
+
+	//
 	// Process all the generic switches.
 	//
 
@@ -4311,6 +4555,9 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 		if (optics.OpticsCovered && stage >= LAUNCH_STAGE_ONE) {
 			oapiBlt(surf,srf[SRF_CSM_TELESCOPECOVER], 0, 0, 0, 0, 536, 535);
 		}
+
+		drawReticle(surf, optics.TeleShaft, PanelPixelHeight, ReticleLineCnt[0], ReticleLineLen[0], ReticleLine[0], ReticlePoint);
+
 		return true;
 
 	case AID_CSM_SEXTANTCOVER:
@@ -4318,6 +4565,9 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 		if (optics.OpticsCovered && stage >= LAUNCH_STAGE_ONE) {
 			oapiBlt(surf,srf[SRF_CSM_SEXTANTCOVER], 0, 0, 0, 0, 535, 535);
 		}
+
+		drawReticle(surf, optics.SextShaft, PanelPixelHeight, ReticleLineCnt[1], ReticleLineLen[1], ReticleLine[1], ReticlePoint);
+
 		return true;
 
 	case AID_DSKY_LIGHTS:
@@ -4372,114 +4622,32 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 	case AID_FDAI_LEFT:
 		if (!fdaiDisabled){  // Is this FDAI enabled?
 			VECTOR3 euler_rates;
-			VECTOR3 attitude;
 			VECTOR3 errors;
-			int no_att = 0;
-			switch(FDAISelectSwitch.GetState()){
-				case THREEPOSSWITCH_UP:     // 1+2 - FDAI1 shows IMU ATT / CMC ERR
-					euler_rates = gdc.rates;					
-					attitude = imu.GetTotalAttitude();
-					errors = eda.ReturnCMCErrorNeedles();
-					break;
-				case THREEPOSSWITCH_DOWN:   // 1 -- ALTERNATE DIRECT MODE
-					euler_rates = gdc.rates;					
-					switch(FDAISourceSwitch.GetState()){
-						case THREEPOSSWITCH_UP:   // IMU
-							attitude = imu.GetTotalAttitude();
-							errors = eda.ReturnCMCErrorNeedles();
-							break;
-						case THREEPOSSWITCH_CENTER: // ATT SET (ALTERNATE ATT-SET MODE)
-							// Get attitude
-							if(FDAIAttSetSwitch.GetState() == TOGGLESWITCH_UP){
-								attitude = imu.GetTotalAttitude();
-							}else{
-								attitude = gdc.GetAttitude();
-							}
-							errors = eda.AdjustErrorsForRoll(attitude, eda.ReturnASCPError(attitude));
-							break;
-						case THREEPOSSWITCH_DOWN: // GDC
-							attitude = gdc.GetAttitude();
-							errors = eda.AdjustErrorsForRoll(attitude, eda.ReturnBMAG1Error());
-							break;
-					}
-					break;				
-				case THREEPOSSWITCH_CENTER: // 2
-					attitude = _V(0,0,0);   // No
-					errors = _V(0,0,0);
-					euler_rates = gdc.rates;
-					// euler_rates = _V(0,0,0); // Does not disconnect rate inputs?
-					no_att = 1;
-					break;
-			}
 
-			// ORDEAL
-			if (!no_att) {
-				attitude.y += ordeal.GetFDAI1PitchAngle();
-				if (attitude.y >= TWO_PI) attitude.y -= TWO_PI;
-			}
+			euler_rates = eda.GetFDAI1AttitudeRate();
+			errors = eda.GetFDAI1AttitudeError();
 
 			// ERRORS IN PIXELS -- ENFORCE LIMITS HERE
 			if(errors.x > 41){ errors.x = 41; }else{ if(errors.x < -41){ errors.x = -41; }}
 			if(errors.y > 41){ errors.y = 41; }else{ if(errors.y < -41){ errors.y = -41; }}
 			if(errors.z > 41){ errors.z = 41; }else{ if(errors.z < -41){ errors.z = -41; }}
-			fdaiLeft.PaintMe(attitude, no_att, euler_rates, errors, FDAIScaleSwitch.GetState(), surf, srf[SRF_FDAI], srf[SRF_FDAIROLL], srf[SRF_FDAIOFFFLAG], srf[SRF_FDAINEEDLES], hBmpFDAIRollIndicator, fdaiSmooth);			
+			fdaiLeft.PaintMe(euler_rates, errors, surf, srf[SRF_FDAI], srf[SRF_FDAIROLL], srf[SRF_FDAIOFFFLAG], srf[SRF_FDAINEEDLES], fdaiSmooth);
 		}
 		return true;
 
 	case AID_FDAI_RIGHT:
 		if (!fdaiDisabled){  // Is this FDAI enabled?
-			int no_att = 0;
 			VECTOR3 euler_rates;
-			VECTOR3 attitude;
 			VECTOR3 errors;
-			switch(FDAISelectSwitch.GetState()){
-				case THREEPOSSWITCH_UP:     // 1+2 - FDAI2 shows GDC ATT / BMAG1 ERR
-					attitude = gdc.GetAttitude();
-					euler_rates = gdc.rates;
-					errors = eda.AdjustErrorsForRoll(attitude, eda.ReturnBMAG1Error());
-					break;
-				case THREEPOSSWITCH_CENTER: // 2
-					euler_rates = gdc.rates;
-					// Get attitude to display
-					switch(FDAISourceSwitch.GetState()){
-						case THREEPOSSWITCH_UP:   // IMU
-							attitude = imu.GetTotalAttitude();
-							errors = eda.ReturnCMCErrorNeedles();
-							break;
-						case THREEPOSSWITCH_CENTER: // ATT SET (ALTERNATE ATT-SET MODE)
-							if(FDAIAttSetSwitch.GetState() == TOGGLESWITCH_UP){
-								attitude = imu.GetTotalAttitude();
-							}else{
-								attitude = gdc.GetAttitude();
-							}
-							errors = eda.AdjustErrorsForRoll(attitude,eda.ReturnASCPError(attitude));
-							break;
-						case THREEPOSSWITCH_DOWN: // GDC
-							attitude = gdc.GetAttitude();							
-							errors = eda.AdjustErrorsForRoll(attitude, eda.ReturnBMAG1Error());
-							break;
-					}
-					break;
-				case THREEPOSSWITCH_DOWN:   // 1
-					attitude = _V(0,0,0);   // No
-					errors = _V(0,0,0);
-					euler_rates = gdc.rates;
-					// Does not null rates?
-					no_att = 1;
-					break;
-			}
 
-			// ORDEAL
-			if (!no_att) {
-				attitude.y += ordeal.GetFDAI2PitchAngle();
-				if (attitude.y >= TWO_PI) attitude.y -= TWO_PI;
-			}
+			euler_rates = eda.GetFDAI2AttitudeRate();
+			errors = eda.GetFDAI2AttitudeError();
 
 			// ERRORS IN PIXELS -- ENFORCE LIMITS HERE
 			if(errors.x > 41){ errors.x = 41; }else{ if(errors.x < -41){ errors.x = -41; }}
 			if(errors.y > 41){ errors.y = 41; }else{ if(errors.y < -41){ errors.y = -41; }}
 			if(errors.z > 41){ errors.z = 41; }else{ if(errors.z < -41){ errors.z = -41; }}
-			fdaiRight.PaintMe(attitude, no_att, euler_rates, errors, FDAIScaleSwitch.GetState(), surf, srf[SRF_FDAI], srf[SRF_FDAIROLL], srf[SRF_FDAIOFFFLAG], srf[SRF_FDAINEEDLES], hBmpFDAIRollIndicator, fdaiSmooth);
+			fdaiRight.PaintMe(euler_rates, errors, surf, srf[SRF_FDAI], srf[SRF_FDAIROLL], srf[SRF_FDAIOFFFLAG], srf[SRF_FDAINEEDLES], fdaiSmooth);
 		}
 		return true;
 
@@ -4491,16 +4659,11 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 		dsky2.RenderData(surf, srf[SRF_DIGITAL], srf[SRF_DSKYDISP]);
 		return true;
 
-	case AID_ABORT_BUTTON:
-		if (ABORT_IND || (bAbort && EDSSwitch.IsUp())) {
+	case AID_ABORT_LIGHT:
+		if (AbortLightLogic()) {
 			oapiBlt(surf,srf[SRF_ABORT], 0, 0, 62, 0, 62, 31);
 		} else {
 			oapiBlt(surf,srf[SRF_ABORT], 0, 0, 0, 0, 62, 31);
-		}
-		if (AbortSwitch.IsFlashing()) {
-			if (PanelFlashOn) {
-				oapiBlt(surf, srf[SRF_BORDER_62x31], 0, 0, 0, 0, 62, 31, SURF_PREDEF_CK);
-			}
 		}
 		return true;
 
@@ -4601,18 +4764,18 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 	// OPTICS
 	case AID_OPTICSCLKAREASEXT:
 		if (optics.SextDualView && optics.SextDVLOSTog){
-			oapiCameraSetCockpitDir (-optics.OpticsShaft,-PI/2.,true); //when both are true show fixed line of sight
+			setCameraLOS(optics.SextShaft, 0.0);
 		}
 		else
 		{
-			oapiCameraSetCockpitDir (-optics.OpticsShaft, optics.SextTrunion - PI/2., true); //negative allows Optics shaft to rotate clockwise positive, the PI/2 allows rotation around the perpindicular axis
+			setCameraLOS(optics.SextShaft, optics.SextTrunion);
 		}
 		//sprintf(oapiDebugString(), "Shaft %f, Trunion %f", optics.OpticsShaft/RAD, optics.SextTrunion/RAD);
 		//sprintf(oapiDebugString(), "Shaft %f, Trunion %f", optics.OpticsShaft, optics.SextTrunion);
 		return true;
 
 	case AID_OPTICSCLKAREATELE:
-		oapiCameraSetCockpitDir (-optics.OpticsShaft, optics.TeleTrunion - PI/2., true); //negative allows Optics shaft to rotate clockwise positive, the PI/2 allows rotation around the perpindicular axis
+		setCameraLOS(optics.TeleShaft, optics.TeleTrunion);
 		//sprintf(oapiDebugString(), "Shaft %f, Trunion %f", optics.OpticsShaft/RAD, optics.TeleTrunion/RAD);
 		return true;
 
@@ -4628,16 +4791,24 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 		MissionTimerDisplay.Render(surf, srf[SRF_DIGITAL2], true);
 		return true;
 
+	case AID_MISSION_CLOCK306:
+		MissionTimer306Display.Render90(surf, srf[SRF_DIGITAL90], true);
+		return true;
+
 	case AID_EVENT_TIMER:
 		EventTimerDisplay.Render(surf, srf[SRF_EVENT_TIMER_DIGITS]);
 		return true;
 
+	case AID_EVENT_TIMER306:
+		EventTimer306Display.Render90(surf, srf[SRF_EVENT_TIMER_DIGITS90]);
+		return true;
+
 	case AID_ALTIMETER:
-		RedrawPanel_Alt(surf);
+		Altimeter.RedrawPanel_Alt(surf);
 		return true;
 
 	case AID_ALTIMETER2:
-		RedrawPanel_Alt2(surf);
+		Altimeter.RedrawPanel_Alt2(surf);
 		return true;
 
 	case AID_MASTER_ALARM:
@@ -4666,55 +4837,55 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 
 	case AID_MFDMAINLEFT:
 		if (oapiGetMFDMode(MFD_LEFT) != MFD_NONE) {
-			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 358, 299);
+			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 425, 354);
 
-			RedrawPanel_MFDButton(surf, MFD_LEFT, 0, 10, 47, 37);
-			RedrawPanel_MFDButton(surf, MFD_LEFT, 1, 328, 47, 37);
+			RedrawPanel_MFDButton(surf, MFD_LEFT, 0, 14, 57, 44);
+			RedrawPanel_MFDButton(surf, MFD_LEFT, 1, 392, 57, 44);
 		}
 		return true;
 
 	case AID_MFDMAINRIGHT:
 		if (oapiGetMFDMode(MFD_RIGHT) != MFD_NONE) {
-			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 358, 299);
+			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 425, 354);
 
-			RedrawPanel_MFDButton(surf, MFD_RIGHT, 0, 10, 47, 37);
-			RedrawPanel_MFDButton(surf, MFD_RIGHT, 1, 328, 47, 37);
+			RedrawPanel_MFDButton(surf, MFD_RIGHT, 0, 14, 57, 44);
+			RedrawPanel_MFDButton(surf, MFD_RIGHT, 1, 392, 57, 44);
 		}
 		return true;
 
 	case AID_MFDGNLEFT:
 		if (oapiGetMFDMode(MFD_LEFT) != MFD_NONE) {
-			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 358, 299);
+			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 425, 354);
 
-			RedrawPanel_MFDButton(surf, MFD_LEFT, 0, 10, 47, 37);
-			RedrawPanel_MFDButton(surf, MFD_LEFT, 1, 328, 47, 37);
+			RedrawPanel_MFDButton(surf, MFD_LEFT, 0, 14, 57, 44);
+			RedrawPanel_MFDButton(surf, MFD_LEFT, 1, 392, 57, 44);
 		}
 		return true;
 
 	case AID_MFDGNUSER1:
 		if (oapiGetMFDMode(MFD_USER1) != MFD_NONE) {
-			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 358, 299);
+			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 425, 354);
 
-			RedrawPanel_MFDButton(surf, MFD_USER1, 0, 10, 47, 37);
-			RedrawPanel_MFDButton(surf, MFD_USER1, 1, 328, 47, 37);
+			RedrawPanel_MFDButton(surf, MFD_USER1, 0, 14, 57, 44);
+			RedrawPanel_MFDButton(surf, MFD_USER1, 1, 392, 57, 44);
 		}
 		return true;
 
 	case AID_MFDGNUSER2:
 		if (oapiGetMFDMode(MFD_USER2) != MFD_NONE) {
-			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 358, 299);
+			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 425, 354);
 
-			RedrawPanel_MFDButton(surf, MFD_USER2, 0, 10, 47, 37);
-			RedrawPanel_MFDButton(surf, MFD_USER2, 1, 328, 47, 37);
+			RedrawPanel_MFDButton(surf, MFD_USER2, 0, 14, 57, 44);
+			RedrawPanel_MFDButton(surf, MFD_USER2, 1, 392, 57, 44);
 		}
 		return true;
 
 	case AID_MFDGNRIGHT:
 		if (oapiGetMFDMode(MFD_RIGHT) != MFD_NONE) {
-			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 358, 299);
+			oapiBlt(surf, srf[SRF_CMMFDFRAME], 0, 0, 0, 0, 425, 354);
 
-			RedrawPanel_MFDButton(surf, MFD_RIGHT, 0, 10, 47, 37);
-			RedrawPanel_MFDButton(surf, MFD_RIGHT, 1, 328, 47, 37);
+			RedrawPanel_MFDButton(surf, MFD_RIGHT, 0, 14, 57, 44);
+			RedrawPanel_MFDButton(surf, MFD_RIGHT, 1, 392, 57, 44);
 		}
 		return true;
 
@@ -4757,48 +4928,51 @@ bool Saturn::clbkPanelRedrawEvent(int id, int event, SURFHANDLE surf)
 		}
 		return true;
 
-	case AID_EMS_SCROLL_LEO: {
-		hDC = oapiGetDC(srf[SRF_EMS_SCROLL_LEO]);
+	case AID_EMS_SCROLL_LEO:
+	{
+		oapi::Sketchpad* skp = oapiGetSketchpad(srf[SRF_EMS_SCROLL_LEO]);
 
-		SetBkMode(hDC, TRANSPARENT);
-		HGDIOBJ oldObj = SelectObject(hDC, g_Param.pen[2]);
+		skp->SetBackgroundMode(oapi::Sketchpad::BK_TRANSPARENT);
+		skp->SetPen(g_Param.pen[2]);
 
-		Polyline(hDC, ems.ScribePntArray, ems.ScribePntCnt);
-	
-		SelectObject(hDC, oldObj);
-		oapiReleaseDC(srf[SRF_EMS_SCROLL_LEO], hDC);
+		skp->Polyline(ems.ScribePntArray, ems.ScribePntCnt);
+
+		oapiReleaseSketchpad(skp);
 
 		oapiBlt(surf, srf[SRF_EMS_SCROLL_LEO], 5, 4, ems.GetScrollOffset(), 0, 132, 143);
 		oapiBlt(surf, srf[SRF_EMS_SCROLL_BUG], 42, ems.GetGScribe() + 2, 0, 0, 5, 5, SURF_PREDEF_CK);
 		oapiBlt(surf, srf[SRF_EMS_SCROLL_BORDER], 0, 0, 0, 0, 142, 150, SURF_PREDEF_CK);
-		return true; }
-
-	case AID_EMS_RSI_BKGRND:
-		oapiBlt(surf, srf[SRF_EMS_RSI_BKGRND], 0,0,0,0,86,84);
-		switch (ems.LiftVectLight()) {
-			case 1:
-				oapiBlt(surf, srf[SRF_EMS_LIGHTS], 33, 8, 82, 6, 20, 6);
-				break;
-			case -1:
-				oapiBlt(surf, srf[SRF_EMS_LIGHTS], 32, 69, 82, 22, 22, 10);
-				break;
-			case 0:
-				oapiBlt(surf, srf[SRF_EMS_LIGHTS], 33, 8, 82, 0, 20, 6);
-				oapiBlt(surf, srf[SRF_EMS_LIGHTS], 32, 69, 82, 12, 22, 10);
-				break;
-		}
-		
-		hDC = oapiGetDC (srf[SRF_EMS_RSI_BKGRND]);
-		SetBkMode (hDC, TRANSPARENT);
-		pen = SelectObject(hDC,GetStockObject(WHITE_PEN));
-		Ellipse(hDC, 14,14,71,68);
-		brush = SelectObject(hDC,GetStockObject(BLACK_BRUSH));
-		Polygon(hDC, ems.RSITriangle, 3);
-		SelectObject(hDC,pen);
-		SelectObject(hDC,brush);
-		oapiReleaseDC (srf[SRF_EMS_RSI_BKGRND], hDC);
 		return true;
-	
+	}
+	case AID_EMS_RSI_BKGRND:
+	{
+		oapiBlt(surf, srf[SRF_EMS_RSI_BKGRND], 0, 0, 0, 0, 86, 84);
+		switch (ems.LiftVectLight()) {
+		case 1:
+			oapiBlt(surf, srf[SRF_EMS_LIGHTS], 33, 8, 82, 6, 20, 6);
+			break;
+		case -1:
+			oapiBlt(surf, srf[SRF_EMS_LIGHTS], 32, 69, 82, 22, 22, 10);
+			break;
+		case 0:
+			oapiBlt(surf, srf[SRF_EMS_LIGHTS], 33, 8, 82, 0, 20, 6);
+			oapiBlt(surf, srf[SRF_EMS_LIGHTS], 32, 69, 82, 12, 22, 10);
+			break;
+		}
+
+		oapi::Sketchpad* skp = oapiGetSketchpad(srf[SRF_EMS_RSI_BKGRND]);
+		skp->SetBackgroundMode(oapi::Sketchpad::BK_TRANSPARENT);
+		oapi::Brush* whiteBrush = oapiCreateBrush(0xffffff);
+		skp->SetPen(g_Param.pen[6]);
+		skp->SetBrush(whiteBrush);
+		skp->Ellipse(14, 14, 71, 69);
+		skp->SetBrush(g_Param.brush[3]);
+		skp->SetPen(g_Param.pen[2]);
+		skp->Polygon(ems.RSITriangle, 3);
+		oapiReleaseBrush(whiteBrush);
+		oapiReleaseSketchpad(skp);
+		return true;
+	}
 	case AID_EMSDVSETSWITCH:		
 		switch ((int)EMSDvSetSwitch.GetPosition()) {
 			case 1:
@@ -4831,25 +5005,25 @@ void Saturn::clbkMFDMode (int mfd, int mode) {
 
 	switch (mfd) {
 	case MFD_LEFT:
-		oapiTriggerPanelRedrawArea(SATPANEL_MAIN, AID_MFDMAINLEFT);
-		oapiTriggerPanelRedrawArea(SATPANEL_MAIN_MIDDLE, AID_MFDMAINLEFT);
-		oapiTriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNLEFT);
+		TriggerPanelRedrawArea(SATPANEL_MAIN, AID_MFDMAINLEFT);
+		TriggerPanelRedrawArea(SATPANEL_MAIN_MIDDLE, AID_MFDMAINLEFT);
+		TriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNLEFT);
 		break;
 
 	case MFD_RIGHT:
-		if (!MainPanelSplit) oapiTriggerPanelRedrawArea(SATPANEL_MAIN, AID_MFDMAINRIGHT);
-		oapiTriggerPanelRedrawArea(SATPANEL_MAIN_MIDDLE, AID_MFDMAINRIGHT);
-		oapiTriggerPanelRedrawArea(SATPANEL_MAIN_RIGHT, AID_MFDMAINRIGHT);
-		oapiTriggerPanelRedrawArea(SATPANEL_LEFT_RNDZ_WINDOW, AID_MFDDOCK);
-		oapiTriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNRIGHT);
+		if (!MainPanelSplit) TriggerPanelRedrawArea(SATPANEL_MAIN, AID_MFDMAINRIGHT);
+		TriggerPanelRedrawArea(SATPANEL_MAIN_MIDDLE, AID_MFDMAINRIGHT);
+		TriggerPanelRedrawArea(SATPANEL_MAIN_RIGHT, AID_MFDMAINRIGHT);
+		TriggerPanelRedrawArea(SATPANEL_LEFT_RNDZ_WINDOW, AID_MFDDOCK);
+		TriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNRIGHT);
 		break;
 
 	case MFD_USER1:
-		oapiTriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNUSER1);
+		TriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNUSER1);
 		break;
 
 	case MFD_USER2:
-		oapiTriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNUSER2);
+		TriggerPanelRedrawArea(SATPANEL_GN, AID_MFDGNUSER2);
 		break;
 
 	}
@@ -4872,9 +5046,9 @@ void Saturn::InitSwitches() {
 
 	AccelGMeter.Register(PSH, "AccelGMeter", -1, 15, 1);
 
+	THCRotary.AddPosition(0, 330);
 	THCRotary.AddPosition(1, 0);
 	THCRotary.AddPosition(2, 30);
-	THCRotary.AddPosition(3, 330);
 	THCRotary.Register(PSH, "THCRotary", 1);
 
 	LiftoffNoAutoAbortSwitch.Register(PSH, "LiftoffNoAutoAbortSwitch", false, false);
@@ -4889,6 +5063,7 @@ void Saturn::InitSwitches() {
 
 	if (!SkylabCM) {
 		SIVBPayloadSepSwitch.Register(PSH, "SIVBPayloadSepSwitch", TOGGLESWITCH_DOWN, 0, SPRINGLOADEDSWITCH_DOWN);
+		SIVBPayloadSepSwitch.SetDelayTime(2);
 	}
 
 	MissionTimerSwitch.Register(PSH, "MissionTimerSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER_SPRINGDOWN);
@@ -4899,15 +5074,15 @@ void Saturn::InitSwitches() {
 
 	CabinFan1Switch.Register(PSH, "CabinFan1Switch", false);
 	CabinFan2Switch.Register(PSH, "CabinFan2Switch", false);
-	H2Heater1Switch.Register(PSH, "H2Heater1Switch", THREEPOSSWITCH_UP);
-	H2Heater2Switch.Register(PSH, "H2Heater2Switch", THREEPOSSWITCH_UP);
-	O2Heater1Switch.Register(PSH, "O2Heater1Switch", THREEPOSSWITCH_UP);
-	O2Heater2Switch.Register(PSH, "O2Heater2Switch", THREEPOSSWITCH_UP);
+	H2Heater1Switch.Register(PSH, "H2Heater1Switch", THREEPOSSWITCH_CENTER);
+	H2Heater2Switch.Register(PSH, "H2Heater2Switch", THREEPOSSWITCH_CENTER);
+	O2Heater1Switch.Register(PSH, "O2Heater1Switch", THREEPOSSWITCH_CENTER);
+	O2Heater2Switch.Register(PSH, "O2Heater2Switch", THREEPOSSWITCH_CENTER);
 	O2PressIndSwitch.Register(PSH, "O2PressIndSwitch", true);
-	H2Fan1Switch.Register(PSH, "H2Fan1Switch", THREEPOSSWITCH_UP);
-	H2Fan2Switch.Register(PSH, "H2Fan2Switch", THREEPOSSWITCH_UP);
-	O2Fan1Switch.Register(PSH, "O2Fan1Switch", THREEPOSSWITCH_UP);
-	O2Fan2Switch.Register(PSH, "O2Fan2Switch", THREEPOSSWITCH_UP);
+	H2Fan1Switch.Register(PSH, "H2Fan1Switch", THREEPOSSWITCH_CENTER);
+	H2Fan2Switch.Register(PSH, "H2Fan2Switch", THREEPOSSWITCH_CENTER);
+	O2Fan1Switch.Register(PSH, "O2Fan1Switch", THREEPOSSWITCH_CENTER);
+	O2Fan2Switch.Register(PSH, "O2Fan2Switch", THREEPOSSWITCH_CENTER);
 
 	SCContSwitch.Register(PSH, "SCContSwitch", false);
 	CMCModeSwitch.Register(PSH, "CMCModeSwitch", THREEPOSSWITCH_DOWN);
@@ -4960,10 +5135,10 @@ void Saturn::InitSwitches() {
 	FuelCellRadiators2Switch.Register(PSH, "FuelCellRadiators2Switch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
 	FuelCellRadiators3Switch.Register(PSH, "FuelCellRadiators3Switch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
 
-	FuelCellIndicatorsSwitch.AddPosition(1, 330);
-	FuelCellIndicatorsSwitch.AddPosition(2,   0);
-	FuelCellIndicatorsSwitch.AddPosition(3,  30);
-	FuelCellIndicatorsSwitch.Register(PSH, "FuelCellIndicatorsSwitch", 1);
+	FuelCellIndicatorsSwitch.AddPosition(0, 329);
+	FuelCellIndicatorsSwitch.AddPosition(1,   0);
+	FuelCellIndicatorsSwitch.AddPosition(2,  29);
+	FuelCellIndicatorsSwitch.Register(PSH, "FuelCellIndicatorsSwitch", 0);
 
 	FuelCellHeater1Switch.Register(PSH, "FuelCellHeater1Switch", true);
 	FuelCellHeater2Switch.Register(PSH, "FuelCellHeater2Switch", true);
@@ -5096,7 +5271,7 @@ void Saturn::InitSwitches() {
 
 	LeftSuitPowerSwitch.Register(PSH, "LeftSuitPowerSwitch", false);
 
-	VHFRNGSwitch.Register(PSH, "VHFRNGSwitch", false);
+	VHFRNGSwitch.Register(PSH, "VHFRNGSwitch", false, SPRINGLOADEDSWITCH_DOWN);
 
 	AcRollA1Switch.Register(PSH, "AcRollA1Switch", THREEPOSSWITCH_CENTER);
 	AcRollC1Switch.Register(PSH, "AcRollC1Switch", THREEPOSSWITCH_CENTER);
@@ -5250,10 +5425,10 @@ void Saturn::InitSwitches() {
 	SMRCSProp2CTalkback.Register(PSH, "SMRCSProp2CTalkback", false);
 	SMRCSProp2DTalkback.Register(PSH, "SMRCSProp2DTalkback", false);
 
-	SPSInjectorValve1Indicator.Register(PSH, "SPSInjectorValve1Indicator", false);
-	SPSInjectorValve2Indicator.Register(PSH, "SPSInjectorValve2Indicator", false);
-	SPSInjectorValve3Indicator.Register(PSH, "SPSInjectorValve3Indicator", false);
-	SPSInjectorValve4Indicator.Register(PSH, "SPSInjectorValve4Indicator", false);
+	SPSInjectorValve1Indicator.Register(PSH, "SPSInjectorValve1Indicator", 0.0, 90.0, 2.0);
+	SPSInjectorValve2Indicator.Register(PSH, "SPSInjectorValve2Indicator", 0.0, 90.0, 2.0);
+	SPSInjectorValve3Indicator.Register(PSH, "SPSInjectorValve3Indicator", 0.0, 90.0, 2.0);
+	SPSInjectorValve4Indicator.Register(PSH, "SPSInjectorValve4Indicator", 0.0, 90.0, 2.0);
 
 	SPSOxidFlowValveMaxIndicator.Register(PSH, "SPSOxidFlowValveMaxIndicator", true);
 	SPSOxidFlowValveMinIndicator.Register(PSH, "SPSOxidFlowValveMinIndicator", true);
@@ -5289,7 +5464,9 @@ void Saturn::InitSwitches() {
 	SMRCSHeaterDSwitch.Register(PSH, "SMRCSHeaterDSwitch", THREEPOSSWITCH_CENTER);
 
 	RCSCMDSwitch.Register(PSH, "RCSCMDSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
+	RCSCMDSwitch.SetDelayTime(1);
 	RCSTrnfrSwitch.Register(PSH, "RCSTrnfrSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
+	RCSTrnfrSwitch.SetDelayTime(1);
 
 	CMRCSProp1Switch.Register(PSH, "CMRCSProp1Switch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
 	CMRCSProp1Switch.SetCallback(new PanelSwitchCallback<CMRCSPropellantSource>(&CMRCS1, &CMRCSPropellantSource::PropellantSwitchToggled));
@@ -5322,16 +5499,15 @@ void Saturn::InitSwitches() {
 
 	IMUGuardedCageSwitch.Register(PSH, "IMUGuardedCageSwitch", 0, 0);
 
-	RCSIndicatorsSwitch.AddPosition(1, 280);
-	RCSIndicatorsSwitch.AddPosition(2, 320);
-	RCSIndicatorsSwitch.AddPosition(3, 340);
-	RCSIndicatorsSwitch.AddPosition(4, 20);
-	RCSIndicatorsSwitch.AddPosition(5, 40);
-	RCSIndicatorsSwitch.AddPosition(6, 70);
-	RCSIndicatorsSwitch.Register(PSH, "RCSIndicatorsSwitch", 2);
+	RCSIndicatorsSwitch.AddPosition(0, 278);
+	RCSIndicatorsSwitch.AddPosition(1, 309);
+	RCSIndicatorsSwitch.AddPosition(2, 342);
+	RCSIndicatorsSwitch.AddPosition(3,  16);
+	RCSIndicatorsSwitch.AddPosition(4,  49);
+	RCSIndicatorsSwitch.AddPosition(5,  81);
+	RCSIndicatorsSwitch.Register(PSH, "RCSIndicatorsSwitch", 1);
 
 	LVGuidanceSwitch.Register(PSH, "LVGuidanceSwitch", TOGGLESWITCH_UP, false);
-	LVGuidanceSwitch.SetCallback(new PanelSwitchCallback<CSMcomputer>(&agc, &CSMcomputer::LVGuidanceSwitchToggled));
 	LVGuidanceSwitch.SetGuardResetsState(false);
 
 	if (!SkylabCM) {
@@ -5339,9 +5515,9 @@ void Saturn::InitSwitches() {
 		TLIEnableSwitch.Register(PSH, "TLIEnableSwitch", true);
 	}
 
-	ECSIndicatorsSwitch.AddPosition(1, 340);
-	ECSIndicatorsSwitch.AddPosition(2, 20);
-	ECSIndicatorsSwitch.Register(PSH, "ECSIndicatorsSwitch", 1);
+	ECSIndicatorsSwitch.AddPosition(0, 342);
+	ECSIndicatorsSwitch.AddPosition(1,  16);
+	ECSIndicatorsSwitch.Register(PSH, "ECSIndicatorsSwitch", 0);
 
 	CGSwitch.Register(PSH, "CGSwitch", 1);
 	ELSLogicSwitch.Register(PSH, "ELSLogicSwitch", 0, 0);
@@ -5371,13 +5547,15 @@ void Saturn::InitSwitches() {
 	TowerJett2Switch.SetDelayTime(2);
 
 	CmSmSep1Switch.Register(PSH, "CmSmSep1Switch", 0, 0, SPRINGLOADEDSWITCH_DOWN);
-	CmSmSep1Switch.SetDelayTime(1);
+	CmSmSep1Switch.SetDelayTime(2);
 	CmSmSep2Switch.Register(PSH, "CmSmSep2Switch", 0, 0, SPRINGLOADEDSWITCH_DOWN);
-	CmSmSep2Switch.SetDelayTime(1);
+	CmSmSep2Switch.SetDelayTime(2);
 
 	EDSSwitch.Register(PSH, "EDSSwitch", 0, SPRINGLOADEDSWITCH_NONE, "EDS Auto switch");
 	CsmLmFinalSep1Switch.Register(PSH, "CsmLmFinalSep1Switch",  THREEPOSSWITCH_DOWN, false, SPRINGLOADEDSWITCH_DOWN);
+	CsmLmFinalSep1Switch.SetDelayTime(2);
 	CsmLmFinalSep2Switch.Register(PSH, "CsmLmFinalSep2Switch",  THREEPOSSWITCH_DOWN, false, SPRINGLOADEDSWITCH_DOWN);
+	CsmLmFinalSep2Switch.SetDelayTime(2);
 
 	RotPowerNormal1Switch.Register(PSH, "RotPowerNormal1Switch", THREEPOSSWITCH_CENTER);
 	RotPowerNormal2Switch.Register(PSH, "RotPowerNormal2Switch", THREEPOSSWITCH_CENTER);
@@ -5389,14 +5567,16 @@ void Saturn::InitSwitches() {
 
 	SPSswitch.Register(PSH, "SPSswitch", false);
 
-	SPSGimbalPitchThumbwheel.Register(PSH, "SPSGimbalPitchThumbwheel", 8, 16);
-	SPSGimbalYawThumbwheel.Register(PSH, "SPSGimbalYawThumbwheel", 8, 16, true);
+	SPSGimbalPitchThumbwheel.Register(PSH, "SPSGimbalPitchThumbwheel", 0.0, -4.0, 4.0, 0.5, false);
+	SPSGimbalPitchThumbwheel.SetRotationRange(RAD * 293);
+	SPSGimbalYawThumbwheel.Register(PSH, "SPSGimbalYawThumbwheel", 0.0, -4.0, 4.0, 0.5, true);
+	SPSGimbalYawThumbwheel.SetRotationRange(RAD * 293);
 
 	SPSOxidPercentMeter.Register(PSH, "SPSOxidPercentMeter", 0, 0.999, 1, 0.999);
 	SPSFuelPercentMeter.Register(PSH, "SPSFuelPercentMeter", 0, 0.999, 1, 0.999);
 	SPSOxidUnbalMeter.Register(PSH, "SPSOxidUnbalMeter", -600, 600, 10);
 
-	SPSTempMeter.Register(PSH, "SPSTempMeter", 0, 200, 2);
+	SPSTempMeter.Register(PSH, "SPSTempMeter", 0, 5, 2);
 	SPSHeliumNitrogenPressMeter.Register(PSH, "SPSHeliumNitrogenPressMeter", 0, 5000, 2);
 	SPSFuelPressMeter.Register(PSH, "SPSFuelPressMeter", 0, 250, 2);
 	SPSOxidPressMeter.Register(PSH, "SPSOxidPressMeter", 0, 250, 2);
@@ -5411,36 +5591,36 @@ void Saturn::InitSwitches() {
 	DirectUllageButton.Register(PSH, "DirectUllageButton", false);
 	ThrustOnButton.Register(PSH, "ThrustOnButton", false);
 
-	H2Pressure1Meter.Register(PSH, "H2Pressure1Meter", 0, 400, 10);
-	H2Pressure2Meter.Register(PSH, "H2Pressure2Meter", 0, 400, 10);
-	O2Pressure1Meter.Register(PSH, "O2Pressure1Meter", 100, 1050, 10);
-	O2Pressure2Meter.Register(PSH, "O2Pressure2Meter", 100, 1050, 10);
-	H2Quantity1Meter.Register(PSH, "H2Quantity1Meter", 0, 1, 10);
-	H2Quantity2Meter.Register(PSH, "H2Quantity2Meter", 0, 1, 10);
-	O2Quantity1Meter.Register(PSH, "O2Quantity1Meter", 0, 1, 10);
-	O2Quantity2Meter.Register(PSH, "O2Quantity2Meter", 0, 1, 10);
+	H2Pressure1Meter.Register(PSH, "H2Pressure1Meter", 0, 350, 10);
+	H2Pressure2Meter.Register(PSH, "H2Pressure2Meter", 0, 350, 10);
+	O2Pressure1Meter.Register(PSH, "O2Pressure1Meter", 0.0, 5.0, 10);  //Scaled meter 0-5V
+	O2Pressure2Meter.Register(PSH, "O2Pressure2Meter", 0.0, 5.0, 10);  //Scaled meter 0-5V
+	H2Quantity1Meter.Register(PSH, "H2Quantity1Meter", 0.0, 5.0, 10);  //Scaled meter 0-5V
+	H2Quantity2Meter.Register(PSH, "H2Quantity2Meter", 0.0, 5.0, 10);  //Scaled meter 0-5V
+	O2Quantity1Meter.Register(PSH, "O2Quantity1Meter", 0.0, 5.0, 10);  //Scaled meter 0-5V
+	O2Quantity2Meter.Register(PSH, "O2Quantity2Meter", 0.0, 5.0, 10);  //Scaled meter 0-5V
 
-	CSMACVoltMeter.Register(PSH, "ACVoltMeter", 85, 145, 3);
-	CSMDCVoltMeter.Register(PSH, "DCVoltMeter", 17.5, 47.5, 3);
+	CSMACVoltMeter.Register(PSH, "ACVoltMeter", 89, 131, 3);
+	CSMDCVoltMeter.Register(PSH, "DCVoltMeter", 19, 46, 3);
 	SystemTestVoltMeter.Register(PSH, "SystemTestMeter", 0.0, 5.0, 3);
 	DCAmpMeter.Register(PSH, "DCAmpMeter", 0, 100, 3);
 
-	FuelCellH2FlowMeter.Register(PSH, "FuelCellH2FlowMeter", 0, 0.2, 2);
-	FuelCellO2FlowMeter.Register(PSH, "FuelCellO2FlowMeter", 0, 1.6, 2);
-	FuelCellTempMeter.Register(PSH, "FuelCellTempMeter", 100, 550, 2);
-	FuelCellCondenserTempMeter.Register(PSH, "FuelCellCondenserTempMeter", 150, 250, 2);
+	FuelCellH2FlowMeter.Register(PSH, "FuelCellH2FlowMeter", 0.0, 5.0, 2); //Scaled meter 0-5V
+	FuelCellO2FlowMeter.Register(PSH, "FuelCellO2FlowMeter", 0.0, 5.0, 2); //Scaled meter 0-5V
+	FuelCellTempMeter.Register(PSH, "FuelCellTempMeter", 0.0, 5.0, 2); //Scaled meter 0-5V
+	FuelCellCondenserTempMeter.Register(PSH, "FuelCellCondenserTempMeter", 0.0, 5.0, 2); //Scaled meter 0-5V
 
 	SuitTempMeter.Register(PSH, "SuitTempMeter", 20, 95, 2);
-	CabinTempMeter.Register(PSH, "CabinTempMeter", 40, 120, 2);
-	SuitPressMeter.Register(PSH, "SuitPressMeter", 0, 16, 2);
-	CabinPressMeter.Register(PSH, "CabinPressMeter", 0, 16, 2);
+	CabinTempMeter.Register(PSH, "CabinTempMeter", 40, 125, 2);
+	SuitPressMeter.Register(PSH, "SuitPressMeter", 0, 17, 2);
+	CabinPressMeter.Register(PSH, "CabinPressMeter", 0, 17, 2);
 	PartPressCO2Meter.Register(PSH, "PartPressCO2Meter", 0, 30, 2);
 
-	SuitComprDeltaPMeter.Register(PSH, "SuitComprDeltaPMeter", -0.1, 1.1, 5);
-	LeftO2FlowMeter.Register(PSH, "LeftO2FlowMeter", 0.1, 1.1, 5);
+	SuitComprDeltaPMeter.Register(PSH, "SuitComprDeltaPMeter", 0.0, 1.0, 5);
+	LeftO2FlowMeter.Register(PSH, "LeftO2FlowMeter", 0.2, 1.0, 5);
 
 	SuitCabinDeltaPMeter.Register(PSH, "SuitCabinDeltaPMeter", -6, 6, 5);
-	RightO2FlowMeter.Register(PSH, "RightO2FlowMeter", 0.1, 1.1, 5);
+	RightO2FlowMeter.Register(PSH, "RightO2FlowMeter", 0.2, 1.0, 5);
 
 	EcsRadTempInletMeter.Register(PSH, "EcsRadTempInletMeter", 50, 130, 5);
 	EcsRadTempPrimOutletMeter.Register(PSH, "EcsRadTempPrimOutletMeter", -60, 110, 5, 50);
@@ -5498,99 +5678,67 @@ void Saturn::InitSwitches() {
 	
 	SPSTestSwitch.Register(PSH, "SPSTestSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
 
-	EcsGlycolPumpsSwitch.AddPosition(0, 240);
-	EcsGlycolPumpsSwitch.AddPosition(1, 270);
-	EcsGlycolPumpsSwitch.AddPosition(2, 300);
-	EcsGlycolPumpsSwitch.AddPosition(3, 330);
-	EcsGlycolPumpsSwitch.AddPosition(4,   0);
+	EcsGlycolPumpsSwitch.AddPosition(0, 238);
+	EcsGlycolPumpsSwitch.AddPosition(1, 268);
+	EcsGlycolPumpsSwitch.AddPosition(2, 301);
+	EcsGlycolPumpsSwitch.AddPosition(3, 331);
+	EcsGlycolPumpsSwitch.AddPosition(4, 356);
 	EcsGlycolPumpsSwitch.Register(PSH, "EcsGlycolPumpsSwitch", 2);
 
-	RightIntegralRotarySwitch.AddPosition(0,  210);
-	RightIntegralRotarySwitch.AddPosition(1,  240);
-	RightIntegralRotarySwitch.AddPosition(2,  270);
-	RightIntegralRotarySwitch.AddPosition(3,  300);
-	RightIntegralRotarySwitch.AddPosition(4,  330);
-	RightIntegralRotarySwitch.AddPosition(5,    0);
-	RightIntegralRotarySwitch.AddPosition(6,   30);
-	RightIntegralRotarySwitch.AddPosition(7,   60);
-	RightIntegralRotarySwitch.AddPosition(8,   90);
-	RightIntegralRotarySwitch.AddPosition(9,  120);
-	RightIntegralRotarySwitch.AddPosition(10, 150);
-	RightIntegralRotarySwitch.Register(PSH, "RightIntegralRotarySwitch", 0);
+	RightIntegralRotarySwitch.Register(PSH, "RightIntegralRotarySwitch", 0.0, 0.0, 10.0);
+	RightIntegralRotarySwitch.SetRotationRange(300.0*RAD);
+	RightIntegralRotarySwitch.SetOffset(-150.0*RAD);
+	RightIntegralRotarySwitch.SetLowerLimit(10.0 / 300.0); //Used for mechanical stop
 
-	RightFloodRotarySwitch.AddPosition(0,  210);
-	RightFloodRotarySwitch.AddPosition(1,  240);
-	RightFloodRotarySwitch.AddPosition(2,  270);
-	RightFloodRotarySwitch.AddPosition(3,  300);
-	RightFloodRotarySwitch.AddPosition(4,  330);
-	RightFloodRotarySwitch.AddPosition(5,    0);
-	RightFloodRotarySwitch.AddPosition(6,   30);
-	RightFloodRotarySwitch.AddPosition(7,   60);
-	RightFloodRotarySwitch.AddPosition(8,   90);
-	RightFloodRotarySwitch.AddPosition(9,  120);
-	RightFloodRotarySwitch.AddPosition(10, 150);
-	RightFloodRotarySwitch.Register(PSH, "RightFloodRotarySwitch", 0);
+	RightFloodRotarySwitch.Register(PSH, "RightFloodRotarySwitch", 0.0, 0.0, 10.0);
+	RightFloodRotarySwitch.SetRotationRange(300.0*RAD);
+	RightFloodRotarySwitch.SetOffset(-150.0*RAD);
 
-	HighGainAntennaPitchPositionSwitch.AddPosition(0,   0);
-	HighGainAntennaPitchPositionSwitch.AddPosition(1,  30);
-	HighGainAntennaPitchPositionSwitch.AddPosition(2,  60);
-	HighGainAntennaPitchPositionSwitch.AddPosition(3,  90);
-	HighGainAntennaPitchPositionSwitch.AddPosition(4, 120);
-	HighGainAntennaPitchPositionSwitch.AddPosition(5, 150);
-	HighGainAntennaPitchPositionSwitch.AddPosition(6, 180);
-	HighGainAntennaPitchPositionSwitch.Register(PSH, "HighGainAntennaPitchPositionSwitch", 0);
+	HighGainAntennaPitchPositionSwitch.Register(PSH, "HighGainAntennaPitchPositionSwitch", 6.0, 0.0, 12.0); //For now retain the 0-12 scaling of the bitmaps for checklist backwards compatibility
+	HighGainAntennaPitchPositionSwitch.SetRotationRange(PI);
 
-	HighGainAntennaYawPositionSwitch.AddPosition(0,    0);
-	HighGainAntennaYawPositionSwitch.AddPosition(1,   30);
-	HighGainAntennaYawPositionSwitch.AddPosition(2,   60);
-	HighGainAntennaYawPositionSwitch.AddPosition(3,   90);
-	HighGainAntennaYawPositionSwitch.AddPosition(4,  120);
-	HighGainAntennaYawPositionSwitch.AddPosition(5,  150);
-	HighGainAntennaYawPositionSwitch.AddPosition(6,  180);
-	HighGainAntennaYawPositionSwitch.AddPosition(7,  210);
-	HighGainAntennaYawPositionSwitch.AddPosition(8,  240);
-	HighGainAntennaYawPositionSwitch.AddPosition(9,  270);
-	HighGainAntennaYawPositionSwitch.AddPosition(10, 300);
-	HighGainAntennaYawPositionSwitch.AddPosition(11, 330);
-	HighGainAntennaYawPositionSwitch.Register(PSH, "HighGainAntennaYawPositionSwitch", 0);
+	HighGainAntennaYawPositionSwitch.Register(PSH, "HighGainAntennaYawPositionSwitch", 12.0, 0.0, 24.0); //For now retain the 0-24 scaling of the bitmaps for checklist backwards compatibility
+	HighGainAntennaYawPositionSwitch.SetRotationRange(PI2);
+	HighGainAntennaYawPositionSwitch.SetWraparound(true);
 
 	HighGainAntennaPitchMeter.Register(PSH, "HighGainAntennaPitchMeter", -90, 90, 5, 90);
 	HighGainAntennaStrengthMeter.Register(PSH, "HighGainAntennaStrengthMeter", 0, 100, 5);
 	HighGainAntennaYawMeter.Register(PSH, "HighGainAntennaYawMeter", 0, 360, 5, 0);
 
-	EMSFunctionSwitch.AddPosition(0,  180);
-	EMSFunctionSwitch.AddPosition(1,  210);
+	EMSFunctionSwitch.AddPosition(0,  179);
+	EMSFunctionSwitch.AddPosition(1,  211);
 	EMSFunctionSwitch.AddPosition(2,  240);
 	EMSFunctionSwitch.AddPosition(3,  270);
 	EMSFunctionSwitch.AddPosition(4,  300);
-	EMSFunctionSwitch.AddPosition(5,  330);
+	EMSFunctionSwitch.AddPosition(5,  332);
 	EMSFunctionSwitch.AddPosition(6,    0);
-	EMSFunctionSwitch.AddPosition(7,   30);
+	EMSFunctionSwitch.AddPosition(7,   36);
 	EMSFunctionSwitch.AddPosition(8,   60);
-	EMSFunctionSwitch.AddPosition(9,   90);
-	EMSFunctionSwitch.AddPosition(10, 120);
-	EMSFunctionSwitch.AddPosition(11, 150);
+	EMSFunctionSwitch.AddPosition(9,   89);
+	EMSFunctionSwitch.AddPosition(10, 115);
+	EMSFunctionSwitch.AddPosition(11, 138);
 	EMSFunctionSwitch.Register(PSH, "EMSFunctionSwitch", 0);
+	EMSFunctionSwitch.SetWraparound(true);
 
 	EMSDvDisplay.Register(PSH, "EMSDvDisplay", -1000, 14000, 1, 0);
 	EMSScrollDisplay.Register(PSH, "EMSScrollDisplay",0, 0, 0, 0);	// dummy switch/display for checklist controller
 
-	VHFAntennaRotarySwitch.AddPosition(0, 300);
+	VHFAntennaRotarySwitch.AddPosition(0, 303);
 	VHFAntennaRotarySwitch.AddPosition(1,   0);
-	VHFAntennaRotarySwitch.AddPosition(2,  60);
+	VHFAntennaRotarySwitch.AddPosition(2,  57);
 	VHFAntennaRotarySwitch.Register(PSH, "VHFAntennaRotarySwitch", 1);
 
-	DCIndicatorsRotary.AddPosition(0, 210);
-	DCIndicatorsRotary.AddPosition(1, 240);
+	DCIndicatorsRotary.AddPosition(0, 211);
+	DCIndicatorsRotary.AddPosition(1, 241);
 	DCIndicatorsRotary.AddPosition(2, 270);
-	DCIndicatorsRotary.AddPosition(3, 300);
-	DCIndicatorsRotary.AddPosition(4, 330);
+	DCIndicatorsRotary.AddPosition(3, 301);
+	DCIndicatorsRotary.AddPosition(4, 329);
 	DCIndicatorsRotary.AddPosition(5,   0);
 	DCIndicatorsRotary.AddPosition(6,  30);
-	DCIndicatorsRotary.AddPosition(7,  60);
-	DCIndicatorsRotary.AddPosition(8,  90);
-	DCIndicatorsRotary.AddPosition(9, 120);
-	DCIndicatorsRotary.AddPosition(10,150);
+	DCIndicatorsRotary.AddPosition(7,  57);
+	DCIndicatorsRotary.AddPosition(8,  89);
+	DCIndicatorsRotary.AddPosition(9, 117);
+	DCIndicatorsRotary.AddPosition(10,147);
 	DCIndicatorsRotary.Register(PSH, "DCIndicatorsRotary", 3);
 
 	DCIndicatorsRotary.SetSource(0, FuelCells[0]);
@@ -5601,16 +5749,16 @@ void Saturn::InitSwitches() {
 	DCIndicatorsRotary.SetSource(5, &BatteryBusA);
 	DCIndicatorsRotary.SetSource(6, &BatteryBusB);
 	DCIndicatorsRotary.SetSource(7, &BatteryCharger);	
-	DCIndicatorsRotary.SetSource(8, &BatCPWRCircuitBraker);
+	DCIndicatorsRotary.SetSource(8, EntryBatteryC);
 	DCIndicatorsRotary.SetSource(9, &PyroBusAFeeder);
 	DCIndicatorsRotary.SetSource(10, &PyroBusBFeeder);
 
-	ACIndicatorRotary.AddPosition(0, 290);
-	ACIndicatorRotary.AddPosition(1, 315);
-	ACIndicatorRotary.AddPosition(2, 340);
-	ACIndicatorRotary.AddPosition(3, 20);
-	ACIndicatorRotary.AddPosition(4, 45);
-	ACIndicatorRotary.AddPosition(5, 70);
+	ACIndicatorRotary.AddPosition(0, 277);
+	ACIndicatorRotary.AddPosition(1, 308);
+	ACIndicatorRotary.AddPosition(2, 342);
+	ACIndicatorRotary.AddPosition(3,  16);
+	ACIndicatorRotary.AddPosition(4,  49);
+	ACIndicatorRotary.AddPosition(5,  82);
 	ACIndicatorRotary.Register(PSH, "ACIndicatorRotary", 5);
 
 	ACIndicatorRotary.SetSource(0, &ACBus1PhaseA);
@@ -5620,76 +5768,52 @@ void Saturn::InitSwitches() {
 	ACIndicatorRotary.SetSource(4, &ACBus2PhaseB);
 	ACIndicatorRotary.SetSource(5, &ACBus2PhaseC);
 
-	BatteryChargeRotary.AddPosition(0, 300);
-	BatteryChargeRotary.AddPosition(1, 330);
-	BatteryChargeRotary.AddPosition(2,   0);
-	BatteryChargeRotary.AddPosition(3,  30);
+	BatteryChargeRotary.AddPosition(0, 301);
+	BatteryChargeRotary.AddPosition(1, 329);
+	BatteryChargeRotary.AddPosition(2, 359);
+	BatteryChargeRotary.AddPosition(3,  29);
 	BatteryChargeRotary.Register(PSH, "BatteryChargeRotary", 0);
 	
-	DockingProbeExtdRelSwitch.Register(PSH, "DockingProbeExtdRelSwitch", THREEPOSSWITCH_CENTER, false);
+	DockingProbeExtdRelSwitch.Register(PSH, "DockingProbeExtdRelSwitch", THREEPOSSWITCH_CENTER, false, SPRINGLOADEDSWITCH_CENTER_SPRINGUP);
+	DockingProbeExtdRelSwitch.SetDelayTime(5);
 	DockingProbeExtdRelSwitch.SetGuardResetsState(false);
 	DockingProbeRetractPrimSwitch.Register(PSH, "DockingProbeRetractPrimSwitch", THREEPOSSWITCH_CENTER);
 	DockingProbeRetractSecSwitch.Register(PSH, "DockingProbeRetractSecSwitch", THREEPOSSWITCH_CENTER);
 	DockingProbeAIndicator.Register(PSH, "DockingProbeAIndicator", false);
 	DockingProbeBIndicator.Register(PSH, "DockingProbeBIndicator", false);
 
-	NumericRotarySwitch.AddPosition(0,  210);
-	NumericRotarySwitch.AddPosition(1,  240);
-	NumericRotarySwitch.AddPosition(2,  270);
-	NumericRotarySwitch.AddPosition(3,  300);
-	NumericRotarySwitch.AddPosition(4,  330);
-	NumericRotarySwitch.AddPosition(5,    0);
-	NumericRotarySwitch.AddPosition(6,   30);
-	NumericRotarySwitch.AddPosition(7,   60);
-	NumericRotarySwitch.AddPosition(8,   90);
-	NumericRotarySwitch.AddPosition(9,  120);
-	NumericRotarySwitch.AddPosition(10, 150);
-	NumericRotarySwitch.Register(PSH, "NumericRotarySwitch", 4);
+	NumericRotarySwitch.Register(PSH, "NumericRotarySwitch", 4.0, 0.0, 10.0);
+	NumericRotarySwitch.SetRotationRange(320.0*RAD);
+	NumericRotarySwitch.SetOffset(-160.0*RAD);
+	NumericRotarySwitch.SetLowerLimit(10.0 / 320.0); //Used for mechanical stop
 
-	FloodRotarySwitch.AddPosition(0,  210);
-	FloodRotarySwitch.AddPosition(1,  240);
-	FloodRotarySwitch.AddPosition(2,  270);
-	FloodRotarySwitch.AddPosition(3,  300);
-	FloodRotarySwitch.AddPosition(4,  330);
-	FloodRotarySwitch.AddPosition(5,    0);
-	FloodRotarySwitch.AddPosition(6,   30);
-	FloodRotarySwitch.AddPosition(7,   60);
-	FloodRotarySwitch.AddPosition(8,   90);
-	FloodRotarySwitch.AddPosition(9,  120);
-	FloodRotarySwitch.AddPosition(10, 150);
-	FloodRotarySwitch.Register(PSH, "FloodRotarySwitch", 4);
+	FloodRotarySwitch.Register(PSH, "FloodRotarySwitch", 10.0, 0.0, 10.0);
+	FloodRotarySwitch.SetRotationRange(320.0*RAD);
+	FloodRotarySwitch.SetOffset(-160.0*RAD);
 
-	IntegralRotarySwitch.AddPosition(0,  210);
-	IntegralRotarySwitch.AddPosition(1,  240);
-	IntegralRotarySwitch.AddPosition(2,  270);
-	IntegralRotarySwitch.AddPosition(3,  300);
-	IntegralRotarySwitch.AddPosition(4,  330);
-	IntegralRotarySwitch.AddPosition(5,    0);
-	IntegralRotarySwitch.AddPosition(6,   30);
-	IntegralRotarySwitch.AddPosition(7,   60);
-	IntegralRotarySwitch.AddPosition(8,   90);
-	IntegralRotarySwitch.AddPosition(9,  120);
-	IntegralRotarySwitch.AddPosition(10, 150);
-	IntegralRotarySwitch.Register(PSH, "IntegralRotarySwitch", 4);
+	IntegralRotarySwitch.Register(PSH, "IntegralRotarySwitch", 4.0, 0.0, 10.0);
+	IntegralRotarySwitch.SetRotationRange(320.0*RAD);
+	IntegralRotarySwitch.SetOffset(-160.0*RAD);
+	IntegralRotarySwitch.SetLowerLimit(10.0 / 320.0); //Used for mechanical stop
 
-	FDAIPowerRotarySwitch.AddPosition(0,  0);
-	FDAIPowerRotarySwitch.AddPosition(1, 30);
-	FDAIPowerRotarySwitch.AddPosition(2, 60);
-	FDAIPowerRotarySwitch.AddPosition(3, 90);
+	FDAIPowerRotarySwitch.AddPosition(0, 355);
+	FDAIPowerRotarySwitch.AddPosition(1,  25);
+	FDAIPowerRotarySwitch.AddPosition(2,  60);
+	FDAIPowerRotarySwitch.AddPosition(3,  96);
 	FDAIPowerRotarySwitch.Register(PSH, "FDAIPowerRotarySwitch", 0);
 
-	SCSElectronicsPowerRotarySwitch.AddPosition(0, 30);
-	SCSElectronicsPowerRotarySwitch.AddPosition(1, 60);
+	SCSElectronicsPowerRotarySwitch.AddPosition(0, 28);
+	SCSElectronicsPowerRotarySwitch.AddPosition(1, 58);
 	SCSElectronicsPowerRotarySwitch.AddPosition(2, 90);
 	SCSElectronicsPowerRotarySwitch.Register(PSH, "SCSElectronicsPowerRotarySwitch", 0);
 
-	BMAGPowerRotary1Switch.AddPosition(0, 30);
-	BMAGPowerRotary1Switch.AddPosition(1, 60);
-	BMAGPowerRotary1Switch.AddPosition(2, 90);
+	BMAGPowerRotary1Switch.AddPosition(0, 27);
+	BMAGPowerRotary1Switch.AddPosition(1, 58);
+	BMAGPowerRotary1Switch.AddPosition(2, 89);
 	BMAGPowerRotary1Switch.Register(PSH, "BMAGPowerRotary1Switch", 1);
 
-	BMAGPowerRotary2Switch.AddPosition(0, 30);
-	BMAGPowerRotary2Switch.AddPosition(1, 60);
+	BMAGPowerRotary2Switch.AddPosition(0, 28);
+	BMAGPowerRotary2Switch.AddPosition(1, 58);
 	BMAGPowerRotary2Switch.AddPosition(2, 90);
 	BMAGPowerRotary2Switch.Register(PSH, "BMAGPowerRotary2Switch", 1);
 
@@ -5727,14 +5851,9 @@ void Saturn::InitSwitches() {
 	OxygenRepressPackageRotary.AddPosition(2, 120);
 	OxygenRepressPackageRotary.Register(PSH, "OxygenRepressPackageRotary", 1);
 
-	ORDEALAltSetRotary.AddPosition(0, 240);
-	ORDEALAltSetRotary.AddPosition(1, 270);
-	ORDEALAltSetRotary.AddPosition(2, 330);
-	ORDEALAltSetRotary.AddPosition(3,   0);
-	ORDEALAltSetRotary.AddPosition(4,  60);
-	ORDEALAltSetRotary.AddPosition(5,  90);
-	ORDEALAltSetRotary.AddPosition(6, 150);
-	ORDEALAltSetRotary.Register(PSH, "ORDEALAltSetRotary", 2);
+	ORDEALAltSetRotary.Register(PSH, "ORDEALAltSetRotary", 100.0, 10.0, 310.0);
+	ORDEALAltSetRotary.SetRotationRange(285.0*RAD);
+	ORDEALAltSetRotary.SetOffset(-133.0*RAD);
 
 	LeftSystemTestRotarySwitch.AddPosition(0,  240);
 	LeftSystemTestRotarySwitch.AddPosition(1,  270);
@@ -5742,55 +5861,30 @@ void Saturn::InitSwitches() {
 	LeftSystemTestRotarySwitch.AddPosition(3,  330);
 	LeftSystemTestRotarySwitch.AddPosition(4,    0);
 	LeftSystemTestRotarySwitch.AddPosition(5,   30);
-	LeftSystemTestRotarySwitch.AddPosition(6,   60);
-	LeftSystemTestRotarySwitch.AddPosition(7,   90);
-	LeftSystemTestRotarySwitch.AddPosition(8,  120);
+	LeftSystemTestRotarySwitch.AddPosition(6,   59);
+	LeftSystemTestRotarySwitch.AddPosition(7,   89);
+	LeftSystemTestRotarySwitch.AddPosition(8,  118);
 	LeftSystemTestRotarySwitch.Register(PSH, "LeftSystemTestRotarySwitch", 4);
 	
-	RightSystemTestRotarySwitch.AddPosition(0,  315);
-	RightSystemTestRotarySwitch.AddPosition(1,  340);
-	RightSystemTestRotarySwitch.AddPosition(2,   20);
-	RightSystemTestRotarySwitch.AddPosition(3,   45);
+	RightSystemTestRotarySwitch.AddPosition(0,  310);
+	RightSystemTestRotarySwitch.AddPosition(1,  342);
+	RightSystemTestRotarySwitch.AddPosition(2,   17);
+	RightSystemTestRotarySwitch.AddPosition(3,   49);
 	RightSystemTestRotarySwitch.Register(PSH, "RightSystemTestRotarySwitch", 1);
 	
-	Panel100NumericRotarySwitch.AddPosition(0,  210);
-	Panel100NumericRotarySwitch.AddPosition(1,  240);
-	Panel100NumericRotarySwitch.AddPosition(2,  270);
-	Panel100NumericRotarySwitch.AddPosition(3,  300);
-	Panel100NumericRotarySwitch.AddPosition(4,  330);
-	Panel100NumericRotarySwitch.AddPosition(5,    0);
-	Panel100NumericRotarySwitch.AddPosition(6,   30);
-	Panel100NumericRotarySwitch.AddPosition(7,   60);
-	Panel100NumericRotarySwitch.AddPosition(8,   90);
-	Panel100NumericRotarySwitch.AddPosition(9,  120);
-	Panel100NumericRotarySwitch.AddPosition(10, 150);
-	Panel100NumericRotarySwitch.Register(PSH, "Panel100NumericRotarySwitch", 4);
+	Panel100NumericRotarySwitch.Register(PSH, "Panel100NumericRotarySwitch", 4.0, 0.0, 10.0);
+	Panel100NumericRotarySwitch.SetRotationRange(320.0*RAD);
+	Panel100NumericRotarySwitch.SetOffset(-160.0*RAD);
+	Panel100NumericRotarySwitch.SetLowerLimit(10.0 / 320.0); //Used for mechanical stop
 
-	Panel100FloodRotarySwitch.AddPosition(0,  210);
-	Panel100FloodRotarySwitch.AddPosition(1,  240);
-	Panel100FloodRotarySwitch.AddPosition(2,  270);
-	Panel100FloodRotarySwitch.AddPosition(3,  300);
-	Panel100FloodRotarySwitch.AddPosition(4,  330);
-	Panel100FloodRotarySwitch.AddPosition(5,    0);
-	Panel100FloodRotarySwitch.AddPosition(6,   30);
-	Panel100FloodRotarySwitch.AddPosition(7,   60);
-	Panel100FloodRotarySwitch.AddPosition(8,   90);
-	Panel100FloodRotarySwitch.AddPosition(9,  120);
-	Panel100FloodRotarySwitch.AddPosition(10, 150);
-	Panel100FloodRotarySwitch.Register(PSH, "Panel100FloodRotarySwitch", 0);
+	Panel100FloodRotarySwitch.Register(PSH, "Panel100FloodRotarySwitch", 0.0, 0.0, 10.0);
+	Panel100FloodRotarySwitch.SetRotationRange(320.0*RAD);
+	Panel100FloodRotarySwitch.SetOffset(-160.0*RAD);
 
-	Panel100IntegralRotarySwitch.AddPosition(0,  210);
-	Panel100IntegralRotarySwitch.AddPosition(1,  240);
-	Panel100IntegralRotarySwitch.AddPosition(2,  270);
-	Panel100IntegralRotarySwitch.AddPosition(3,  300);
-	Panel100IntegralRotarySwitch.AddPosition(4,  330);
-	Panel100IntegralRotarySwitch.AddPosition(5,    0);
-	Panel100IntegralRotarySwitch.AddPosition(6,   30);
-	Panel100IntegralRotarySwitch.AddPosition(7,   60);
-	Panel100IntegralRotarySwitch.AddPosition(8,   90);
-	Panel100IntegralRotarySwitch.AddPosition(9,  120);
-	Panel100IntegralRotarySwitch.AddPosition(10, 150);
-	Panel100IntegralRotarySwitch.Register(PSH, "Panel100IntegralRotarySwitch", 4);
+	Panel100IntegralRotarySwitch.Register(PSH, "Panel100IntegralRotarySwitch", 4.0, 0.0, 10.0);
+	Panel100IntegralRotarySwitch.SetRotationRange(320.0*RAD);
+	Panel100IntegralRotarySwitch.SetOffset(-160.0*RAD);
+	Panel100IntegralRotarySwitch.SetLowerLimit(10.0 / 320.0); //Used for mechanical stop
 
 	OxygenSurgeTankValveRotary.AddPosition(0,  330);
 	OxygenSurgeTankValveRotary.AddPosition(1,    0);
@@ -5816,13 +5910,14 @@ void Saturn::InitSwitches() {
 	AccumRotary.Register(PSH, "AccumRotary", 1);
 
 	PLVCSwitch.Register(PSH, "PLVCSwitch", TOGGLESWITCH_UP); 
-	PLVCSwitch.SetSideways(true);
+	PLVCSwitch.SetSideways(1);
 
 	PressureReliefRotary.AddPosition(0,   0);
 	PressureReliefRotary.AddPosition(1,  90);
 	PressureReliefRotary.AddPosition(2, 180);
 	PressureReliefRotary.AddPosition(3, 270);
 	PressureReliefRotary.Register(PSH, "PressureReliefRotary", 1);
+	PressureReliefRotary.SetWraparound(true);
 
 	WasteTankInletRotary.AddPosition(0,  0);
 	WasteTankInletRotary.AddPosition(1, 90);
@@ -5850,18 +5945,21 @@ void Saturn::InitSwitches() {
 	SelectorInletValveRotary.AddPosition(2, 180);
 	SelectorInletValveRotary.AddPosition(3, 270);
 	SelectorInletValveRotary.Register(PSH, "SelectorInletValveRotary", 3);
+	SelectorInletValveRotary.SetWraparound(true);
 
 	SelectorOutletValveRotary.AddPosition(0,   0);
 	SelectorOutletValveRotary.AddPosition(1,  90);
 	SelectorOutletValveRotary.AddPosition(2, 180);
 	SelectorOutletValveRotary.AddPosition(3, 270);
 	SelectorOutletValveRotary.Register(PSH, "SelectorOutletValveRotary", 3);
+	SelectorOutletValveRotary.SetWraparound(true);
 
 	EmergencyCabinPressureRotary.AddPosition(0,   0);
 	EmergencyCabinPressureRotary.AddPosition(1,  90);
 	EmergencyCabinPressureRotary.AddPosition(2, 180);
 	EmergencyCabinPressureRotary.AddPosition(3, 270);
 	EmergencyCabinPressureRotary.Register(PSH, "EmergencyCabinPressureRotary", 3);
+	EmergencyCabinPressureRotary.SetWraparound(true);
 
 	O2MainRegulatorASwitch.Register(PSH, "O2MainRegulatorASwitch", 0);
 	O2MainRegulatorBSwitch.Register(PSH, "O2MainRegulatorBSwitch", 0);
@@ -5930,11 +6028,23 @@ void Saturn::InitSwitches() {
 	FoodPreparationWaterColdLever.SetCallback(new PanelSwitchCallback<SaturnWaterController>(&WaterController, &SaturnWaterController::FoodPreparationWaterSwitchToggled));
 
 	EventTimerUpDown306Switch.Register(PSH, "EventTimerUpDown306Switch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER_SPRINGUP);
-	EventTimerUpDown306Switch.SetSideways(true);
+	EventTimerUpDown306Switch.SetSideways(1);
 	EventTimerControl306Switch.Register(PSH, "EventTimerControl306Switch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER_SPRINGUP);
-	EventTimerControl306Switch.SetSideways(true);
+	EventTimerControl306Switch.SetSideways(1);
+	EventTimer306MinutesSwitch.Register(PSH, "EventTimer306MinutesSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
+	EventTimer306MinutesSwitch.SetSideways(1);
+	EventTimer306SecondsSwitch.Register(PSH, "EventTimer306SecondsSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
+	EventTimer306SecondsSwitch.SetSideways(1);
+	SaturnEventTimer306Display.Register(PSH, "SaturnEventTimer306Display", 0, 0, 0);	// dummy switch/display for checklist controller
+	MissionTimer306HoursSwitch.Register(PSH, "MissionTimer306HoursSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
+	MissionTimer306HoursSwitch.SetSideways(1);
+	MissionTimer306MinutesSwitch.Register(PSH, "MissionTimer306MinutesSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
+	MissionTimer306MinutesSwitch.SetSideways(1);
+	MissionTimer306SecondsSwitch.Register(PSH, "MissionTimer306SecondsSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
+	MissionTimer306SecondsSwitch.SetSideways(1);
+	
 	MissionTimer306Switch.Register(PSH, "MissionTimer306Switch", THREEPOSSWITCH_UP, SPRINGLOADEDSWITCH_CENTER_SPRINGDOWN); // Default state UP is correct!
-	MissionTimer306Switch.SetSideways(true);
+	MissionTimer306Switch.SetSideways(1);
 
 	LMTunnelVentValve.AddPosition(0, 300);
 	LMTunnelVentValve.AddPosition(1, 330);
@@ -5943,6 +6053,12 @@ void Saturn::InitSwitches() {
 	LMTunnelVentValve.Register(PSH, "LMTunnelVentValve", 0);
 
 	LMDPGauge.Register(PSH, "LMDPGauge", -1, 4, 5);
+
+	PressEqualValve.AddPosition(0, 120);
+	PressEqualValve.AddPosition(1, 150);
+	PressEqualValve.AddPosition(2, 180);
+	PressEqualValve.AddPosition(3, 210);
+	PressEqualValve.Register(PSH, "PressEqualValve", 3);
 
 	WasteMGMTOvbdDrainDumpRotary.AddPosition(0,   0);
 	WasteMGMTOvbdDrainDumpRotary.AddPosition(1,  90);
@@ -5954,11 +6070,13 @@ void Saturn::InitSwitches() {
 	WasteMGMTBatteryVentRotary.AddPosition(1, 180);
 	WasteMGMTBatteryVentRotary.AddPosition(2, 270);
 	WasteMGMTBatteryVentRotary.Register(PSH, "WasteMGMTBatteryVentRotary", 1);
+	WasteMGMTBatteryVentRotary.SetWraparound(true);
 
 	WasteMGMTStoageVentRotary.AddPosition(0,   0);
 	WasteMGMTStoageVentRotary.AddPosition(1, 180);
 	WasteMGMTStoageVentRotary.AddPosition(2, 270);
 	WasteMGMTStoageVentRotary.Register(PSH, "WasteMGMTStoageVentRotary", 1);
+	WasteMGMTStoageVentRotary.SetWraparound(true);
 
 	WasteDisposalSwitch.Register(PSH, "WasteDisposalSwitch", THREEPOSSWITCH_UP);
 		
@@ -6064,7 +6182,7 @@ void Saturn::InitSwitches() {
 	StabContSystemAc1CircuitBraker.Register(PSH, "StabContSystemAc1CircuitBraker", 1);
 	StabContSystemAc2CircuitBraker.Register(PSH, "StabContSystemAc2CircuitBraker", 1);
 
-	ECATVCAc2CircuitBraker.Register(PSH, "StabContSystemTVCAc1CircuitBraker", 1);
+	ECATVCAc2CircuitBraker.Register(PSH, "ECATVCAc2CircuitBraker", 1);
 	DirectUllMnACircuitBraker.Register(PSH, "DirectUllMnACircuitBraker", 1);
 	DirectUllMnBCircuitBraker.Register(PSH, "DirectUllMnBCircuitBraker", 1);
 	ContrDirectMnA1CircuitBraker.Register(PSH, "ContrDirectMnA1CircuitBraker", 1);
@@ -6129,8 +6247,8 @@ void Saturn::InitSwitches() {
 	SECSArmBatBCircuitBraker.Register(PSH, "SECSArmBatBCircuitBraker", 0);
 
 	EDS1BatACircuitBraker.Register(PSH, "EDS1BatACircuitBraker", 1);
-	EDS2BatBCircuitBraker.Register(PSH, "EDS2BatBCircuitBraker", 1);
-	EDS3BatCCircuitBraker.Register(PSH, "EDS3BatCCircuitBraker", 1);
+	EDS2BatCCircuitBraker.Register(PSH, "EDS2BatCCircuitBraker", 1);
+	EDS3BatBCircuitBraker.Register(PSH, "EDS3BatBCircuitBraker", 1);
 
 	ELSBatACircuitBraker.Register(PSH, "ELSBatACircuitBraker", 1);
 	ELSBatBCircuitBraker.Register(PSH, "ELSBatBCircuitBraker", 1);
@@ -6149,10 +6267,10 @@ void Saturn::InitSwitches() {
 
 	VHFAMVolumeThumbwheelSwitch.Register(PSH, "VHFAMVolumeThumbwheelSwitch", 5, 9);
 
-	ModeSwitch.Register(PSH, "ModeSwitch", THREEPOSSWITCH_CENTER);
+	OpticsZeroSwitch.Register(PSH, "OpticsZeroSwitch", TOGGLESWITCH_UP);
 	ControllerSpeedSwitch.Register(PSH, "ControllerSpeedSwitch", THREEPOSSWITCH_DOWN);
 	ControllerCouplingSwitch.Register(PSH, "ControllerCouplingSwitch", TOGGLESWITCH_UP);
-	ControllerTrackerSwitch.Register(PSH, "ControllerTrackerSwitch", THREEPOSSWITCH_DOWN);
+	OpticsModeSwitch.Register(PSH, "OpticsModeSwitch", TOGGLESWITCH_DOWN);
 	ControllerTelescopeTrunnionSwitch.Register(PSH, "ControllerTelescopeTrunnionSwitch", THREEPOSSWITCH_UP);	
 	ConditionLampsSwitch.Register(PSH, "ConditionLampsSwitch", THREEPOSSWITCH_UP, SPRINGLOADEDSWITCH_CENTER_SPRINGDOWN);
 	ConditionLampsSwitch.SetCallback(new PanelSwitchCallback<CSMCautionWarningSystem>(&cws, &CSMCautionWarningSystem::GNLampSwitchToggled));
@@ -6172,9 +6290,9 @@ void Saturn::InitSwitches() {
 
 	O2DemandRegulatorRotary.AddPosition(0, 0);
 	O2DemandRegulatorRotary.AddPosition(1, 120);
-	O2DemandRegulatorRotary.AddPosition(2, 240);
-	O2DemandRegulatorRotary.AddPosition(3, 180);
-	O2DemandRegulatorRotary.Register(PSH, "O2DemandRegulatorRotary", 3);
+	O2DemandRegulatorRotary.AddPosition(2, 180);
+	O2DemandRegulatorRotary.AddPosition(3, 240);
+	O2DemandRegulatorRotary.Register(PSH, "O2DemandRegulatorRotary", 2);
 
 	SuitTestRotary.AddPosition(0, 0);
 	SuitTestRotary.AddPosition(1, 60);
@@ -6189,7 +6307,7 @@ void Saturn::InitSwitches() {
 	ORDEALSlewSwitch.Register(PSH, "ORDEALSlewSwitch", THREEPOSSWITCH_CENTER, SPRINGLOADEDSWITCH_CENTER);
 	PanelOrdeal.Register(PSH, "PanelOrdeal",0, 0, 0, 0);	// dummy switch/display for checklist controller
 
-	RNDZXPDRSwitch.Register(PSH, "RNDZXPDRSwitch", false);
+	RNDZXPDRSwitch.Register(PSH, "RNDZXPDRSwitch", TOGGLESWITCH_DOWN, SPRINGLOADEDSWITCH_DOWN);
 
 	CMRCSHTRSSwitch.Register(PSH, "CMRCSHTRSSwitch", false);
 	WasteH2ODumpSwitch.Register(PSH, "WasteH2ODumpSwitch", THREEPOSSWITCH_CENTER);
@@ -6206,7 +6324,7 @@ void Saturn::InitSwitches() {
 	SCIUtilPowerSwitch.Register(PSH, "SCIUtilPowerSwitch", false);
 
 	SCIInstSwitch.Register(PSH, "SCIInstSwitch", TOGGLESWITCH_UP);
-	SCIInstSwitch.SetSideways(true);
+	SCIInstSwitch.SetSideways(1);
 
 	CenterSuitPowerSwitch.Register(PSH, "CenterSuitPowerSwitch", false);
 	CenterAudioControlSwitch.Register(PSH, "CenterAudioControlSwitch", TOGGLESWITCH_UP);
@@ -6389,7 +6507,7 @@ void Saturn::InitSwitches() {
 	DskySwitchEight.Register(PSH, "DskySwitchEight", false);
 	DskySwitchNine.Register(PSH, "DskySwitchNine", false);
 	DskySwitchClear.Register(PSH, "DskySwitchClear", false);
-	DskySwitchProg.Register(PSH, "DskySwitchProg", false);
+	DskySwitchProceed.Register(PSH, "DskySwitchProg", false);
 	DskySwitchKeyRel.Register(PSH, "DskySwitchKeyRel", false);
 	DskySwitchEnter.Register(PSH, "DskySwitchEnter", false);
 	DskySwitchReset.Register(PSH, "DskySwitchReset", false);
@@ -6408,7 +6526,7 @@ void Saturn::InitSwitches() {
 	DskySwitchSeven.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::sevenCallback));
 	DskySwitchEight.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::eightCallback));
 	DskySwitchNine.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::nineCallback));
-	DskySwitchProg.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::ProgCallback));
+	DskySwitchProceed.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::ProceedCallback));
 	DskySwitchClear.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::ClearCallback));
 	DskySwitchKeyRel.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::KeyRelCallback));
 	DskySwitchEnter.SetCallback(new PanelSwitchCallback<DSKY>(&dsky, &DSKY::EnterCallback));
@@ -6429,7 +6547,7 @@ void Saturn::InitSwitches() {
 	Dsky2SwitchEight.Register(PSH, "Dsky2SwitchEight", false);
 	Dsky2SwitchNine.Register(PSH, "Dsky2SwitchNine", false);
 	Dsky2SwitchClear.Register(PSH, "Dsky2SwitchClear", false);
-	Dsky2SwitchProg.Register(PSH, "Dsky2SwitchProg", false);
+	Dsky2SwitchProceed.Register(PSH, "Dsky2SwitchProg", false);
 	Dsky2SwitchKeyRel.Register(PSH, "Dsky2SwitchKeyRel", false);
 	Dsky2SwitchEnter.Register(PSH, "Dsky2SwitchEnter", false);
 	Dsky2SwitchReset.Register(PSH, "Dsky2SwitchReset", false);
@@ -6448,17 +6566,16 @@ void Saturn::InitSwitches() {
 	Dsky2SwitchSeven.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::sevenCallback));
 	Dsky2SwitchEight.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::eightCallback));
 	Dsky2SwitchNine.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::nineCallback));
-	Dsky2SwitchProg.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::ProgCallback));
+	Dsky2SwitchProceed.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::ProceedCallback));
 	Dsky2SwitchClear.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::ClearCallback));
 	Dsky2SwitchKeyRel.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::KeyRelCallback));
 	Dsky2SwitchEnter.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::EnterCallback));
 	Dsky2SwitchReset.SetCallback(new PanelSwitchCallback<DSKY>(&dsky2, &DSKY::ResetCallback));
 
-	DskySwitchProg.SetDelayTime(1.5);
-	Dsky2SwitchProg.SetDelayTime(1.5);
+	DskySwitchProceed.SetDelayTime(1.5);
+	Dsky2SwitchProceed.SetDelayTime(1.5);
 
 	ASCPRollSwitch.Register(PSH, "ASCPRollSwitch", 0, 0, 0, 0);	// dummy switch/display for checklist controller
 	ASCPPitchSwitch.Register(PSH, "ASCPPitchSwitch", 0, 0, 0, 0);
 	ASCPYawSwitch.Register(PSH, "ASCPYawSwitch", 0, 0, 0, 0);
-	AbortSwitch.Register(PSH, "AbortSwitch", 0, 0, 0, 0);
 }

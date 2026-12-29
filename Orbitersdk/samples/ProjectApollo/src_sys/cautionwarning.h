@@ -105,8 +105,22 @@ public:
 	virtual ~CautionWarningSystem();
 
 	///
+	/// \brief Reads The CW Lights State
+	/// This function Reads the CW Lights State
+	///
+	/// \param LightState Array of light states.
+	///
+	int GetCWLightStates(bool *LightState);
+
+	/// by Jordan beginn
+	/// Test if CW Testswitch is pressed
+	///
+	int GetCWLightTest();
+	///by Jordan end
+
+	///
 	/// \brief Test caution and warning lights.
-	/// \param state Which tset to perform.
+	/// \param state Which test to perform.
 	///
 	virtual void LightTest(LightTestState state);
 
@@ -127,6 +141,24 @@ public:
 	/// \param mode Operating mode to set.
 	///
 	void SetMode(CWSOperationMode mode);
+
+// by Jordan beginn
+	///
+	/// \brief Read the operating mode.
+	///
+	int GetMode(void);
+
+	///
+	/// Is Master Alarm Lit
+	///
+	bool IsMasterAlarmLit(void);
+
+	///
+	/// Is Master Alarm Light Enabled
+	///
+	bool IsMasterAlarmLightEnabled(void);
+
+	// by Jordan end
 
 	///
 	/// \brief Set the CWS source.
@@ -187,7 +219,7 @@ public:
 	/// \param lightnum Light number to update.
 	/// \param failed True to make the light fail, false to fix it.
 	///
-	void FailLight(int lightnum, bool failed);
+	virtual void FailLight(int lightnum, bool failed);
 
 	///
 	/// \brief Check whether a light has failed.
@@ -202,14 +234,14 @@ public:
 	/// \param alarmLit Surface for lit alarm bitmap.
 	/// \param position Which Master Alarm light we're rendering.
 	///
-	void RenderMasterAlarm(SURFHANDLE surf, SURFHANDLE alarmLit, SURFHANDLE border, CWSMasterAlarmPosition position);
+	void RenderMasterAlarm(SURFHANDLE surf, SURFHANDLE alarmLit, SURFHANDLE border, CWSMasterAlarmPosition position, int xTexMul = 1);
 
 	///
 	/// \brief Render the lights.
 	/// \param surf Surface to render to.
 	/// \param lightsurf Surface with lit lights.
 	/// \param leftpanel True when rendering left panel, false when rendering right panel.
-	virtual void RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel);
+	virtual void RenderLights(SURFHANDLE surf, SURFHANDLE lightsurf, bool leftpanel, int xTexMul = 1);
 
 	///
 	/// \brief Process a mouse click on the Master Alarm.
@@ -256,11 +288,6 @@ public:
 	/// \brief Checklist helper function 
 	///
 	void PushMasterAlarm();
-
-	///
-	/// \brief What's the current light test state commanded by telemetry?
-	///
-	int UplinkTestState;
 
 protected:
 
@@ -345,11 +372,6 @@ protected:
 	/// \brief Is the master alarm lit?
 	///
 	bool MasterAlarmLit;
-
-	///
-	/// \brief MET of next master alarm light cycle.
-	///
-	double MasterAlarmCycleTime;
 
 	///
 	/// \brief Sound to use for master alarm.

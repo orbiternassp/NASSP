@@ -22,9 +22,17 @@
 
   **************************************************************************/
 
-#ifndef __toggleswitch_h
-#define __toggleswitch_h
+#pragma once
 
+#include "Orbitersdk.h"
+#include <stdio.h>
+#include <math.h>
+#include "soundlib.h"
+
+#include "nasspdefs.h"
+#include "nasspsound.h"
+
+#include <vector>
 #include "cautionwarning.h"
 #include "powersource.h"
 #include "nasspdefs.h"
@@ -33,8 +41,11 @@
 // Switch states. Only use positive numbers.
 //
 
-#define TOGGLESWITCH_DOWN		0			///< Toggle switch is up.
-#define TOGGLESWITCH_UP			1			///< Toggle switch is down.
+#define TOGGLESWITCH_DOWN		0			///< Toggle switch is down.
+#define TOGGLESWITCH_UP			1			///< Toggle switch is up.
+
+#define PUSHBUTTON_UNPUSHED		0			///< Push button is un-pushed (off).
+#define PUSHBUTTON_PUSHED		1			///< Push button is pushed (on).
 
 #define THREEPOSSWITCH_DOWN		0			///< Three-position switch is down.
 #define THREEPOSSWITCH_CENTER	1			///< Three-position switch is centered.
@@ -62,6 +73,9 @@
 #define TIME_UPDATE_SECONDS	0
 #define TIME_UPDATE_MINUTES 1
 #define TIME_UPDATE_HOURS	2
+
+// Lowpass filter for gauges assumes 5tau ~~ minMaxTime.  All 5tau components can be globally scaled by GAUGE_LPF_SCALAR if relationship does not hold well. (higher->faster)
+#define GAUGE_LPF_SCALAR 1.5
 
 class SwitchRow;
 class PanelSwitchScenarioHandler;
@@ -210,8 +224,30 @@ public:
 	virtual void Guard() {};
 
 	virtual	void SetHeld(bool s) {};
+
+	virtual void DrawSwitchVC(int id, int event, SURFHANDLE surf) {}
+	virtual bool CheckMouseClickVC(int event, VECTOR3 &p) { return false; }
+	virtual void DefineVCAnimations(UINT vc_idx);
+	virtual const VECTOR3& GetDirection() const;
+	virtual const VECTOR3& GetReference() const;
+
+	/// Reference position in Virtual Cockpit for checklist
+	virtual VECTOR3 GetChecklistReference() const;
+
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD) {}
+	virtual void OnPostCreation() {}
+
+	virtual void SetReference(const VECTOR3& ref);
+	virtual void SetReference(const VECTOR3& ref, const VECTOR3& dir);
+	virtual void SetDirection(const VECTOR3& _dir);
+	virtual void SetArrowOffset(const VECTOR3 & _off);
+	void SetInitialAnimState(double fState);
+	double InitialAnimState() const { return fInitialAnimState; };
 	
 protected:
+
+	bool VerifyAnimations();
+
 	///
 	/// This can be interpreted in any desired manner by derived classes. Only positive values should be used.
 	/// \brief Current state.
@@ -261,6 +297,20 @@ protected:
 	///
 	bool visible;
 
+	bool bHasAnimations;
+	bool bHasDirection;
+	bool bHasReference;
+	bool bHasMeshGroup;
+
+	double fInitialAnimState;
+
+	VECTOR3 reference;
+	VECTOR3 dir;
+
+	// reference is used in general for the arrow in the VC pointing to current active checklist switch
+	// If a different position is desired, this value can be set to make the arrow point to an offset position
+	VECTOR3 arrowoffset;
+
 	PanelSwitchItem *next;
 	PanelSwitchItem *nextForScenario;
 	PanelSwitchCallbackInterface *callback;
@@ -271,11 +321,11 @@ protected:
 /// \brief Toggle switch base class.
 /// \ingroup PanelItems
 ///
-class ToggleSwitch: public PanelSwitchItem {
+class TwoPositionSwitch : public PanelSwitchItem {
 
 public:
-	ToggleSwitch();
-	virtual ~ToggleSwitch();
+	TwoPositionSwitch();
+	virtual ~TwoPositionSwitch();
 
 	virtual void Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int springloaded = SPRINGLOADEDSWITCH_NONE, char *dname = 0);
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SoundLib &s,
@@ -290,7 +340,7 @@ public:
 	void SetHeld(bool s) { Held = s; };
 	bool IsHeld() { return Held; };
 	void SetActive(bool s);
-	void SetSideways(bool s) { Sideways = s; };
+	void SetSideways(int s) { Sideways = s; }
 	void SetDelayTime(double t) { delayTime = t; };
 
 	bool Toggled() { return SwitchToggled; };
@@ -305,16 +355,22 @@ public:
 
 	virtual bool SwitchTo(int newState, bool dontspring = false);
 	virtual void DrawSwitch(SURFHANDLE DrawSurface);
+	virtual void DrawSwitchVC(int id, int event, SURFHANDLE surf);
 	virtual bool CheckMouseClick(int event, int mx, int my);
+	virtual bool CheckMouseClickVC(int event, VECTOR3 &p);
+	virtual void VesimSwitchTo(int newState);
+	virtual void DefineVCAnimations(UINT vc_idx) = 0;
 	virtual void SaveState(FILEHANDLE scn);
 	virtual void LoadState(char *line);
 	virtual void SetState(int value); //Needed to properly process set states from toggle switches.
 	virtual void timestep(double missionTime);
+	virtual void DefineMeshGroup(UINT _grpIndex);
 
 protected:
 	virtual void InitSound(SoundLib *s);
 	virtual void DoDrawSwitch(SURFHANDLE DrawSurface);
 	bool DoCheckMouseClick(int event, int mx, int my);
+	bool DoCheckMouseClickVC(int event, VECTOR3 &p);
 
 	virtual unsigned int GetFlags();
 	virtual void SetFlags(unsigned int f);
@@ -330,7 +386,8 @@ protected:
 	bool Active;
 	bool SwitchToggled;
 	bool Held;
-	bool Sideways;
+	//0 = not sideways, 1 = sideways rotated 90° clockwise, 2 = sideways rotated 90° counterclockwise
+	int Sideways;
 
 	double delayTime;
 	double resetTime;
@@ -341,6 +398,10 @@ protected:
 	Sound Sclick;
 
 	SwitchRow *switchRow;
+
+	//VC Stuff
+	UINT grpIndex;
+	UINT anim_switch;
 
 	///
 	/// Flags structure for saving state to scenario file.
@@ -358,6 +419,19 @@ protected:
 		///
 		ToggleSwitchFlags() { flags = 0; };
 	};
+};
+
+class ToggleSwitch : public TwoPositionSwitch
+{
+public:
+	ToggleSwitch();
+	virtual ~ToggleSwitch();
+	void DefineVCAnimations(UINT vc_idx);
+	void SetRotationRange(const double range);
+protected:
+	const double GetRotationRange() const;
+	MGROUP_ROTATE* pswitchrot;
+	double RotationRange;
 };
 
 ///
@@ -412,12 +486,15 @@ class ThreePosSwitch: public ToggleSwitch {
 
 public:
 	void DrawSwitch(SURFHANDLE DrawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE drawSurface);
 	bool CheckMouseClick(int event, int mx, int my);
 	virtual bool SwitchTo(int newState, bool dontspring = false);
 
 	bool IsDown() { return (GetState() == THREEPOSSWITCH_DOWN); };
 	bool IsCenter() { return (GetState() == THREEPOSSWITCH_CENTER); };
 	bool IsUp() { return (GetState() == THREEPOSSWITCH_UP); };
+
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
 };
 
 ///
@@ -429,16 +506,26 @@ public:
 class FivePosSwitch: public ToggleSwitch {
 
 public:
+	FivePosSwitch();
+	virtual ~FivePosSwitch();
+	void DefineVCAnimations(UINT vc_idx);
 	void DrawSwitch(SURFHANDLE DrawSurface);
+	void OnPostStep(double SimT, double DeltaT, double MJD);
 	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
 	virtual bool SwitchTo(int newState, bool dontspring = false);
+
+	void SetDirection(const VECTOR3& _dirx, const VECTOR3 & _diry);
 
 	bool IsDown() { return (GetState() == FIVEPOSSWITCH_DOWN); };
 	bool IsCenter() { return (GetState() == FIVEPOSSWITCH_CENTER); };
 	bool IsUp() { return (GetState() == FIVEPOSSWITCH_UP); };
 	bool IsLeft() { return (GetState() == FIVEPOSSWITCH_LEFT); };
 	bool IsRight() { return (GetState() == FIVEPOSSWITCH_RIGHT); };
-
+protected:
+	MGROUP_ROTATE* pswitchroty;
+	UINT anim_switchy;
+	VECTOR3 diry;
 };
 
 ///
@@ -448,17 +535,17 @@ public:
 ///
 class ThreeSourceSwitch : public ThreePosSwitch {
 public:
-	ThreeSourceSwitch() { source1 = source2 = source3 = 0; };
+	ThreeSourceSwitch() { source[0] = source[1] = source[2] = 0; };
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, e_object *s1, e_object *s2, e_object *s3);
+	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row);
 	void LoadState(char *line);
 	virtual bool SwitchTo(int newState, bool dontspring = false);
+	void SetSource(int i, e_object *s);
 
 protected:
 	virtual void UpdateSourceState();
 
-	e_object *source1;
-	e_object *source2;
-	e_object *source3;
+	e_object *source[3];
 };
 
 ///
@@ -501,6 +588,28 @@ protected:
 };
 
 ///
+/// A two-position switch which can switch multiple connections between sources and output buses.
+/// \brief N-sources to outputs switch.
+/// \ingroup PanelItems
+///
+class NSourceDestSwitch : public ToggleSwitch {
+public:
+	NSourceDestSwitch(int nSources);
+	~NSourceDestSwitch();
+	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row);
+	void LoadState(char *line);
+	virtual bool SwitchTo(int newState, bool dontspring = false);
+	void WireSourcesToBuses(int bus, e_object* i, DCbus* o);
+
+protected:
+	virtual void UpdateSourceState();
+
+	int nSources;
+	e_object **sources;
+	DCbus **buses;
+};
+
+///
 /// A three-position switch which can switch its power between three different electrical outputs.
 /// \brief Three power output switch.
 /// \ingroup PanelItems
@@ -524,6 +633,7 @@ class ThreeSourceTwoDestSwitch : public ThreeSourceSwitch {
 public:
 	ThreeSourceTwoDestSwitch() { dest1 = dest2 = 0; };
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, e_object *s1, e_object *s2, e_object *s3, e_object *d1, e_object *d2);
+	void refresh(double dt) { UpdateSourceState(); };
 
 protected:
 	virtual void UpdateSourceState();
@@ -641,19 +751,44 @@ public:
 	virtual bool SwitchTo(int newState, bool dontspring = false);
 };
 
+class SimplePushSwitch : public TwoPositionSwitch
+{
+public:
+	SimplePushSwitch();
+	~SimplePushSwitch();
+
+	virtual void DefineVCAnimations(UINT vc_idx);
+protected:
+	MGROUP_TRANSLATE* pswitchtrans;
+};
+
 ///
 /// A two-position switch which is pushed in/out rather than toggled up/down.
 /// \brief Two-position push switch.
 /// \ingroup PanelItems
 ///
-class PushSwitch: public ToggleSwitch {
+class PushSwitch: public SimplePushSwitch {
 
 public:
 	virtual void Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, char *dname = 0);
 	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
+	void VesimSwitchTo(int newState);
 
 protected:
 	virtual void InitSound(SoundLib *s);
+};
+
+///
+/// A two-position switch which is pushed in/out rather than toggled up/down, but is toggle.
+/// \brief Two-position toggled push switch.
+/// \ingroup PanelItems
+///
+
+class ToggledPushSwitch : public SimplePushSwitch {
+public:
+	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
 };
 
 ///
@@ -662,16 +797,16 @@ protected:
 /// \brief Two-position circuit breaker switch.
 /// \ingroup PanelItems
 ///
-class CircuitBrakerSwitch: public ToggleSwitch {
+class CircuitBrakerSwitch: public ToggledPushSwitch {
 
 public:
 	CircuitBrakerSwitch() { MaxAmps = 0.0; };
 
-	bool CheckMouseClick(int event, int mx, int my);
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, e_object *s = 0, double amps = 30.0);
 
 	double Voltage();
 	double Current();
+	double Frequency();
 	void DrawPower(double watts);
 
 	///
@@ -755,7 +890,7 @@ class AGCSwitch: public ToggleSwitch {
 
 public:
 	AGCSwitch() { agc = 0; };
-	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, ApolloGuidance *c);
+	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, ApolloGuidance *c, int xoffset = 0, int yoffset = 0);
 
 protected:
 	ApolloGuidance *agc;
@@ -796,22 +931,33 @@ public:
 	virtual bool SwitchTo(int newState, bool dontspring = false);
 };
 
-class CMCOpticsModeSwitch : public AGCThreePoswitch {
+class CMCOpticsZeroSwitch : public ToggleSwitch {
 public:
-	virtual bool SwitchTo(int newState, bool dontspring = false);
+	void DoDrawSwitch(SURFHANDLE DrawSurface);
 };
 
-class PGNSSwitch : public AGCThreePoswitch {
+class SwitchCover
+{
 public:
-	virtual bool SwitchTo(int newState, bool dontspring = false);
+	SwitchCover();
+	virtual ~SwitchCover();
+
+	void SetCoverRotationAngle(const double rot);
+
+protected:
+	const double& GetCoverRotation() const;
+	const VECTOR3& GetCoverReference() const;
+	const VECTOR3& GetCoverDirection() const;
+
+	UINT guardAnim;
+	MGROUP_ROTATE* pcoverrot;
+	UINT coverGrpIndex;
+	VECTOR3 coverreference;
+	VECTOR3 coverdir;
+	double coverrotation;
 };
 
-class ModeSelectSwitch : public AGCThreePoswitch {
-public:
-	virtual bool SwitchTo(int newState, bool dontspring = false);
-};
-
-class GuardedToggleSwitch: public ToggleSwitch {
+class GuardedToggleSwitch: public ToggleSwitch, public SwitchCover {
 
 public:
 	GuardedToggleSwitch();
@@ -821,8 +967,11 @@ public:
 	void InitGuard(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf,
 				   int xOffset = 0, int yOffset = 0);
 	void DrawSwitch(SURFHANDLE DrawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE surf);
 	void DrawFlash(SURFHANDLE DrawSurface);
 	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
+	void VesimSwitchTo(int newState);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(char *line);
 	int GetGuardState() { return guardState; };
@@ -830,6 +979,10 @@ public:
 	void SetGuardResetsState(bool s) { guardResetsState = s; };
 	void Unguard() { guardState = 1; };
 	void Guard();
+
+	void DefineVCAnimations(UINT vc_idx);
+	void DefineMeshGroup(UINT _grpIndex, UINT _coverGrpIndex);
+	void SetReference(const VECTOR3& ref, const VECTOR3& coverref, const VECTOR3& dir, const VECTOR3& coverdir);
 
 protected:
 	int	guardX;
@@ -845,6 +998,28 @@ protected:
 	int guardXOffset;
 	int guardYOffset;
 	Sound guardClick;
+};
+
+class AGCGuardedToggleSwitch : public GuardedToggleSwitch {
+
+public:
+	AGCGuardedToggleSwitch() { agc = 0; };
+	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row, ApolloGuidance *c);
+
+protected:
+	ApolloGuidance *agc;
+};
+
+class AGCIOGuardedToggleSwitch : public AGCGuardedToggleSwitch {
+public:
+	AGCIOGuardedToggleSwitch() { Channel = 0; Bit = 0; UpValue = false; };
+	void SetChannelData(int chan, int bit, bool value) { Channel = chan; Bit = bit; UpValue = value; };
+	virtual bool SwitchTo(int newState, bool dontspring = false);
+
+protected:
+	bool UpValue;
+	int Channel;
+	int Bit;
 };
 
 class GuardedTwoOutputSwitch : public GuardedToggleSwitch {
@@ -912,7 +1087,7 @@ protected:
 	void SetIMU();
 };
 
-class GuardedPushSwitch: public PushSwitch {
+class GuardedPushSwitch: public PushSwitch, public SwitchCover {
 
 public:
 	GuardedPushSwitch();
@@ -925,18 +1100,25 @@ public:
 	void InitGuard(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE dsurf,
 				   int xOffset = 0, int yOffset = 0);
 	void DrawSwitch(SURFHANDLE DrawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE surf);
 	void DrawFlash(SURFHANDLE DrawSurface);
 	void DoDrawSwitch(SURFHANDLE drawSurface);
 	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(char *line);
 	int GetGuardState() { return guardState; };
 	void SetGuardState(bool s) { guardState = s; };
+	void SetGuardResetsState(bool s) { guardResetsState = s; };
 	void Unguard() { guardState = 1; };
 	void Guard();
 
 	void SetLit(bool l) { lit = l; };
 	bool IsLit() { return lit; };
+
+	void DefineVCAnimations(UINT vc_idx);
+	void SetReference(const VECTOR3& _dir, const VECTOR3& coverref, const VECTOR3& ref, const VECTOR3& _coverdir);
+	void DefineMeshGroup(UINT _grpIndex, UINT _coverGrpIndex);
 
 protected:
 	int	guardX;
@@ -944,6 +1126,7 @@ protected:
 	int guardWidth;
 	int guardHeight;
 	int guardState;
+	bool guardResetsState;
 
 	int litOffsetX;
 	int litOffsetY;
@@ -959,7 +1142,7 @@ protected:
 };
 
 
-class GuardedThreePosSwitch: public ThreePosSwitch {
+class GuardedThreePosSwitch: public ThreePosSwitch, public SwitchCover {
 
 public:
 	GuardedThreePosSwitch();
@@ -970,7 +1153,9 @@ public:
 	void InitGuard(int xp, int yp, int w, int h, SURFHANDLE surf,
 				   int xOffset = 0, int yOffset = 0);
 	void DrawSwitch(SURFHANDLE DrawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE surf);
 	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(char *line);
 	int GetGuardState() { return guardState; };
@@ -978,6 +1163,10 @@ public:
 	void SetGuardResetsState(bool s) { guardResetsState = s; };
 	void Unguard() { guardState = 1; };
 	void Guard();
+
+	void DefineVCAnimations(UINT vc_idx);
+	void SetReference(const VECTOR3& ref, const VECTOR3& coverref, const VECTOR3& dir, const VECTOR3& coverdir);
+	void DefineMeshGroup(UINT _grpIndex, UINT _coverGrpIndex);
 
 protected:
 	int	guardX;
@@ -992,6 +1181,120 @@ protected:
 	Sound guardClick;
 };
 
+//Any switch that does not have a discrete position
+class ContinuousSwitch : public PanelSwitchItem
+{
+public:
+	ContinuousSwitch();
+	virtual ~ContinuousSwitch();
+
+	virtual void Register(PanelSwitchScenarioHandler &scnh, char *n, double defaultVal, double minVal, double maxVal);
+	virtual void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row);
+
+	void SetInitValue(double defaultValue);
+	void DefineVCAnimations(UINT vc_idx);
+	void DefineMeshGroup(UINT _grpIndex);
+
+	void DrawFlash(SURFHANDLE drawSurface);
+
+	void DrawSwitchVC(int id, int event, SURFHANDLE drawSurface);
+
+	virtual void SaveState(FILEHANDLE scn);
+	virtual void LoadState(char *line);
+
+	//Checklist MFD
+	virtual void SetState(int value);
+	virtual int GetState();
+
+	//Returns displayed value (not animation state)
+	double GetValue();
+	//Returns animation state (0-1), could be overloaded to provide output voltage
+	virtual double GetOutput();
+
+	void SetRotationRange(double _range);
+	void SetWraparound(bool _Wraparound);
+
+	//Set lower limit on state
+	void SetLowerLimit(double val);
+	//Set upper limit on state
+	void SetUpperLimit(double val);
+protected:
+	void SetValue(double newAngle);
+	double DisplayToAngle(double value) const;
+	double AngletoDisplay(double angle) const;
+	bool SwitchTo(double newPosition);
+
+	void LoadSound(char *soundname);
+
+	//Common variables
+	double state;			//Equivalent to animation range, 0-1
+	double minValue;		//Value on the panel equivalent to animation state 0.0
+	double maxValue;		//Value on the panel equivalent to animation state 1.0
+	double slope;			//Slope of function converting displayed state to angle
+	bool Wraparound;		//Switch can wrap around limits of animation state, rotation range should be set to 360 degres for that
+	double RotationRange;	//Range of rotation in radians
+	double LowerLimit;		//Lower limit on state due to e.g. a mechanical stop (does not apply with Wraparound)
+	double UpperLimit;		//Upper limit on state due to e.g. a mechanical stop (does not apply with Wraparound)
+
+	//2D
+	int	x;
+	int y;
+	int width;
+	int height;
+	int maxState; //Number of discrete states in the bitmap
+	SURFHANDLE switchSurface;
+	SURFHANDLE switchBorder;
+
+	//VC
+	UINT grpIndex;
+	MGROUP_ROTATE* pswitchrot;
+	UINT anim_switch;
+
+	VESSEL *OurVessel;
+	SwitchRow *switchRow;
+	Sound sclick;
+};
+
+class ContinuousThumbwheelSwitch : public ContinuousSwitch
+{
+public:
+	ContinuousThumbwheelSwitch();
+	virtual ~ContinuousThumbwheelSwitch();
+
+	virtual void Register(PanelSwitchScenarioHandler &scnh, char *n, double defaultValue, double minValue, double maxValue, double clickIncr, bool horizontal = false);
+	virtual void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row);
+
+	void SetState(int value);
+	int GetState();
+
+	void DrawSwitch(SURFHANDLE drawSurface);
+	virtual bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
+protected:
+	bool isHorizontal;
+	double clickIncrement; //Increment of a mouse click of the displayed state. Left click is 5x this value.
+};
+
+class ContinuousRotationalSwitch : public ContinuousSwitch
+{
+public:
+	ContinuousRotationalSwitch();
+	virtual ~ContinuousRotationalSwitch();
+
+	virtual void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row);
+
+	void SetOffset(double Offset);
+
+	virtual void DrawSwitch(SURFHANDLE drawSurface);
+	virtual bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
+protected:
+	void ChangeSwitchState(double px);
+
+	double rotOffset; //For converting to 2D panel bitmap
+	double lastX;
+	bool mouseDown;
+};
 
 typedef struct {
 	double angle;
@@ -1038,18 +1341,31 @@ public:
 	operator int();
 	virtual void SetState(int value);
 	void SoundEnabled(bool on) { soundEnabled = on; };
+	void SetWraparound(bool w) { Wraparound = w; };
+
+	void DefineVCAnimations(UINT vc_idx);
+	void DefineMeshGroup(UINT _grpIndex);
+	void DrawSwitchVC(int id, int event, SURFHANDLE drawSurface);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
 
 protected:
 	int	x;
 	int y;
 	int width;
 	int height;
+	int maxState;
+	bool Wraparound;
 	RotationalSwitchPosition *position;
 	RotationalSwitchPosition *positionList;
 
 	SURFHANDLE switchSurface;
 	SURFHANDLE switchBorder;
 
+	UINT grpIndex;
+	MGROUP_ROTATE* pswitchrot;
+	UINT anim_switch;
+
+	VESSEL *OurVessel;
 	Sound sclick;
 	bool soundEnabled;
 	RotationalSwitchBitmap bitmaps[RotationalSwitchBitmapCount];
@@ -1076,6 +1392,13 @@ protected:
 	e_object *sources[16];
 };
 
+class OrdealRotationalSwitch : public ContinuousRotationalSwitch {
+
+public:
+	OrdealRotationalSwitch() { maxState = 12; };
+	virtual void DrawSwitch(SURFHANDLE drawSurface);
+};
+
 class IndicatorSwitch: public PanelSwitchItem {
 
 public:
@@ -1085,6 +1408,8 @@ public:
 	void Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState);
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SwitchRow &row, bool failopen = false);
 	void DrawSwitch(SURFHANDLE drawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE drawSurface);
+	void InitVC(SURFHANDLE surf);
 	bool CheckMouseClick(int event, int mx, int my);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(char *line);
@@ -1103,6 +1428,7 @@ protected:
 	int width;
 	int height;
 	SURFHANDLE switchSurface;
+	SURFHANDLE switchsurfacevc;
 	SwitchRow *switchRow;
 };
 
@@ -1125,6 +1451,9 @@ public:
 	virtual double QueryValue() = 0;
 	virtual void DoDrawSwitch(double v, SURFHANDLE drawSurface) = 0;
 
+	virtual void DefineVCAnimations(UINT vc_idx) {}
+	void DefineMeshGroup(UINT _grpIndex);
+
 protected:
 
 	virtual double AdjustForPower(double val);
@@ -1136,6 +1465,41 @@ protected:
 	double minMaxTime;
 	SwitchRow *switchRow;
 	double lastDrawTime;
+
+	VESSEL *OurVessel;
+
+	//VC Stuff
+	UINT grpIndex;
+	UINT anim_switch;
+};
+
+class CurvedMeter : public MeterSwitch {
+
+public:
+	CurvedMeter();
+	virtual ~CurvedMeter();
+
+	void DefineVCAnimations(UINT vc_idx);
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD);
+	void SetRotationRange(const double range);
+
+protected:
+	const double GetRotationRange() const;
+
+	double RotationRange;
+	MGROUP_ROTATE* pswitchrot;
+};
+
+class LinearMeter : public MeterSwitch
+{
+public:
+	LinearMeter();
+	virtual ~LinearMeter();
+
+	void DefineVCAnimations(UINT vc_idx);
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD);
+protected:
+	MGROUP_TRANSLATE* pswitchtrans;
 };
 
 
@@ -1149,8 +1513,10 @@ public:
 	void Register(PanelSwitchScenarioHandler &scnh, char *n, int defaultState, int maximumState, bool horizontal);
 	void Init(int xp, int yp, int w, int h, SURFHANDLE surf, SURFHANDLE bsurf, SwitchRow &row);
 	void DrawSwitch(SURFHANDLE drawSurface);
+	void DrawSwitchVC(int id, int event, SURFHANDLE drawSurface);
 	void DrawFlash(SURFHANDLE drawSurface);
 	bool CheckMouseClick(int event, int mx, int my);
+	bool CheckMouseClickVC(int event, VECTOR3 &p);
 	virtual bool SwitchTo(int newState);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(char *line);
@@ -1158,6 +1524,10 @@ public:
 //	int operator=(const int b);
 //	operator int();
 	virtual void SetState(int value);
+
+	void DefineVCAnimations(UINT vc_idx);
+	void DefineMeshGroup(UINT _grpIndex);
+	void SetRotationRange(const double range);
 
 protected:
 	int	x;
@@ -1171,8 +1541,14 @@ protected:
 	SURFHANDLE switchBorder;
 	Sound sclick;
 	SwitchRow *switchRow;
-};
+	VESSEL *OurVessel;
 
+	const double GetRotationRange() const;
+	MGROUP_ROTATE* pswitchrot;
+	UINT grpIndex;
+	UINT anim_switch;
+	double RotationRange;
+};
 
 class HandcontrollerSwitch: public PanelSwitchItem {
 
@@ -1249,7 +1625,7 @@ protected:
 
 	e_object *RowPower;
 
-	friend class ToggleSwitch;
+	friend class TwoPositionSwitch;
 	friend class ThreePosSwitch;
 	friend class FivePosSwitch;
 	friend class PushSwitch;
@@ -1261,25 +1637,44 @@ protected:
 	friend class ThumbwheelSwitch;
 	friend class CircuitBrakerSwitch;
 	friend class HandcontrollerSwitch;
+	friend class MeterSwitch;
+	friend class ContinuousSwitch;
 };
 
 class PanelSwitchListener {
 
 public:
-	virtual void PanelSwitchToggled(ToggleSwitch *s) = 0;
+	virtual void PanelSwitchToggled(TwoPositionSwitch *s) = 0;
 	virtual void PanelIndicatorSwitchStateRequested(IndicatorSwitch *s) = 0;
 	virtual void PanelRotationalSwitchChanged(RotationalSwitch *s) = 0;
+};
+
+class PanelSwitchesVC
+{
+public:
+	PanelSwitchesVC() {}
+	void DefineVCAnimations(UINT vcidx);
+	bool VCMouseEvent(int id, int event, VECTOR3 &p);
+	bool VCRedrawEvent(int id, int event, SURFHANDLE surf);
+	void OnPostStep(double SimT, double DeltaT, double MJD);
+	void OnPostCreation();
+	void AddSwitch(PanelSwitchItem *s, int area = -1);
+	void ClearSwitches();
+	PanelSwitchItem* PanelSwitchesVC::GetFlashingItem();
+
+protected:
+	std::vector<PanelSwitchItem*>SwitchList;
+	std::vector<int> SwitchArea;
 };
 
 class PanelSwitches {
 
 public:
-	PanelSwitches() { PanelID = 0; RowList = 0; Realism = 0; lastexecutedtime=MINUS_INFINITY;};
+	PanelSwitches() { PanelID = 0; RowList = 0; lastexecutedtime=MINUS_INFINITY;};
 	bool CheckMouseClick(int id, int event, int mx, int my);
 	bool DrawRow(int id, SURFHANDLE DrawSurface, bool FlashOn);
 	void AddRow(SwitchRow *s) { s->SetNext(RowList); RowList = s; };
 	void Init(int id, VESSEL *v, SoundLib *s, PanelSwitchListener *l) { PanelID = id; RowList = 0; vessel = v; soundlib = s; listener = l; };
-	void SetRealism(int r) { Realism = r; };
 	void timestep(double missionTime);
 
 	///
@@ -1293,6 +1688,7 @@ public:
 
 	int GetState(const char *n);
 	bool SetState(const char *n, int value, bool guard = false, bool hold = false);
+	void SetFailedState(const char *n, bool fail, int fail_state = 0);
 	bool GetFailedState(const char *n);
 	bool GetFlashing(const char *n);
 
@@ -1302,10 +1698,9 @@ protected:
 	PanelSwitchListener *listener;
 	int	PanelID;
 	SwitchRow *RowList;
-	int Realism;
 	double lastexecutedtime;
 
-	friend class ToggleSwitch;
+	friend class TwoPositionSwitch;
 	friend class ThreePosSwitch;
 	friend class FivePosSwitch;
 	friend class PushSwitch;
@@ -1317,6 +1712,8 @@ protected:
 	friend class ThumbwheelSwitch;
 	friend class CircuitBrakerSwitch;
 	friend class HandcontrollerSwitch;
+	friend class MeterSwitch;
+	friend class ContinuousSwitch;
 };
 
 
@@ -1342,13 +1739,23 @@ protected:
 ///
 class RoundMeter : public MeterSwitch {
 public:
-	void Init(HPEN p0, HPEN p1, SwitchRow &row);
-
+	RoundMeter();
+	virtual ~RoundMeter();
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row);
+	void DefineVCAnimations(UINT vc_idx);
+	void SetRotationRange(const double range);
+	virtual void OnPostStep(double SimT, double DeltaT, double MJD);
+	
 protected:
-	HPEN Pen0;
-	HPEN Pen1;
+	oapi::Pen *Pen0;
+	oapi::Pen *Pen1;
 
 	void DrawNeedle (SURFHANDLE surf, int x, int y, double rad, double angle);
+	void DrawNeedle2(SURFHANDLE surf, int x, int y, double rad_1, double rad_2, double angle);
+
+	const double GetRotationRange() const;
+	double RotationRange;
+	MGROUP_ROTATE* pswitchrot;
 };
 
 ///
@@ -1373,7 +1780,7 @@ public:
 	///
 	/// \brief Initialise the meter.
 	///
-	void Init(HPEN p0, HPEN p1, SwitchRow &row, e_object *dcindicatorswitch);
+	void Init(oapi::Pen *p0, oapi::Pen *p1, SwitchRow &row, e_object *dcindicatorswitch);
 
 	///
 	/// \brief Actually draw the switch.
@@ -1427,7 +1834,7 @@ public:
 	/// \param vMin Angle of meter at minimum voltage.
 	/// \param vMax Angle of meter at maximum voltage.
 	///
-	DCVoltMeter(double minVal, double maxVal, double vMin = 202.5, double vMax = (-22.5));
+	DCVoltMeter(double minVal, double maxVal, double vMin = 219.6, double vMax = (-39.6));
 
 	///
 	/// \brief Query the voltage.
@@ -1455,7 +1862,7 @@ public:
 	/// \param vMin Angle of meter at minimum current.
 	/// \param vMax Angle of meter at maximum current.
 	///
-	DCAmpMeter(double minVal, double maxVal, double vMin = 202.5, double vMax = (-22.5));
+	DCAmpMeter(double minVal, double maxVal, double vMin = 210.0, double vMax = (-30.0));
 
 	///
 	/// \brief Query the voltage.
@@ -1482,7 +1889,7 @@ public:
 	/// \param vMin Angle of meter at minimum voltage.
 	/// \param vMax Angle of meter at maximum voltage.
 	///
-	ACVoltMeter(double minVal, double maxVal, double vMin = 202.5, double vMax = (-22.5));
+	ACVoltMeter(double minVal, double maxVal, double vMin = 222.0, double vMax = (-42.0));
 
 	///
 	/// \brief Query the voltage.
@@ -1494,6 +1901,30 @@ public:
 class DSKYPushSwitch: public PushSwitch {
 protected:
 	virtual void DoDrawSwitch(SURFHANDLE DrawSurface);
+};
+
+// Variable voltage transformer using a rotational switch as control
+class RotVariableVoltageTransformer : public VariableVoltageTransformer
+{
+public:
+	RotVariableVoltageTransformer(char* i_name, double MinVolt, double MaxVolt, bool DCAC = false);
+	virtual void Init(ContinuousSwitch* rot);
+
+	double GetValue();
+protected:
+	ContinuousSwitch* rotary;
+};
+
+// Variable voltage transformer using a rotational switch as control and a toggle switch as override
+class RotVoltageTransformerOverride : public RotVariableVoltageTransformer
+{
+public:
+	RotVoltageTransformerOverride(char* i_name, double MinVolt, double MaxVolt, bool DCAC = false);
+	void Init(ContinuousSwitch* rot, ToggleSwitch* ovrdsw);
+
+	void UpdateFlow(double dt);
+protected:
+	ToggleSwitch* OverrideSwitch;
 };
 
 ///
@@ -1530,4 +1961,54 @@ public:
 		(*obj_ptr.*func_ptr)(s);
 	}
 };
-#endif
+
+class BasicPanel
+{
+public:
+	BasicPanel() {}
+	virtual ~BasicPanel() {}
+	virtual void Register(PanelSwitchScenarioHandler *PSH) = 0;
+};
+
+class PanelGroup
+{
+public:
+	PanelGroup() {}
+	virtual ~PanelGroup();
+
+	virtual bool AddPanel(BasicPanel* pPanel, PanelSwitchScenarioHandler *PSH);
+private:
+	std::vector<BasicPanel*> panels;
+};
+
+//Class for generating the pointing arrow and circle in the Virtual Cockpit for checklist items
+class VCPointingArrow
+{
+public:
+	VCPointingArrow();
+	~VCPointingArrow();
+
+	void Init(VESSEL* v);
+
+	void Timestep(int PointingArrowidx, DEVMESHHANDLE hArrowMesh, const VECTOR3& ofs, const VECTOR3& activeSwitchPos);
+protected:
+	bool first;
+	MESHGROUP* arrow_group;
+	int arrowVertsCnt, circleVertsCnt;
+	VECTOR3* arrowData;
+	MESHGROUP* circle_group;
+	GROUPREQUESTSPEC arrow_grp, circle_grp;
+	VECTOR3* circleData;
+	VECTOR3* circleDataOrig;
+	double rotationangle, rad, cos_a, sin_a;
+	VECTOR3 camPosGlobal, camPos, camDir, globVesselPos, camPointing;
+	VECTOR3 arrowCurPos, circleCurPos;
+	VECTOR3 pointing_dir;
+	VECTOR3 rot_axis, circle_dir, rot_axis_circle, final_vertex;
+	double dot, angle;
+	MATRIX3 rotation, rotation_circle;
+	double dot_circle, angle_circle;
+	GROUPEDITSPEC ges;
+
+	VESSEL* vessel;
+};

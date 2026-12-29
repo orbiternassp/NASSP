@@ -24,21 +24,18 @@
 
 // This is an abbreviated ST-124 IMU for the launch vehicle's use.
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
-#include <stdio.h>
-#include <math.h>
-#include "soundlib.h"
-
-#include "nasspdefs.h"
-#include "LVIMU.h"
 #include "papi.h"
+#include "iu.h"
+#include "LVIMU.h"
 
-LVIMU::LVIMU()
-
+LVIMU::LVIMU(IU *iu)
 {
 	Init();
+
+	OurVessel = iu;
 }
 
 LVIMU::~LVIMU()
@@ -55,6 +52,7 @@ void LVIMU::Init()
 	Caged = false;
 	ZeroIMUCDUFlag = false;
 	CoarseAlignEnableFlag = false;
+	Failed = false;
 	
 	RemainingPIPA.X = 0;
 	RemainingPIPA.Y = 0;
@@ -64,26 +62,9 @@ void LVIMU::Init()
 	Gimbal.Y = 0;
 	Gimbal.Z = 0;
 
-	Orbiter.Attitude.X = 0;
-	Orbiter.Attitude.Y = 0;
-	Orbiter.Attitude.Z = 0;
-
-	Orbiter.LastAttitude.X = 0;
-	Orbiter.LastAttitude.Y = 0;
-	Orbiter.LastAttitude.Z = 0;
-
-	Orbiter.AttitudeReference.m11 = 0;
-	Orbiter.AttitudeReference.m12 = 0;
-	Orbiter.AttitudeReference.m13 = 0;
-	Orbiter.AttitudeReference.m21 = 0;
-	Orbiter.AttitudeReference.m22 = 0;
-	Orbiter.AttitudeReference.m23 = 0;
-	Orbiter.AttitudeReference.m31 = 0;
-	Orbiter.AttitudeReference.m32 = 0;
-	Orbiter.AttitudeReference.m33 = 0;
-
-	LastWeightAcceleration = _V(0, 0, 0);
-	LastGlobalVel = _V(0, 0, 0);
+	Orbiter.Attitude_v2g = _M(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+	Orbiter.Attitude_g2v = _M(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
+	Orbiter.AttitudeReference = _M(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);
 
 	OurVessel = 0;
 
@@ -95,7 +76,7 @@ void LVIMU::Init()
 	CDURegisters[LVRegPIPAZ]=0;
 
 	ZeroIMUCDUs();
-	LastTime = -1;
+	LastTime = 0;
 }
 
 bool LVIMU::IsCaged()
@@ -114,6 +95,17 @@ void LVIMU::SetCaged(bool val)
 			ZeroIMUCDUs();
 		}
 	}
+}
+
+bool LVIMU::IsFailed()
+
+{
+	return Failed;
+}
+
+void LVIMU::SetFailed()
+{
+	Failed = true;
 }
 
 //
@@ -147,7 +139,7 @@ bool LVIMU::IsPowered()
 }
 
 
-void LVIMU::Timestep(double simt) 
+void LVIMU::Timestep(double mjd)
 
 {
 	double deltaTime, pulses;
@@ -172,58 +164,24 @@ void LVIMU::Timestep(double simt)
 	}
 	
 	// fill OrbiterData
-	VESSELSTATUS vs;
-	OurVessel->GetStatus(vs);
-
-	Orbiter.Attitude.X = vs.arot.x;
-	Orbiter.Attitude.Y = vs.arot.y;
-	Orbiter.Attitude.Z = vs.arot.z;
-
-	// Vessel to Orbiter global transformation
-	MATRIX3	tinv = getRotationMatrixZ(-vs.arot.z);
-	tinv = mul(getRotationMatrixY(-vs.arot.y), tinv);
-	tinv = mul(getRotationMatrixX(-vs.arot.x), tinv);
+	OurVessel->GetLVCommandConnector()->GetRotationMatrix(Orbiter.Attitude_v2g);
+	Orbiter.Attitude_g2v.m11 = Orbiter.Attitude_v2g.m11;
+	Orbiter.Attitude_g2v.m12 = Orbiter.Attitude_v2g.m21;
+	Orbiter.Attitude_g2v.m13 = Orbiter.Attitude_v2g.m31;
+	Orbiter.Attitude_g2v.m21 = Orbiter.Attitude_v2g.m12;
+	Orbiter.Attitude_g2v.m22 = Orbiter.Attitude_v2g.m22;
+	Orbiter.Attitude_g2v.m23 = Orbiter.Attitude_v2g.m32;
+	Orbiter.Attitude_g2v.m31 = Orbiter.Attitude_v2g.m13;
+	Orbiter.Attitude_g2v.m32 = Orbiter.Attitude_v2g.m23;
+	Orbiter.Attitude_g2v.m33 = Orbiter.Attitude_v2g.m33;
 
 	if (!Initialized) {
 		SetOrbiterAttitudeReference();
-
-		// Get current weight vector in vessel coordinates
-		VECTOR3 w;
-		OurVessel->GetWeightVector(w);
-		// Transform to Orbiter global and calculate weight acceleration
-		w = mul(tinv, w) / OurVessel->GetMass();
-		LastWeightAcceleration = w;
-
-		OurVessel->GetGlobalVel(LastGlobalVel);
-
-		LastTime = simt;
+		LastTime = mjd;
 		Initialized = true;
 	} 
 	else {
-		deltaTime = (simt - LastTime);
-
-
-		// Calculate accelerations
-		VECTOR3 w, vel;
-		OurVessel->GetWeightVector(w);
-		// Transform to Orbiter global and calculate accelerations
-		w = mul(tinv, w) / OurVessel->GetMass();
-		OurVessel->GetGlobalVel(vel);
-		VECTOR3 dvel = (vel - LastGlobalVel) / deltaTime;
-
-		// Measurements with the 2006-P1 version showed that the average of the weight 
-		// vector of this and the last step match the force vector while in free fall
-		// The force vector matches the global velocity change of the last timestep exactly,
-		// but isn't used because GetForceVector isn't working while docked
-		VECTOR3 dw1 = w - dvel;
-		VECTOR3 dw2 = LastWeightAcceleration - dvel;	
-		VECTOR3 accel = -(dw1 + dw2) / 2.0;
-		LastWeightAcceleration = w;
-		LastGlobalVel = vel;
-
-		// orbiter earth rotation
-		// imuState->Orbiter.Y = imuState->Orbiter.Y + (deltaTime * TwoPI / 86164.09);		
-		// sprintf(oapiDebugString(), "accel x %.10f y %.10f z %.10f DT %f", accel.x, accel.y, accel.z, deltaTime);								
+		deltaTime = (mjd - LastTime)*86400.0;
 
 		// Process channel bits				
 		if (ZeroIMUCDUFlag) {
@@ -238,12 +196,9 @@ void LVIMU::Timestep(double simt)
 		else {
 			// Gimbals
 			MATRIX3 t = Orbiter.AttitudeReference;
-	  		t = mul(getRotationMatrixX(Orbiter.Attitude.X), t);
-	  		t = mul(getRotationMatrixY(Orbiter.Attitude.Y), t);
-	  		t = mul(getRotationMatrixZ(Orbiter.Attitude.Z), t);
-	  		
-	  		t = mul(getOrbiterLocalToNavigationBaseTransformation(), t);
-	  		
+			t = mul(Orbiter.Attitude_g2v, t);
+			t = mul(getOrbiterLocalToNavigationBaseTransformation(), t);
+
 			// calculate the new gimbal angles
 			VECTOR3 newAngles = getRotationAnglesXZY(t);
 
@@ -253,22 +208,17 @@ void LVIMU::Timestep(double simt)
 		  	DriveGimbalY(-newAngles.y - Gimbal.Y);
 		  	DriveGimbalZ(-newAngles.z - Gimbal.Z);
 
+			/*if (Failed)
+			{
+				double failang = 20.0*RAD*deltaTime;
+				Orbiter.AttitudeReference = mul(Orbiter.AttitudeReference, _M(1.0, 0.0, 0.0, 0.0, cos(failang), -sin(failang), 0.0, sin(failang), cos(failang)));
+			}*/
+
 			// PIPAs
+			VECTOR3 accel;
+			OurVessel->GetLVCommandConnector()->GetInertialAccel(accel);
+			accel = mul(Orbiter.Attitude_v2g, -accel);
 			accel = tmul(Orbiter.AttitudeReference, accel);
-			// sprintf(oapiDebugString(), "accel x %.10f y %.10f z %.10f DT %f", accel.x, accel.y, accel.z, deltaTime);								
-
-			// pulse PIPAs			
-			//pulses = RemainingPIPA.X + (accel.x * deltaTime / 0.0585);
-			//PulsePIPA(LVRegPIPAX, (int) pulses);
-			//RemainingPIPA.X = pulses - (int) pulses;
-			
-			//pulses = RemainingPIPA.Y + (accel.y * deltaTime / 0.0585);
-			//PulsePIPA(LVRegPIPAY, (int) pulses);
-			//RemainingPIPA.Y = pulses - (int) pulses;
-
-			//pulses = RemainingPIPA.Z + (accel.z * deltaTime / 0.0585);
-			//PulsePIPA(LVRegPIPAZ, (int) pulses);
-			//RemainingPIPA.Z = pulses - (int) pulses;			
 
 			pulses = (accel.x * deltaTime);
 			PulsePIPA(LVRegPIPAX, pulses);
@@ -279,7 +229,7 @@ void LVIMU::Timestep(double simt)
 			pulses = (accel.z * deltaTime);
 			PulsePIPA(LVRegPIPAZ, pulses);
 		}
-		LastTime = simt;
+		LastTime = mjd;
 	}	
 }
 
@@ -333,17 +283,17 @@ void LVIMU::DriveGimbal(int index, int RegCDU, double angle)
 	
 	OldGimbal = Gimbals[index];
 	Gimbals[index] += angle;
-	if (Gimbals[index] >= TWO_PI) {
-		Gimbals[index] -= TWO_PI;
+	if (Gimbals[index] >= PI2) {
+		Gimbals[index] -= PI2;
 	}
 	if (Gimbals[index] < 0) {
-		Gimbals[index] += TWO_PI;
+		Gimbals[index] += PI2;
 	}
 	delta = Gimbals[index] - OldGimbal;
 	if(delta > PI)
-		delta -= TWO_PI;
+		delta -= PI2;
 	if(delta < - PI)
-		delta += TWO_PI;
+		delta += PI2;
 	
 	// Gyro pulses to CDU pulses
 	pulses = (int)(((double)radToGyroPulses(Gimbals[index])) / 64.0);
@@ -389,14 +339,12 @@ void LVIMU::SetOrbiterAttitudeReference()
 	MATRIX3 t = getRotationMatrixY(-Gimbal.Y);
 	t = mul(getRotationMatrixZ(-Gimbal.Z), t);
 	t = mul(getRotationMatrixX(-Gimbal.X), t);
-	
+
 	// tranform to orbiter local coordinates
 	t = mul(getNavigationBaseToOrbiterLocalTransformation(), t);
-	
+
 	// tranform to orbiter global coordinates
-	t = mul(getRotationMatrixZ(-Orbiter.Attitude.Z), t);
-	t = mul(getRotationMatrixY(-Orbiter.Attitude.Y), t);
-	t = mul(getRotationMatrixX(-Orbiter.Attitude.X), t);
+	t = mul(Orbiter.Attitude_v2g, t);
 
 	// "Orbiter's REFSMMAT"
 	Orbiter.AttitudeReference = t;
@@ -430,6 +378,7 @@ typedef union
 		unsigned TurnedOn:1;
 		unsigned Initialized:1;
 		unsigned Caged:1;
+		unsigned Failed:1;
 	} u;
 	unsigned long word;
 } IMUState;
@@ -467,54 +416,6 @@ void LVIMU::LoadState(FILEHANDLE scn)
 			sscanf(line + 3, "%lf", &flt);
 			Gimbal.Z = flt;
 		}
-		else if (!strnicmp (line, "OAX", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.Attitude.X = flt;
-		}
-		else if (!strnicmp (line, "OAY", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.Attitude.Y = flt;
-		}
-		else if (!strnicmp (line, "OAZ", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.Attitude.Z = flt;
-		}
-		else if (!strnicmp (line, "LAX", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.LastAttitude.X = flt;
-		}
-		else if (!strnicmp (line, "LAY", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.LastAttitude.Y = flt;
-		}
-		else if (!strnicmp (line, "LAZ", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			Orbiter.LastAttitude.Z = flt;
-		}
-		else if (!strnicmp(line, "WLX", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastWeightAcceleration.x = flt;
-		}
-		else if (!strnicmp(line, "WLY", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastWeightAcceleration.y = flt;
-		}
-		else if (!strnicmp(line, "WLZ", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastWeightAcceleration.z = flt;
-		}
-		else if (!strnicmp (line, "VLX", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastGlobalVel.x = flt;
-		}
-		else if (!strnicmp (line, "VLY", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastGlobalVel.y = flt;
-		}
-		else if (!strnicmp (line, "VLZ", 3)) {
-			sscanf(line + 3, "%lf", &flt);
-			LastGlobalVel.z = flt;
-		}
 		else if (!strnicmp (line, "M11", 3)) {
 			sscanf(line + 3, "%lf", &flt);
 			Orbiter.AttitudeReference.m11 = flt;
@@ -551,7 +452,7 @@ void LVIMU::LoadState(FILEHANDLE scn)
 			sscanf(line + 3, "%lf", &flt);
 			Orbiter.AttitudeReference.m33 = flt;
 		}
-		else if (!strnicmp (line, "LTM", 3)) {
+		else if (!strnicmp(line, "MJD", 3)) {
 			sscanf(line + 3, "%lf", &flt);
 			LastTime = flt;
 		}
@@ -563,6 +464,7 @@ void LVIMU::LoadState(FILEHANDLE scn)
 			Initialized = (state.u.Initialized != 0);
 			TurnedOn = (state.u.TurnedOn != 0);
 			Caged = (state.u.Caged != 0);
+			Failed = (state.u.Failed != 0);
 		}
 	}
 }
@@ -578,18 +480,6 @@ void LVIMU::SaveState(FILEHANDLE scn)
 	papiWriteScenario_double(scn, "GMX", Gimbal.X);
 	papiWriteScenario_double(scn, "GMY", Gimbal.Y);
 	papiWriteScenario_double(scn, "GMZ", Gimbal.Z);
-	papiWriteScenario_double(scn, "OAX", Orbiter.Attitude.X);
-	papiWriteScenario_double(scn, "OAY", Orbiter.Attitude.Y);
-	papiWriteScenario_double(scn, "OAZ", Orbiter.Attitude.Z);
-	papiWriteScenario_double(scn, "LAX", Orbiter.LastAttitude.X);
-	papiWriteScenario_double(scn, "LAY", Orbiter.LastAttitude.Y);
-	papiWriteScenario_double(scn, "LAZ", Orbiter.LastAttitude.Z);
-	papiWriteScenario_double(scn, "WLX", LastWeightAcceleration.x);
-	papiWriteScenario_double(scn, "WLY", LastWeightAcceleration.y);
-	papiWriteScenario_double(scn, "WLZ", LastWeightAcceleration.z);
-	papiWriteScenario_double(scn, "VLX", LastGlobalVel.x);
-	papiWriteScenario_double(scn, "VLY", LastGlobalVel.y);
-	papiWriteScenario_double(scn, "VLZ", LastGlobalVel.z);
 	papiWriteScenario_double(scn, "M11", Orbiter.AttitudeReference.m11);
 	papiWriteScenario_double(scn, "M12", Orbiter.AttitudeReference.m12);
 	papiWriteScenario_double(scn, "M13", Orbiter.AttitudeReference.m13);
@@ -599,7 +489,7 @@ void LVIMU::SaveState(FILEHANDLE scn)
 	papiWriteScenario_double(scn, "M31", Orbiter.AttitudeReference.m31);
 	papiWriteScenario_double(scn, "M32", Orbiter.AttitudeReference.m32);
 	papiWriteScenario_double(scn, "M33", Orbiter.AttitudeReference.m33);
-	papiWriteScenario_double(scn, "LTM", LastTime);
+	papiWriteScenario_double(scn, "MJD", LastTime);
 
 	//
 	// Copy internal state to the structure.
@@ -612,6 +502,7 @@ void LVIMU::SaveState(FILEHANDLE scn)
 	state.u.TurnedOn = TurnedOn;
 	state.u.Initialized = Initialized;
 	state.u.Caged = Caged;
+	state.u.Failed = Failed;
 
 	oapiWriteScenario_int (scn, "STATE", state.word);
 
@@ -632,11 +523,11 @@ double LVIMU::radToDeg(double angle) {
 }
 
 double LVIMU::gyroPulsesToRad(int pulses) {
-	return (((double)pulses) * TWO_PI) / 2097152.0;
+	return (((double)pulses) * PI2) / 2097152.0;
 }
 
 int LVIMU::radToGyroPulses(double angle) {
-	return (int)((angle * 2097152.0) / TWO_PI);
+	return (int)((angle * 2097152.0) / PI2);
 }
 
 MATRIX3 LVIMU::getRotationMatrixX(double angle) {
@@ -770,7 +661,7 @@ LVRG::LVRG() {
 	rates = _V(0,0,0);
 }
 
-void LVRG::Init(VESSEL *v) {
+void LVRG::Init(IUToLVCommandConnector *v) {
 	// Initialize
 	sat = v;
 }

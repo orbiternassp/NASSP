@@ -133,7 +133,7 @@
   *	
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include "stdio.h"
@@ -148,15 +148,21 @@
 
 #include "nasspdefs.h"
 
+#include <algorithm>
+
 static char TwoSpace[] = "  ";
 static char SixSpace[] = "      ";
 
 static int SegmentCount[] = {6, 2, 5, 5, 4, 5, 6, 3, 7, 5 };
 
-DSKY::DSKY(SoundLib &s, ApolloGuidance &computer, int IOChannel) : soundlib(s), agc(computer)
+DSKY::DSKY(SoundLib &s, ApolloGuidance &computer, PanelSDK& p, int IOChannel) : soundlib(s), agc(computer),
+Variable_250VAC_Output("Variable 250VAC DSKY Transformer", 0.0, 250.0, true)
 
 {
 	DimmerRotationalSwitch = NULL;
+	IntegralPower = NULL;
+	StatusPower = NULL;
+	SegmentPower = NULL;
 	Reset();
 	ResetKeyDown();
 	KeyCodeIOChannel = IOChannel;
@@ -174,14 +180,12 @@ void DSKY::Reset()
 	TempLight = false;
 	GimbalLockLight = false;
 	ProgLight = false;
-	if(agc.Yaagc && agc.vagc.VoltageAlarm != 0){
-		RestartLight = true;
-	}else{
-		RestartLight = false;
-	}
+	RestartLight = false;
 	TrackerLight = false;
 	VelLight = false;
 	AltLight = false;
+	NoDAPLight = false;
+	PrioDispLight = false;
 
 	LightsLit = 0;
 	SegmentsLit = 0;
@@ -195,43 +199,61 @@ void DSKY::Reset()
 
 	VerbFlashing = false;
 	NounFlashing = false;
+	ELOff = false;
 
-	FlashOn = true;
-
-	//
-	// LastFlashTime needs to be set a long way back in the past so
-	// that it will flash the digits prior to launch.
-	//
-
-	LastFlashTime = MINUS_INFINITY;
+	DSKYOutEnabled = false;
+	strcpy(DSKYOutIp, "127.0.0.1");
+	DSKYOutPort = 3002;
 }
 
 DSKY::~DSKY()
 
 {
-	//
-	// Nothing for now.
-	//
+	closesocket(clientSock);
+	WSACleanup();
 }
 
-void DSKY::Init(e_object *powered, RotationalSwitch *dimmer)
+void DSKY::Init(
+	e_object *statuslightpower,
+	e_object *segmentlightpower,
+	ContinuousRotationalSwitch *dimmer,
+	e_object *integralsource
+)
 
 {
-	WireTo(powered);
+	StatusPower = statuslightpower;
+	SegmentPower = segmentlightpower;
 	DimmerRotationalSwitch = dimmer;
+	IntegralPower = integralsource;
+
+	// DSKY segment light transformer
+	Variable_250VAC_Output.Init(DimmerRotationalSwitch);
+	Variable_250VAC_Output.WireTo(SegmentPower);
+
 	Reset();
 	FirstTimeStep = true;
 }
 
-bool DSKY::IsPowered() {
-	if (Voltage() < SP_MIN_ACVOLTAGE){ return false; }
+bool DSKY::IsStatusPowered() {
+	if (StatusPower->Voltage() < 1.8) { return false; }
 
-	if (DimmerRotationalSwitch != NULL) {
-		if (DimmerRotationalSwitch->GetState() == 0) {
-			return false;
-		}
-	}
 	return true;
+}
+
+bool DSKY::IsSegmentPowered() {
+	if (Variable_250VAC_Output.Voltage() < 20.0) { return false; }
+
+	return true;
+}
+
+double DSKY::GetSegmentOutput()  //Provides scaling for VC lighting and external devices, visible voltage about 30 VAC based on testing and seeing it start at 28 and fully visible at 36
+{
+	return (std::max)(0.0, ((Variable_250VAC_Output.Voltage() - 30.0) / 220.0));
+}
+
+double DSKY::GetIntegralOutput()  //Provides scaling for external devices, visible voltage about 30 VAC based on testing and seeing it start at 28 and fully visible at 36
+{
+	return (std::max)(0.0, ((IntegralPower->Voltage() - 30.0) / 85.0));
 }
 
 void DSKY::Timestep(double simt)
@@ -240,74 +262,137 @@ void DSKY::Timestep(double simt)
 	if(FirstTimeStep)
 	{
 		FirstTimeStep = false;
-	    soundlib.LoadSound(Sclick, BUTTON_SOUND);
+		soundlib.LoadSound(Sclick, BUTTON_SOUND);
+		FILEHANDLE DSKYOutConfig = oapiOpenFile("ProjectApollo\\DSKYOut.cfg", FILE_IN_ZEROONFAIL, CONFIG);
+		if (DSKYOutConfig) {
+			oapiReadItem_bool(DSKYOutConfig, "ENABLED", DSKYOutEnabled);
+			oapiReadItem_string(DSKYOutConfig, "IP", DSKYOutIp);
+			oapiReadItem_int(DSKYOutConfig, "DSKYPORT", DSKYOutPort);
+
+			//Set up network stuff
+			WSAStartup(0x0202, &wsaData);
+			serverAddr.sin_family = AF_INET;
+			serverAddr.sin_addr.s_addr = inet_addr(DSKYOutIp);
+			serverAddr.sin_port = htons((u_short)DSKYOutPort);
+			clientSock = socket(PF_INET, SOCK_DGRAM, 0);
+			
+			// Set socket as nonblocking
+			int iMode = 1; // 0 = BLOCKING, 1 = NONBLOCKING
+			if(ioctlsocket(clientSock, FIONBIO, (u_long FAR*) &iMode) != 0){
+				closesocket(clientSock);
+				WSACleanup();
+			}
+		}
+		oapiCloseFile(DSKYOutConfig, FILE_IN_ZEROONFAIL);
 	}
+	if(DSKYOutEnabled){
+		char buffer[512];
+		int recvLen = recv(clientSock, buffer, sizeof(buffer) - 1, 0);
 
-	//
-	// Flash counter. For simplicity we'll always update
-	// this even though nothing may be flashing.
-	//
+		if (recvLen != SOCKET_ERROR) {
+			buffer[recvLen] = '\0';  // Null-terminate the received data
+			
+			if (strcmp(buffer, "v") == 0) {
+				this->VerbPressed();
+			} else if (strcmp(buffer, "n") == 0) {
+				this->NounPressed();
+			} else if (strcmp(buffer, "+") == 0) {
+				this->PlusPressed();
+			} else if (strcmp(buffer, "-") == 0) {
+				this->MinusPressed();
+			} else if (strcmp(buffer, "0") == 0) {
+				this->NumberPressed(0);
+			} else if (strcmp(buffer, "1") == 0) {
+				this->NumberPressed(1);
+			} else if (strcmp(buffer, "2") == 0) {
+				this->NumberPressed(2);
+			} else if (strcmp(buffer, "3") == 0) {
+				this->NumberPressed(3);
+			} else if (strcmp(buffer, "4") == 0) {
+				this->NumberPressed(4);
+			} else if (strcmp(buffer, "5") == 0) {
+				this->NumberPressed(5);
+			} else if (strcmp(buffer, "6") == 0) {
+				this->NumberPressed(6);
+			} else if (strcmp(buffer, "7") == 0) {
+				this->NumberPressed(7);
+			} else if (strcmp(buffer, "8") == 0) {
+				this->NumberPressed(8);
+			} else if (strcmp(buffer, "9") == 0) {
+				this->NumberPressed(9);
+			} else if (strcmp(buffer, "c") == 0) {
+				this->ClearPressed();
+			} else if (strcmp(buffer, "p") == 0) {
+				this->ProceedPressed();
+			} else if (strcmp(buffer, "o") == 0) {
+				this->ProceedReleased();
+			} else if (strcmp(buffer, "k") == 0) {
+				this->KeyRel();
+			} else if (strcmp(buffer, "e") == 0) {
+				this->EnterPressed();
+			} else if (strcmp(buffer, "r") == 0) {
+				this->ResetPressed();
+			}
 
-	if (simt > (LastFlashTime + 0.5)) {
-		LastFlashTime = simt;
-		FlashOn = !FlashOn;
+			//sprintf(oapiDebugString(), buffer);
+		}
 	}
 }
 
 void DSKY::SystemTimestep(double simdt)
-
 {
-	if (!IsPowered()){ return; }
-	//
-	// The DSKY power consumption is a little bit hard to figure out. According 
-	// to the Systems Handbook the complete interior lightning draws about 30W, so
-	// we assume one DSKY draws 10W max, for now. We DO NOT rely on the render code to
-	// track the number of lights that are lit, because during pause the still called render 
-	// code causes wrong power loads
-	//
+	if (IsStatusPowered())
+	{
+		//
+		// Check the lights.
+		//
 
-	//
-	// Check the lights.
-	//
+		LightsLit = 0;
+		if (UplinkLit()) LightsLit++;
+		if (NoAttLit()) LightsLit++;
+		if (StbyLit()) LightsLit++;
+		if (KbRelLit()) LightsLit++;
+		if (OprErrLit()) LightsLit++;
+		if (TempLit()) LightsLit++;
+		if (GimbalLockLit()) LightsLit++;
+		if (ProgLit()) LightsLit++;
+		if (RestartLit()) LightsLit++;
+		if (TrackerLit()) LightsLit++;
 
-	LightsLit = 0;
-	if (UplinkLit()) LightsLit++;
-	if (NoAttLit()) LightsLit++;
-	if (StbyLit()) LightsLit++;
-	if (KbRelLit() && FlashOn) LightsLit++;
-	if (OprErrLit() && FlashOn) LightsLit++;
-	if (TempLit()) LightsLit++;
-	if (GimbalLockLit()) LightsLit++;
-	if (ProgLit()) LightsLit++;
-	if (RestartLit()) LightsLit++;
-	if (TrackerLit()) LightsLit++;
+		// 10 lights with together max. 6W, 
+		StatusPower->DrawPower((StatusPower->Voltage() / 5.0) * (LightsLit * 0.6));
+	}
 
-	//
-	// Check the segments
-	//
+	if (IsSegmentPowered())
+	{
+		//
+		// Check the segments
+		//
 
-	SegmentsLit = 6;
-	if (CompActy) 
-		SegmentsLit += 4;
+		SegmentsLit = 6;
+		if (CompActy)
+			SegmentsLit += 4;
 
-	SegmentsLit += TwoDigitDisplaySegmentsLit(Prog, false);
-	SegmentsLit += TwoDigitDisplaySegmentsLit(Verb, VerbFlashing);
-	SegmentsLit += TwoDigitDisplaySegmentsLit(Noun, NounFlashing);
+		SegmentsLit += TwoDigitDisplaySegmentsLit(Prog, false, ELOff);
+		SegmentsLit += TwoDigitDisplaySegmentsLit(Verb, VerbFlashing, ELOff);
+		SegmentsLit += TwoDigitDisplaySegmentsLit(Noun, NounFlashing, ELOff);
 
-	SegmentsLit += SixDigitDisplaySegmentsLit(R1);
-	SegmentsLit += SixDigitDisplaySegmentsLit(R2);
-	SegmentsLit += SixDigitDisplaySegmentsLit(R3);
+		SegmentsLit += SixDigitDisplaySegmentsLit(R1, ELOff);
+		SegmentsLit += SixDigitDisplaySegmentsLit(R2, ELOff);
+		SegmentsLit += SixDigitDisplaySegmentsLit(R3, ELOff);
 
-	// 10 lights with together max. 6W, 184 segments with together max. 4W  
-	DrawPower((LightsLit * 0.6) + (SegmentsLit * 0.022));
+		// 184 segments with together max. 4W  
+		SegmentPower->DrawPower((Variable_250VAC_Output.Voltage() / 250.0) * (SegmentsLit * 0.022));
+	}
 
 	//sprintf(oapiDebugString(), "DSKY %f", (LightsLit * 0.6) + (SegmentsLit * 0.022));
+	//sprintf(oapiDebugString(), "DSKY Volts: %.1lf, Segment Volts: %.1lf, Segment Output: %.1lf", SegmentPower->Voltage(), Variable_250VAC_Output.Voltage(), GetSegmentOutput());
 }
 
 void DSKY::KeyClick()
 
 {
-	Sclick.play(NOLOOP, 255);
+	Sclick.play(NOLOOP);
 }
 
 void DSKY::SendKeyCode(int val)
@@ -328,7 +413,6 @@ void DSKY::VerbPressed()
 {
 	KeyClick();
 
-	VerbFlashing = false;
 	SendKeyCode(17);
 }
 
@@ -337,7 +421,6 @@ void DSKY::NounPressed()
 {	
 	KeyClick();
 
-	NounFlashing = false;
 	SendKeyCode(31);
 }
 
@@ -369,7 +452,7 @@ void DSKY::MinusPressed()
 	SendKeyCode(27);
 }
 
-void DSKY::ProgPressed()
+void DSKY::ProceedPressed()
 
 {
 	KeyClick();
@@ -377,7 +460,7 @@ void DSKY::ProgPressed()
 	agc.SetInputChannelBit(032, Proceed, true);
 }
 
-void DSKY::ProgReleased()
+void DSKY::ProceedReleased()
 
 {
 	agc.SetInputChannelBit(032, Proceed, false);
@@ -388,15 +471,6 @@ void DSKY::ResetPressed()
 {
 	KeyClick();
 	SendKeyCode(18);
-
-	// DS20061225 If the RESTART light is lit, this resets it externally to the AGC program. CSM 104 SYS HBK pg 399
-	if (RestartLit()) {
-		ClearRestart(); 
-	}
-
-	if(agc.Yaagc && agc.vagc.VoltageAlarm != 0){
-		agc.vagc.VoltageAlarm = 0;
-	}
 }
 
 void DSKY::NumberPressed(int n)
@@ -453,65 +527,70 @@ char DSKY::ValueChar(unsigned val)
 void DSKY::ProcessChannel13(ChannelValue val)
 
 {
-
-
-	/// \todo Standby light with PRO key?
-	if (val[EnableStandby] || val[TestAlarms])
-	{
-		SetStby(true);
-	}
-	else
-	{
-		SetStby(false);
-	}
-
-	/// \todo Other conditions restart light
-	if (val[TestAlarms] || (agc.Yaagc && agc.vagc.VoltageAlarm != 0))
-	{
-		SetRestart(true);
-	}
-	else
-	{
-		SetRestart(false);
-	}
+	//Handled by Channel 163 now
 }
 
-void DSKY::DSKYLightBlt(SURFHANDLE surf, SURFHANDLE lights, int dstx, int dsty, bool lit, int xOffset, int yOffset)
+void DSKY::DSKYLightBlt(SURFHANDLE surf, SURFHANDLE lights, int dstx, int dsty, bool lit, int xOffset, int yOffset, int TexMul)
 
 {
 	if (lit) {
-		oapiBlt(surf, lights, dstx + xOffset, dsty + yOffset, dstx + 101, dsty + 0, 49, 23);
+		oapiBlt(surf, lights, dstx + xOffset, dsty + yOffset, dstx + 101*TexMul, dsty + 0, 49*TexMul, 23*TexMul);
 	}
 	else {
-		oapiBlt(surf, lights, dstx + xOffset, dsty + yOffset, dstx + 0, dsty + 0, 49, 23);
+		oapiBlt(surf, lights, dstx + xOffset, dsty + yOffset, dstx + 0, dsty + 0, 49*TexMul, 23*TexMul);
 	}
 }
 
-void DSKY::RenderLights(SURFHANDLE surf, SURFHANDLE lights, int xOffset, int yOffset, bool hasAltVel)
+void DSKY::RenderLights(SURFHANDLE surf, SURFHANDLE lights, int xOffset, int yOffset, bool hasAltVel, bool hasDAPPrioDisp, int TexMul)
 
 {
-	if (!IsPowered())
+	if (!IsStatusPowered())
+	{
+		if (hasAltVel) {
+			DSKYLightBlt(surf, lights, 52*TexMul, 121*TexMul, false, xOffset, yOffset, TexMul);
+			DSKYLightBlt(surf, lights, 52*TexMul, 144*TexMul, false, xOffset, yOffset, TexMul);
+
+			if (!hasDAPPrioDisp) {
+				oapiBlt(surf, lights, 0, 121 * TexMul, 0, 169 * TexMul, 49 * TexMul, 46 * TexMul);
+			}
+		}
+
+		if (hasDAPPrioDisp) {
+			DSKYLightBlt(surf, lights, 0, 121*TexMul, false, xOffset, yOffset, TexMul);
+			DSKYLightBlt(surf, lights, 0, 144*TexMul, false, xOffset, yOffset, TexMul);
+		}
+
 		return;
+	}
 
 	//
 	// Check the lights.
 	//
 
-	DSKYLightBlt(surf, lights, 0, 0,  UplinkLit(), xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 0, 25, NoAttLit(), xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 0, 49, StbyLit(), xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 0, 73, KbRelLit() && FlashOn, xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 0, 97, OprErrLit() && FlashOn, xOffset, yOffset);
+	DSKYLightBlt(surf, lights, 0, 0,  UplinkLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 0, 25*TexMul, NoAttLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 0, 49*TexMul, StbyLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 0, 73*TexMul, KbRelLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 0, 97*TexMul, OprErrLit(), xOffset, yOffset, TexMul);
 
-	DSKYLightBlt(surf, lights, 52, 0,  TempLit(), xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 52, 25, GimbalLockLit(), xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 52, 49, ProgLit(), xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 52, 73, RestartLit(), xOffset, yOffset);
-	DSKYLightBlt(surf, lights, 52, 97, TrackerLit(), xOffset, yOffset);
+	DSKYLightBlt(surf, lights, 52*TexMul, 0,  TempLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 52*TexMul, 25*TexMul, GimbalLockLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 52*TexMul, 49*TexMul, ProgLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 52*TexMul, 73*TexMul, RestartLit(), xOffset, yOffset, TexMul);
+	DSKYLightBlt(surf, lights, 52*TexMul, 97*TexMul, TrackerLit(), xOffset, yOffset, TexMul);
 
 	if (hasAltVel) {
-		DSKYLightBlt(surf, lights, 52, 121, AltLit(), xOffset, yOffset);
-		DSKYLightBlt(surf, lights, 52, 144, VelLit(), xOffset, yOffset);
+		DSKYLightBlt(surf, lights, 52*TexMul, 121*TexMul, AltLit(), xOffset, yOffset, TexMul);
+		DSKYLightBlt(surf, lights, 52*TexMul, 144*TexMul, VelLit(), xOffset, yOffset, TexMul);
+
+		if (!hasDAPPrioDisp) {
+				oapiBlt(surf, lights, 0, 121 * TexMul, 0, 169 * TexMul, 49 * TexMul, 46 * TexMul);
+		}
+	}
+
+	if (hasDAPPrioDisp) {
+		DSKYLightBlt(surf, lights, 0, 121*TexMul, PrioDispLit(), xOffset, yOffset, TexMul);
+		DSKYLightBlt(surf, lights, 0, 144*TexMul, NoDAPLit(), xOffset, yOffset, TexMul);
 	}
 }
 
@@ -602,7 +681,7 @@ void DSKY::ProcessKeyPress(int mx, int my)
 		}
 		if (my > 41 && my < 79) {
 			KeyDown_Prog = true;
-			ProgPressed();
+			ProceedPressed();
 		}
 		if (my > 81 && my < 119) {
 			KeyDown_KeyRel = true;
@@ -629,7 +708,7 @@ void DSKY::ProcessKeyRelease(int mx, int my)
 {
 	if (mx > 2+5*41 && mx < 39+5*41) {
 		if (my > 41 && my < 79) {
-			ProgReleased();
+			ProceedReleased();
 		}
 	}
 	else {
@@ -665,31 +744,36 @@ void DSKY::ResetKeyDown()
 	KeyDown_Reset = false;
 }
 
-void DSKY::RenderTwoDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str, bool Flash)
+void DSKY::RenderTwoDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str, bool Flash, bool Off, int TexMul)
 
 {
+	const int DigitWidth = 17*TexMul;
+	const int DigitHeight = 19*TexMul;
+	dstx *= TexMul;
+	dsty *= TexMul;
+
 	int Curdigit;
 
-	if (Flash && !FlashOn)
+	if (Flash || Off)
 		return;
 
 	if (Str[0] >= '0' && Str[0] <= '9') {
 		Curdigit = Str[0] - '0';
-		oapiBlt(surf,digits,dstx,dsty,16*Curdigit,0,16,19);
+		oapiBlt(surf, digits, dstx, dsty, DigitWidth * Curdigit, 0, DigitWidth, DigitHeight);
 	}
 
 	if (Str[1] >= '0' && Str[1] <= '9') {
 		Curdigit = Str[1] - '0';
-		oapiBlt(surf,digits,dstx+16,dsty,16*Curdigit,0,16,19);
+		oapiBlt(surf, digits, dstx + DigitWidth, dsty, DigitWidth * Curdigit, 0, DigitWidth, DigitHeight);
 	}
 }
 
-int DSKY::TwoDigitDisplaySegmentsLit(char *Str, bool Flash)
+int DSKY::TwoDigitDisplaySegmentsLit(char *Str, bool Flash, bool Off)
 
 {
 	int Curdigit, s = 0;
 
-	if (Flash && !FlashOn)
+	if (Flash || Off)
 		return s;
 
 	if (Str[0] >= '0' && Str[0] <= '9') {
@@ -704,23 +788,31 @@ int DSKY::TwoDigitDisplaySegmentsLit(char *Str, bool Flash)
 	return s;
 }
 
-void DSKY::RenderSixDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str)
+void DSKY::RenderSixDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str, bool Off, int TexMul)
 
 {
+	const int DigitWidth = 17*TexMul;
+	const int DigitHeight = 19*TexMul;
+	dstx *= TexMul;
+	dsty *= TexMul;
+
 	int	Curdigit;
 	int i;
 
+	if (Off)
+		return;
+
 	if (Str[0] == '-') {
-		oapiBlt(surf,digits,dstx,dsty,161,0,10,19);
+		oapiBlt(surf, digits, dstx, dsty, 10 * DigitWidth, 0, DigitWidth, DigitHeight);
 	}
 	else if (Str[0] == '+') {
-		oapiBlt(surf,digits,dstx,dsty,174,0,12,19);
+		oapiBlt(surf, digits, dstx, dsty, 11 * DigitWidth, 0, DigitWidth, DigitHeight);
 	}
 
 	for (i = 1; i < 6; i++) {
 		if (Str[i] >= '0' && Str[i] <= '9') {
 			Curdigit = Str[i] - '0';
-			oapiBlt(surf, digits, dstx + (16*i), dsty, 16*Curdigit, 0, 16,19);
+			oapiBlt(surf, digits, dstx + (DigitWidth * i) - 1, dsty, DigitWidth * Curdigit, 0, DigitWidth, DigitHeight);	// Offset digits slightly closer to the plus/minus sign like a real DSKY, also helps with centering
 		}
 		else {
 //			oapiBlt(surf, digits, dstx + (10*i), dsty, 440, 6, 10, 15);
@@ -728,11 +820,14 @@ void DSKY::RenderSixDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, i
 	}
 }
 
-int DSKY::SixDigitDisplaySegmentsLit(char *Str)
+int DSKY::SixDigitDisplaySegmentsLit(char *Str, bool Off)
 
 {
 	int	Curdigit;
 	int i, s = 0;
+
+	if (Off)
+		return s;
 
 	if (Str[0] == '-') 
 		s += 1;
@@ -748,39 +843,42 @@ int DSKY::SixDigitDisplaySegmentsLit(char *Str)
 	return s;
 }
 
-void DSKY::RenderData(SURFHANDLE surf, SURFHANDLE digits, SURFHANDLE disp, int xOffset, int yOffset)
+void DSKY::RenderData(SURFHANDLE surf, SURFHANDLE digits, SURFHANDLE disp, int xOffset, int yOffset, int TexMul)
 
 {
-	if (!IsPowered())
+	xOffset *= TexMul;
+	yOffset *= TexMul;
+
+	if (!IsSegmentPowered() || ELOff)
 		return;
 
-	oapiBlt(surf, disp, 66 + xOffset,   3 + yOffset, 35,  0, 35, 10, SURF_PREDEF_CK);
-	oapiBlt(surf, disp, 66 + xOffset,  38 + yOffset, 35, 10, 35, 10, SURF_PREDEF_CK);
-	oapiBlt(surf, disp,  6 + xOffset,  38 + yOffset, 35, 20, 35, 10, SURF_PREDEF_CK);
+	oapiBlt(surf, disp, 66*TexMul + xOffset,   3*TexMul + yOffset, 35*TexMul,  0, 35*TexMul, 10*TexMul, SURF_PREDEF_CK);
+	oapiBlt(surf, disp, 66*TexMul + xOffset,  38*TexMul + yOffset, 35*TexMul, 10*TexMul, 35*TexMul, 10*TexMul, SURF_PREDEF_CK);
+	oapiBlt(surf, disp,  6*TexMul + xOffset,  38*TexMul + yOffset, 35*TexMul, 20*TexMul, 35*TexMul, 10*TexMul, SURF_PREDEF_CK);
 
-	oapiBlt(surf, disp,  8 + xOffset,  73 + yOffset,  0, 32, 89,  4, SURF_PREDEF_CK);
-	oapiBlt(surf, disp,  8 + xOffset, 107 + yOffset,  0, 32, 89,  4, SURF_PREDEF_CK);
-	oapiBlt(surf, disp,  8 + xOffset, 141 + yOffset,  0, 32, 89,  4, SURF_PREDEF_CK);
+	oapiBlt(surf, disp,  8*TexMul + xOffset,  73*TexMul + yOffset,  0, 32*TexMul, 89*TexMul,  4*TexMul, SURF_PREDEF_CK);
+	oapiBlt(surf, disp,  8*TexMul + xOffset, 107*TexMul + yOffset,  0, 32*TexMul, 89*TexMul,  4*TexMul, SURF_PREDEF_CK);
+	oapiBlt(surf, disp,  8*TexMul + xOffset, 141*TexMul + yOffset,  0, 32*TexMul, 89*TexMul,  4*TexMul, SURF_PREDEF_CK);
 
 	if (CompActy) {
 		//
 		// Do stuff to update Comp Acty light.
 		//
 
-		oapiBlt(surf, disp,  6 + xOffset,   4 + yOffset,  0,  0, 35, 31, SURF_PREDEF_CK);
+		oapiBlt(surf, disp,  6*TexMul + xOffset,   4*TexMul + yOffset,  0,  0, 35*TexMul, 31*TexMul, SURF_PREDEF_CK);
 	}
 
-	RenderTwoDigitDisplay(surf, digits, 67 + xOffset, 16 + yOffset, Prog, false);
-	RenderTwoDigitDisplay(surf, digits,  8 + xOffset, 51 + yOffset, Verb, VerbFlashing);
-	RenderTwoDigitDisplay(surf, digits, 67 + xOffset, 51 + yOffset, Noun, NounFlashing);
+	RenderTwoDigitDisplay(surf, digits, 66 + xOffset, 16 + yOffset, Prog, false, ELOff, TexMul);
+	RenderTwoDigitDisplay(surf, digits,  7 + xOffset, 51 + yOffset, Verb, VerbFlashing, ELOff, TexMul);
+	RenderTwoDigitDisplay(surf, digits, 66 + xOffset, 51 + yOffset, Noun, NounFlashing, ELOff, TexMul);
 
 	//
 	// Register contents.
 	//
 
-	RenderSixDigitDisplay(surf, digits, 3 + xOffset, 83 + yOffset, R1);
-	RenderSixDigitDisplay(surf, digits, 3 + xOffset, 117 + yOffset, R2);
-	RenderSixDigitDisplay(surf, digits, 3 + xOffset, 151 + yOffset, R3);
+	RenderSixDigitDisplay(surf, digits, 1 + xOffset, 83 + yOffset, R1, ELOff, TexMul);
+	RenderSixDigitDisplay(surf, digits, 1 + xOffset, 117 + yOffset, R2, ELOff, TexMul);
+	RenderSixDigitDisplay(surf, digits, 1 + xOffset, 151 + yOffset, R3, ELOff, TexMul);
 }
 
 void DSKY::RenderKeys(SURFHANDLE surf, SURFHANDLE keys, int xOffset, int yOffset)
@@ -816,11 +914,18 @@ void DSKY::RenderKeys(SURFHANDLE surf, SURFHANDLE keys, int xOffset, int yOffset
 void DSKY::DSKYKeyBlt(SURFHANDLE surf, SURFHANDLE keys, int dstx, int dsty, int srcx, int srcy, bool lit, int xOffset, int yOffset) 
 
 {
+	xOffset *= TexMul;
+	yOffset *= TexMul;
+	srcx *= TexMul;
+	srcy *= TexMul;
+	dstx *= TexMul;
+	dsty *= TexMul;
+
 	if (lit) {
-		oapiBlt(surf, keys, dstx + xOffset, dsty + yOffset, srcx, srcy, 38, 37);
+		oapiBlt(surf, keys, dstx + xOffset, dsty + yOffset, srcx, srcy, 38*TexMul, 37*TexMul);
 	}
 	else {
-		oapiBlt(surf, keys, dstx + xOffset, dsty + yOffset, srcx, srcy + 120, 38, 37);
+		oapiBlt(surf, keys, dstx + xOffset, dsty + yOffset, srcx, srcy + 120*TexMul, 38*TexMul, 37*TexMul);
 	}
 }
 
@@ -828,21 +933,21 @@ typedef union
 
 {
 	struct {
-		unsigned R1Blanked:1;
+		unsigned NoDAPLight:1;
 		unsigned VelLight:1;
-		unsigned R1Decimal:1;
-		unsigned R2Blanked:1;
+		unsigned spare2:1;
+		unsigned spare3:1;
 		unsigned AltLight:1;
-		unsigned R2Decimal:1;
-		unsigned R3Blanked:1;
-		unsigned R3Flashing:1;
-		unsigned R3Decimal:1;
-		unsigned VerbBlanked:1;
+		unsigned spare4:1;
+		unsigned spare5:1;
+		unsigned spare6:1;
+		unsigned spare7:1;
+		unsigned spare8:1;
 		unsigned VerbFlashing:1;
-		unsigned NounBlanked:1;
+		unsigned spare9:1;
 		unsigned NounFlashing:1;
-		unsigned ProgBlanked:1;
-		unsigned ProgFlashing:1;
+		unsigned spare10:1;
+		unsigned spare11:1;
 		unsigned UplinkLight:1;
 		unsigned NoAttLight:1;
 		unsigned StbyLight:1;
@@ -853,11 +958,13 @@ typedef union
 		unsigned ProgLight:1;
 		unsigned RestartLight:1;
 		unsigned TrackerLight:1;
-		unsigned KbInUse:1;
-		unsigned EnteringVerb:1;
-		unsigned EnteringNoun:1;
-		unsigned EnteringOctal:1;
+		unsigned spare12:1;
+		unsigned spare13:1;
+		unsigned spare14:1;
+		unsigned spare15:1;
 		unsigned CompActy:1;
+		unsigned ELOff:1;
+		unsigned PrioDispLight:1;
 	} u;
 	unsigned long word;
 } DSKYState;
@@ -896,6 +1003,9 @@ void DSKY::SaveState(FILEHANDLE scn, char *start_str, char *end_str)
 	state.u.TrackerLight = TrackerLight;
 	state.u.AltLight = AltLight;
 	state.u.VelLight = VelLight;
+	state.u.ELOff = ELOff;
+	state.u.NoDAPLight = NoDAPLight;
+	state.u.PrioDispLight = PrioDispLight;
 
 	oapiWriteScenario_int (scn, "STATE", state.word);
 
@@ -914,21 +1024,27 @@ void DSKY::LoadState(FILEHANDLE scn, char *end_str)
 			return;
 		if (!strnicmp (line, "PROG", 4)) {
 			strncpy (Prog, line+5, 2);
+			if (strcmp(Prog, "") == 0) { strcpy(Prog, TwoSpace); }
 		}
 		else if (!strnicmp (line, "VERB", 4)) {
 			strncpy (Verb, line+5, 2);
+			if (strcmp(Verb, "") == 0) { strcpy(Verb, TwoSpace); }
 		}
 		else if (!strnicmp (line, "NOUN", 4)) {
 			strncpy (Noun, line+5, 2);
+			if (strcmp(Noun, "") == 0) { strcpy(Noun, TwoSpace); }
 		}
 		else if (!strnicmp (line, "R1", 2)) {
 			strncpy (R1, line+3, 6);
+			if (strcmp(R1, "") == 0) { strcpy(R1, SixSpace); }
 		}
 		else if (!strnicmp (line, "R2", 2)) {
 			strncpy (R2, line+3, 6);
+			if (strcmp(R2, "") == 0) { strcpy(R2, SixSpace); }
 		}
 		else if (!strnicmp (line, "R3", 2)) {
 			strncpy (R3, line+3, 6);
+			if (strcmp(R3, "") == 0) { strcpy(R3, SixSpace); }
 		}
 		else if (!strnicmp (line, "STATE", 5)) {
 			DSKYState state;
@@ -936,6 +1052,7 @@ void DSKY::LoadState(FILEHANDLE scn, char *end_str)
 
 			VerbFlashing = state.u.VerbFlashing;
 			NounFlashing = state.u.NounFlashing;
+			ELOff = state.u.ELOff;
 
 			CompActy = (state.u.CompActy != 0);
 			UplinkLight = state.u.UplinkLight;
@@ -950,6 +1067,8 @@ void DSKY::LoadState(FILEHANDLE scn, char *end_str)
 			TrackerLight = state.u.TrackerLight;
 			AltLight = (state.u.AltLight != 0);
 			VelLight = (state.u.VelLight != 0);
+			PrioDispLight = (state.u.PrioDispLight != 0);
+			NoDAPLight = (state.u.NoDAPLight != 0);
 		}
 	}
 }
@@ -967,11 +1086,41 @@ void DSKY::ProcessChannel11(ChannelValue val)
 	val11 = val;
 	SetCompActy(val11[LightComputerActivity]);
 	SetUplink(val11[LightUplink]);
-	SetTemp(val11[LightTempCaution]);
-	SetKbRel(val11[LightKbRel]);
-	SetOprErr(val11[LightOprErr]);
+	//SetTemp(val11[LightTempCaution]);
+	//SetKbRel(val11[LightKbRel]);
+	//SetOprErr(val11[LightOprErr]);
 
-	if (val11[FlashVerbNoun]) {
+	/*if (val11[FlashVerbNoun]) {
+		SetVerbDisplayFlashing();
+		SetNounDisplayFlashing();
+	}
+	else {
+		ClearVerbDisplayFlashing();
+		ClearNounDisplayFlashing();
+	}*/
+}
+
+void DSKY::ProcessChannel163(ChannelValue val)
+
+{
+	ChannelValue val163;
+
+	val163 = val;
+	SetTemp(val163[Ch163LightTemp]);
+	SetKbRel(val163[Ch163LightKbRel]);
+	SetOprErr(val163[Ch163LightOprErr]);
+	SetStby(val163[Ch163LightStandby]);
+	SetRestart(val163[Ch163LightRestart]);
+
+	if (val163[Ch163ELOff]) {
+		ELOff = true;
+	}
+	else
+	{
+		ELOff = false;
+	}
+
+	if (val163[Ch163FlashVerbNoun]) {
 		SetVerbDisplayFlashing();
 		SetNounDisplayFlashing();
 	}
@@ -1004,7 +1153,7 @@ void DSKY::ProcessChannel11Bit(int bit, bool val)
 	case 4:
 		SetTemp(val);
 		break;
-
+/*
 	// 5 - Kbd Rel
 	case 5:
 		SetKbRel(val);
@@ -1025,7 +1174,7 @@ void DSKY::ProcessChannel11Bit(int bit, bool val)
 	// 7 - Opr Err
 	case 7:
 		SetOprErr(val);
-		break;
+		break;*/
 	}
 }
 
@@ -1132,6 +1281,8 @@ void DSKY::ProcessChannel10(ChannelValue val){
 
 	// 12 - set light states.
 	case 12:
+		SetPrioDisp((out_val.Value & (1 << 0)) != 0);
+		SetNoDAP((out_val.Value & (1 << 1)) != 0);
 		SetVel((out_val.Value & (1 << 2)) != 0);
 		SetNoAtt((out_val.Value & (1 << 3)) != 0);
 		SetAlt((out_val.Value & (1 << 4)) != 0);
@@ -1207,16 +1358,16 @@ void DSKY::ResetCallback(PanelSwitchItem* s)
 		ResetKeyDown();
 	}
 }
-void DSKY::ProgCallback(PanelSwitchItem* s)
+void DSKY::ProceedCallback(PanelSwitchItem* s)
 {
 	if (s->GetState() == 1)
 	{
 		KeyDown_Prog = true;
-		ProgPressed();
+		ProceedPressed();
 	}
 	else
 	{
-		ProgReleased();
+		ProceedReleased();
 		ResetKeyDown();
 	}
 }
@@ -1375,4 +1526,68 @@ void DSKY::nineCallback(PanelSwitchItem* s)
 	{
 		ResetKeyDown();
 	}
+}
+
+void DSKY::SendNetworkPacketDSKY()
+{
+	if (DSKYOutEnabled == true) {
+		std::string compLight = "\"compLight\": ";
+		std::string prog = "\"prog\": ";
+		std::string verb = "\"verb\": ";
+		std::string noun = "\"noun\": ";
+		std::string flashing = "\"flashing\": ";
+		std::string r1 = "\"r1\": ";
+		std::string r2 = "\"r2\": ";
+		std::string r3 = "\"r3\": ";
+		std::string alarms = "\"alarms\": ";
+		std::string powered = "\"powered\": ";
+		std::string anun = "\"anun\": ";
+		std::string numerics = "\"numerics\": ";
+		std::string integral = "\"integral\": ";
+
+		compLight = compLight + "\"" + B2S(CompActy) + "\",";
+		prog = prog + "\"" + Prog + "\",";
+		verb = verb + "\"" + Verb + "\",";
+		noun = noun + "\"" + Noun + "\",";
+		flashing = flashing + "\"" + B2S(VerbFlashing) + "\",";
+		r1 = r1 + "\"" + R1 + "\",";
+		r2 = r2 + "\"" + R2 + "\",";
+		r3 = r3 + "\"" + R3 + "\",";
+		
+		alarms = alarms + "\"" + B2S(UplinkLight) + " " + B2S(NoAttLight) + " " + B2S(StbyLight) + " "
+			+ B2S(KbRelLight) + " " + B2S(OprErrLight) + " " + B2S(TempLight) + " " + B2S(GimbalLockLight)
+			+ " " + B2S(ProgLight) + " " + B2S(RestartLight) + " " + B2S(TrackerLight) + " " + B2S(VelLight)
+			+ " " + B2S(AltLight) + " " + B2S(PrioDispLight) + " " + B2S(NoDAPLight) + "\",";
+
+		bool elPowered = true;
+		if (!IsSegmentPowered() || ELOff) { elPowered = false; }
+		powered = powered + "\"" + B2S(IsStatusPowered()) + " " + B2S(elPowered) + "\",";
+
+		char anunLvl[256] = "";
+		char numLvl[256] = "";
+		char intLvl[256] = "";
+
+		sprintf(anunLvl, "%lf", StatusPower->Voltage() / 5.0);
+		sprintf(numLvl, "%lf", GetSegmentOutput());
+		sprintf(intLvl, "%lf", GetIntegralOutput());
+
+		anun = anun + "\"" + anunLvl + "\",";
+		numerics = numerics + "\"" + numLvl + "\",";
+		integral = integral + "\"" + intLvl + "\"";
+
+		std::string message = "{" + compLight + prog + verb + noun + flashing + r1 + r2 + r3 + alarms + powered + anun + numerics + integral + "}";
+
+		sendto(clientSock, message.c_str(), message.length(), 0, (LPSOCKADDR)&serverAddr, sizeof(struct sockaddr));
+		//strcpy(oapiDebugString(), message.c_str());
+	}
+}
+
+bool DSKY::GetStatusLtPower()
+{
+	return IsStatusPowered();
+}
+
+bool DSKY::GetDSKYPower()
+{
+	return IsSegmentPowered();
 }

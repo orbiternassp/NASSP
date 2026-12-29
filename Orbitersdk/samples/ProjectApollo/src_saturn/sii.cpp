@@ -22,9 +22,9 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbiterSDK.h"
+#include "Orbitersdk.h"
 
 #include "nasspdefs.h"
 #include "sii.h"
@@ -76,7 +76,6 @@ void SII::InitSII()
 
 	EmptyMass = 47500.0;
 	MainFuel = 5000.0;
-	Realism = REALISM_DEFAULT;
 
 	RetrosFired = false;
 	LowRes = false;
@@ -117,7 +116,7 @@ void SII::SetSII()
 	SetCW (0.5, 1.1, 2, 2.4);
 	SetRotDrag (_V(2,2,2));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0);
     ClearMeshes();
     ClearExhaustRefs();
@@ -186,7 +185,6 @@ void SII::clbkSaveState (FILEHANDLE scn)
 	oapiWriteScenario_int (scn, "MAINSTATE", GetMainState());
 	oapiWriteScenario_int (scn, "VECHNO", VehicleNo);
 	oapiWriteScenario_int (scn, "STATE", State);
-	oapiWriteScenario_int (scn, "REALISM", Realism);
 	oapiWriteScenario_float (scn, "EMASS", EmptyMass);
 	oapiWriteScenario_float (scn, "FMASS", MainFuel);
 	oapiWriteScenario_float (scn, "MISSNTIME", MissionTime);
@@ -360,10 +358,6 @@ void SII::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
 			sscanf (line+5, "%d", &i);
 			State = (SIIState) i;
 		}
-		else if (!strnicmp (line, "REALISM", 7))
-		{
-			sscanf (line+7, "%d", &Realism);
-		}
 		else
 		{
 			ParseScenarioLineEx (line, vstatus);
@@ -392,7 +386,6 @@ void SII::SetState(SIISettings &state)
 	{
 		MissionTime = state.MissionTime;
 		VehicleNo = state.VehicleNo;
-		Realism = state.Realism;
 		RetroNum = state.RetroNum;
 		LowRes = state.LowRes;
 	}

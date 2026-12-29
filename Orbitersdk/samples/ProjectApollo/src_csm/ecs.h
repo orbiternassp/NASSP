@@ -25,6 +25,8 @@
 #if !defined(_PA_ECS_H)
 #define _PA_ECS_H
 
+#include "animations.h"
+
 class Saturn;
 class SaturnSideHatch;
 
@@ -162,7 +164,7 @@ public:
 	void Init(h_Tank *o2sm, h_Tank *o2mr, h_Tank *o2st, h_Tank *o2rp, h_Tank *o2rpo, h_Pipe *o2rpop,
 		      RotationalSwitch *smv, RotationalSwitch *stv, RotationalSwitch *rpv,
 			  CircuitBrakerSwitch *mra, CircuitBrakerSwitch *mrb, PanelSwitchItem *eo2v,
-			  PanelSwitchItem *ro2v);
+			  PanelSwitchItem *ro2v, RotationalSwitch *strv);
 	void SystemTimestep(double simdt);
 	void Close();
 	void LoadState(char *line);
@@ -182,6 +184,7 @@ protected:
 	CircuitBrakerSwitch *mainRegulatorBSwitch;
 	PanelSwitchItem *emergencyO2Valve;
 	PanelSwitchItem *repressO2Valve;
+	RotationalSwitch *surgeTankReliefValve;
 
 	bool closed;
 	bool o2SMSupplyVoid;
@@ -198,8 +201,8 @@ protected:
 
 #define ECS_CREWSTATUS_OK			0
 #define ECS_CREWSTATUS_CRITICAL		1
-#define ECS_CREWSTATUS_DEAD			2
-
+#define ECS_CREWSTATUS_CRITICAL_CO2	2
+#define ECS_CREWSTATUS_DEAD			3
 
 class CrewStatus {
 
@@ -245,6 +248,8 @@ public:
 	void SwitchToggled(PanelSwitchItem *s);
 	void LoadState(char *line);
 	void SaveState(FILEHANDLE scn);
+	void DefineAnimationsVC(UINT idx);
+	double GetAnimState();
 
 protected:
 	bool open;
@@ -258,6 +263,31 @@ protected:
 
 	Sound &OpenSound;
 	Sound &CloseSound;
+
+	AnimState2 sidehatch_state;
+
+	UINT anim_SideHatchVC;
+	UINT anim_gearboxsel;
+	UINT anim_actuatorsel;
+	UINT anim_ventvalve;
+};
+
+// Class to manage the Boost Protective Cover hatch animation
+class BoostProtectiveCover
+{
+public:
+	BoostProtectiveCover();
+	~BoostProtectiveCover();
+	void Init(Saturn *s, SaturnSideHatch *hatch);
+
+	void Timestep(double simdt);
+
+	void DefineAnimations(UINT idx);
+protected:
+	Saturn *saturn;
+	SaturnSideHatch *SideHatch;
+	UINT BPC_CoverAnim;
+	MGROUP_ROTATE *BPC_CoverRotation;
 };
 
 ///
@@ -271,16 +301,18 @@ public:
 	SaturnWaterController();
 	virtual ~SaturnWaterController();
 
-	void Init(Saturn *s, h_Tank *pt, h_Tank *wt, h_Tank *pit, h_Tank *wit, 
-		      h_Pipe *wvp, h_Pipe *wivp);
+	void Init(Saturn *s, h_Tank *pt, h_Tank *wt, h_Tank *pit, h_Tank *wit,
+		h_Pipe *wvp, h_Pipe *wivp, h_Tank *ucdt, h_Pipe *odp, h_Pipe *hdp);
 	void SystemTimestep(double simdt);
 	double *GetWasteWaterDumpLevelRef() { return &wasteWaterDumpLevel; }
 	double *GetUrineDumpLevelRef() { return &urineDumpLevel; }
+	double GetCMUCDPct() { return ((UCDTank->space.GetMass() / (UCDTank->space.Volume * 1000.0)) * 100.0); }
 	void FoodPreparationWaterSwitchToggled(PanelSwitchItem *s);
 
 protected:
 	double wasteWaterDumpLevel;
 	double urineDumpLevel;
+	double hatchUrineDumpLevel;
 
 	Saturn *saturn;
 	h_Tank *potableTank;
@@ -289,6 +321,9 @@ protected:
 	h_Tank *wasteInletTank;
 	h_Pipe *wasteVentPipe;
 	h_Pipe *wasteInletVentPipe;
+	h_Tank *UCDTank;
+	h_Pipe *OVBDDumpPipe;
+	h_Pipe *hatchDumpPipe;
 };
 
 ///
@@ -319,6 +354,121 @@ protected:
 	h_MixingPipe *evapInletMixer;
 	h_Evaporator *primEvap;
 	h_Evaporator *secEvap;
+};
+
+class SaturnLMTunnelVent
+{
+public:
+	SaturnLMTunnelVent();
+	void Init(h_Valve *tvv, h_Valve *tpv, RotationalSwitch *lmtvs);
+	void SystemTimestep(double simdt);
+protected:
+	RotationalSwitch *LMTunnelVentSwitch;
+	h_Valve *TunnelVentValve;
+	h_Valve *TunnelPressValve;
+};
+
+class SaturnForwardHatch
+{
+public:
+	SaturnForwardHatch(Sound &opensound, Sound &closesound);
+	virtual ~SaturnForwardHatch();
+
+	void Init(Saturn *s, h_Pipe *p, RotationalSwitch *pev);
+	void Timestep(double simdt);
+	void Toggle();
+
+	bool IsOpen() { return open; };
+
+	void SaveState(FILEHANDLE scn);
+	void LoadState(char *line);
+
+	void DefineAnimationsVC(UINT idx);
+protected:
+	void DoFirstTimeStep();
+
+	bool open;
+	int toggle;
+	bool isHoseConnected; //Only used as a temporary variable to store the state of the hose connection from LoadState to clbkPostCreation, doesn't keep track of the connection after loading
+	bool FirstTimeStepDone;
+
+	Saturn *saturn;
+	h_Pipe *pipe;
+
+	Sound &OpenSound;
+	Sound &CloseSound;
+
+	RotationalSwitch *pressureequalvalve;
+
+	UINT anim_FwdHatchVC;
+	UINT anim_pressequalvlv;
+};
+
+class SaturnPressureEqualizationValve
+{
+public:
+	SaturnPressureEqualizationValve();
+	void Init(h_Pipe *pev, RotationalSwitch *pes, SaturnForwardHatch *h);
+	void SystemTimestep(double simdt);
+protected:
+	RotationalSwitch *PressureEqualizationSwitch;
+	h_Pipe *PressureEqualizationValve;
+	SaturnForwardHatch *ForwardHatch;
+};
+
+class SaturnWasteStowageVentValve
+{
+public:
+	SaturnWasteStowageVentValve();
+	void Init(h_Valve* wsv, RotationalSwitch* wss);
+	void SystemTimestep(double simdt);
+protected:
+	RotationalSwitch* WasteStowageSwitch;
+	h_Valve* WasteStowageValve;
+};
+
+class SaturnBatteryVent
+{
+public:
+	SaturnBatteryVent();
+	void Init(Saturn* s, RotationalSwitch* bvs, h_Tank* bmt);
+	void SystemTimestep(double simdt);
+protected:
+	Saturn* saturn;
+	RotationalSwitch* BatteryVentSwitch;
+	h_Tank* BatteryManifold;
+};
+
+class SaturnSuitFlowValves
+{
+public:
+	SaturnSuitFlowValves();
+	void Init(h_Valve* flowvlv, ThreePosSwitch* flowsw);
+	void SystemTimestep(double simdt);
+protected:
+	h_Valve* SuitFlowValve;
+	ThreePosSwitch* SuitFlowSwitch;
+};
+
+class SaturnDumpHeater
+{
+public:
+	SaturnDumpHeater();
+	void Init(Saturn* s, h_Radiator* noz, Boiler* ha, Boiler* sha, Boiler* hb, Boiler* shb, CircuitBrakerSwitch* cba, CircuitBrakerSwitch* cbb, ThreePosSwitch* sw);
+	double GetTemperatureF();
+	bool IsFrozen();
+	void SystemTimestep(double simdt);
+protected:
+	Saturn *saturn;
+	h_Radiator *nozzle;
+	Boiler *heaterA;
+	Boiler *stripheaterA;
+	Boiler *heaterB;
+	Boiler *stripheaterB;
+	CircuitBrakerSwitch *circuitbreakerA;
+	CircuitBrakerSwitch *circuitbreakerB;
+	ThreePosSwitch *powerswitch;
+	double temp;
 };
 
 #endif // _PA_ECS_H

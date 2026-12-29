@@ -25,7 +25,10 @@
 #if !defined(_PA_SIVB_H)
 #define _PA_SIVB_H
 
+#include "PanelSDK/PanelSDK.h"
 #include "payload.h"
+#include "pyro.h"
+#include "inertial.h"
 
 //
 // Data structure passed from main vessel to SIVB to configure stage.
@@ -55,6 +58,9 @@ union SIVbSettingFlags
 	SIVbSettingFlags() { word = 0; };
 };
 
+class IU;
+class SIVBSystems;
+
 ///
 /// Data structure passed from main vessel to SIVb to configure it after staging.
 ///
@@ -67,7 +73,7 @@ struct SIVBSettings
 
 	int Payload;					///< Payload type.
 	int VehicleNo;					///< Saturn vehicle number.
-	int Realism;					///< Realism level.
+	int MissionNo;					///< Mission number.
 
 	double THRUST_VAC;				///< Vacuum thrust.
 	double ISP_VAC;					///< Vacuum ISP.
@@ -75,12 +81,18 @@ struct SIVBSettings
 	double MissionTime;				///< Current MET in seconds.
 	double EmptyMass;				///< Empty mass in kg.
 	double PayloadMass;				///< Payload mass in kg.
-	double ApsFuelKg;				///< APS fuel in kg.
+	double ApsFuel1Kg;				///< APS fuel no. 1 in kg.
+	double ApsFuel2Kg;				///< APS fuel no. 2 in kg.
 	double MainFuelKg;				///< Remaining fuel in kg.
+	double MainFuelMaxKg;			///< Maximum fuel in kg.
 
 	bool PanelsHinged;				///< Are SLA panels hinged?
+	double PanelProcess;			///< SLA Panels opening progress
+	bool UseWideSLA;				///< Use wide ELS-type SLA panels
+	bool SLAHasBeacons;				///< SLA has flashing beacons as on Apollo 7
 	bool SaturnVStage;				///< Saturn V stage or Saturn 1b stage?
 	bool LowRes;					///< Low-res meshes?
+	bool IUSCContPermanentEnabled;
 
 	double SLARotationLimit;		///< SLA rotation limit in degrees (usually 45.0).
 
@@ -90,22 +102,29 @@ struct SIVBSettings
 
 	double LMDescentFuelMassKg;		///< Mass of fuel in descent stage of LEM.
 	double LMAscentFuelMassKg;		///< Mass of fuel in ascent stage of LEM.
+	double LMDescentEmptyMassKg;	///< Empty mass of descent stage of LEM.
+	double LMAscentEmptyMassKg;		///< Empty mass of ascent stage of LEM.
 	char PayloadName[64];			///< Payload Name
+	char customPayloadClass[256];	///< Class of custom vessel in SLA for Payload Type 9
+	char CSMName[64];
+	bool Crewed;
 
-	int LMPadCount;					///< Count of LM PAD data.
-	unsigned int *LMPad;			///< LM PAD data.
+	std::vector<unsigned int> *LMPad;	///< LM PAD data.
+	std::vector<unsigned int> *AEAPad;	///< AEA PAD data.
 
 	///
 	/// LEM checklist file
 	///
 	char LEMCheck[100];
-	bool LEMCheckAuto;
 
-	SIVBSettings() { LMPad = 0; LMPadCount = 0; LEMCheck[0] = 0; LEMCheckAuto = 0; };
+	SIVBSettings() { LEMCheck[0] = 0;};
 
+	IU *iu_pointer;
+	SIVBSystems *sivb_pointer;
 };
 
 class SIVB;
+class Battery;
 
 ///
 /// \ingroup Connectors
@@ -138,38 +157,40 @@ public:
 
 ///
 /// \ingroup Connectors
-/// \brief CSM to SIVb command connector type.
+/// \brief LM to SIVb command connector type.
 ///
-class CSMToSIVBCommandConnector : public SIVbConnector
+class PayloadToSLACommandConnector : public SIVbConnector
 {
 public:
-	CSMToSIVBCommandConnector();
-	~CSMToSIVBCommandConnector();
+	PayloadToSLACommandConnector();
+	~PayloadToSLACommandConnector();
 
 	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
+};
 
-	///
-	/// \brief Tell CSM docking probe to ignore next docking event.
-	///
-	void SetIgnoreNextDockEvent();
+//Messages to S-IB or S-II
+enum SIVBSIMessageType
+{
+	SIVB_SI_SWITCH_SELECTOR,
+	SIVB_SI_THRUSTER_DIR,
+	SIVB_SI_SIB_LOW_LEVEL_SENSORS_DRY,
+	SIVB_SI_PROPELLANT_DEPLETION_ENGINE_CUTOFF,
+	SIVB_SI_GETSITHRUSTOK
+};
 
-	///
-	/// \brief Tell CSM docking probe to ignore next n docking events.
-	/// \param n Number of events to ignore.
-	///
-	void SetIgnoreNextDockEvents(int n);
+//S-IVB to S-IB or S-II Connector
+class SIVBToSIConnector : public SIVbConnector
+{
+public:
+	SIVBToSIConnector();
+	~SIVBToSIConnector();
 
-	///
-	/// The CSM knows what the payload should do. This is difficult to get right as some
-	/// of the data relates to the CSM which docks with the payload, and other data should
-	/// be set by the booster which launches the SIVB into space. For now we'll get all the
-	/// data from the docked CSM and we can figure out a better solution later.
-	///
-	/// \brief Get payload settings from CSM.
-	/// \param p Payload settings structure.
-	/// \return True if we got valid settings, false if not.
-	///
-	bool GetPayloadSettings(PayloadSettings &p);
+	void SISwitchSelector(int channel);
+	void SetSIThrusterDir(int n, double yaw, double pitch);
+
+	bool GetLowLevelSensorsDry();
+	bool GetSIPropellantDepletionEngineCutoff();
+	void GetSIThrustOK(bool *ok, int n);
 };
 
 ///
@@ -184,18 +205,6 @@ class SIVB : public ProjectApolloConnectorVessel {
 public:
 
 	///
-	/// Specifies the main state of the SIVb
-	///
-	/// \brief SIVb state.
-	/// \ingroup SepStageSettings
-	///
-	enum SIVbState
-	{
-		SIVB_STATE_SETUP = -1,				///< SII is waiting for setup call.
-		SIVB_STATE_WAITING					///< SII is idle after motor burnout.
-	};
-
-	///
 	/// \ingroup ScenarioState
 	/// \brief Main SIVB state-saving structure.
 	///
@@ -205,8 +214,8 @@ public:
 			unsigned PanelsOpened:1;
 			unsigned SaturnVStage:1;
 			unsigned LowRes:1;
-			unsigned J2IsActive:1;
-			unsigned FuelVenting:1;
+			unsigned IUSCContPermanentEnabled:1;
+			unsigned PayloadCreated:1;
 			unsigned Payloaddatatransfer:1;
 		};
 		unsigned long word;
@@ -232,6 +241,8 @@ public:
 	///
 	void clbkPreStep(double simt, double simdt, double mjd);
 
+	void clbkPostStep(double simt, double simdt, double mjd);
+
 	///
 	/// \brief Orbiter state loading function.
 	/// \param scn Scenario file to load from.
@@ -249,6 +260,10 @@ public:
 	/// \brief Orbiter dock state function.
 	///
 	void clbkDockEvent(int dock, OBJHANDLE connected);
+	void clbkPostCreation();
+
+	void clbkFocusChanged(bool getfocus, OBJHANDLE hNewVessel, OBJHANDLE hOldVessel);
+	void clbkGetRadiationForce(const VECTOR3& mflux, VECTOR3& F, VECTOR3& pos);
 
 	///
 	/// Pass settings from the main DLL to the jettisoned SIVb. This call must be virtual 
@@ -258,35 +273,26 @@ public:
 	///
 	virtual void SetState(SIVBSettings &state);
 
-	///
-	/// \brief Set thrust level of the J2 engine.
-	/// \param thrust Thrust level from 0.0 to 1.0.
-	///
-	void SetJ2ThrustLevel(double thrust);
+	int GetVehicleNo();
+	virtual double GetMissionTime();
+	virtual void UpdateLaunchTime(double dt);
 
-	///
-	/// \brief Get thrust level of the J2 engine.
-	/// \return Thrust level from 0.0 to 1.0.
-	///
-	double GetJ2ThrustLevel();
+	bool GetSIVBThrustOK();
 
-	///
-	/// \brief Set thrust level of the APS engine.
-	/// \param thrust Thrust level from 0.0 to 1.0.
-	///
-	void SetAPSThrustLevel(double thrust);
+	void SetSIVBThrusterDir(double yaw, double pitch);
+	void SetAPSAttitudeEngine(int n, bool on);
+	void SIVBEDSCutoff(bool cut);
+	void SIVBSwitchSelector(int channel);
 
-	///
-	/// \brief Enable or disable the J2 engine.
-	/// \param Enable Enable if true, disable if false.
-	///
-	void EnableDisableJ2(bool Enable);
+	//Signals to lower stages
+	void SISwitchSelector(int channel);
+	void SetSIThrusterDir(int n, double yaw, double pitch);
+	bool GetSIBLowLevelSensorsDry();
+	bool GetSIPropellantDepletionEngineCutoff();
 
-	///
-	/// \brief Get mission time.
-	/// \return Mission time in seconds since launch.
-	///
-	double GetMissionTime();
+	IU *GetIU() { return iu; };
+
+	InertialData *GetInertialData() { return &inertialData; };
 
 	///
 	/// \brief Get main propellant mass.
@@ -294,37 +300,7 @@ public:
 	///
 	double GetSIVbPropellantMass();
 
-	///
-	/// \brief Get total mass, including docked vessels.
-	/// \return Mass in kg.
-	///
-	double GetTotalMass();
-
-	///
-	/// \brief Set up engines as fuel venting thurster.
-	///
-	void SetVentingThruster();
-
-	///
-	/// \brief Set up active J2 engine.
-	///
-	void SetActiveJ2Thruster();
-
-	///
-	/// \brief Start venting.
-	///
-	void StartVenting();
-
-	///
-	/// \brief Stop venting.
-	///
-	void StopVenting();
-
-	///
-	/// \brief Is the SIVb venting fuel?
-	/// \return True if venting.
-	///
-	bool IsVenting();
+	virtual double GetPayloadMass();
 
 	///
 	/// \brief Get main battery power.
@@ -351,6 +327,11 @@ public:
 	double GetMainBatteryCurrent();
 
 	///
+	/// \Create payload vessel
+	///
+	void CreatePayload();
+
+	///
 	/// \brief Start payload separation.
 	///
 	void StartSeparationPyros();
@@ -359,6 +340,19 @@ public:
 	/// \brief Stop payload separation.
 	///
 	void StopSeparationPyros();
+
+	void StartSLASeparationPyros();
+	void SeparateCSM();
+	bool IsLowerStageDocked();
+
+	///
+	/// \brief Turn on strobe lights.
+	///
+	void CreateStrobes();
+	void ActivateStrobes();
+	void MoveStrobes();
+
+	SIVBToSIConnector *GetSIVBSIConnector() { return &sivbSIConnector; }
 
 protected:
 	///
@@ -403,32 +397,36 @@ protected:
 	///
 	void GetApolloName(char *s);
 	void AddRCS_S4B();				///< Add RCS for SIVb control.
-	void Boiloff();					///< Boil off some LOX/LH2 in orbit.
+
+	void CreateSISIVBInterface();
+	bool GetDockingPortFromHandle(OBJHANDLE port, UINT &num);
+	void CreateAirfoils();
 
 	bool PayloadIsDetachable();		///< Is the payload detachable?
 
 	VECTOR3	mainExhaustPos;			///< Position of main thruster exhaust.
 
 	int PayloadType;				///< Payload type.
-	int MissionNo;					///< Apollo mission number.
 	int VehicleNo;					///< Saturn vehicle number.
-	SIVbState State;				///< Main stage state.
-	int Realism;					///< Realism level.
+	PayloadSettings payloadSettings;
 
 	double EmptyMass;				///< Empty mass in kg.
 	double PayloadMass;				///< Payload mass in kg.
 	double MainFuel;				///< Main fuel mass in kg.
+	double MainFuelMax;				///< Maximum main fuel mass in kg.
+	double ApsFuel1Kg;				///< APS fuel no. 1 in kg.
+	double ApsFuel2Kg;				///< APS fuel no. 2 in kg.
 
 	double MissionTime;				///< Current MET in seconds.
-	double NextMissionEventTime;	///< Next event time for automated operation.
-	double LastMissionEventTime;	///< Last event time.
 
 	bool PanelsHinged;				///< SLA panels are hinged.
 	bool PanelsOpened;				///< SLA Panels are open.
 	bool SaturnVStage;				///< Stage from Saturn V.
+	bool UseWideSLA;				///< Use wide ELS-type SLA panels
+	bool SLAHasBeacons;				///< SLA has flashing beacons as on Apollo 7
 	bool LowRes;					///< Using low-res meshes.
-	bool J2IsActive;				///< Is the J2 active for burns?
-	bool FuelVenting;				///< Is the SIVb venting fuel?
+	bool IUSCContPermanentEnabled;
+	bool PayloadCreated;
 
 	double RotationLimit;			///< Panel rotation limit from 0.0 to 1.0 (1.0 = 180 degrees).
 	double CurrentThrust;			///< Current thrust level (0.0 to 1.0).
@@ -436,28 +434,27 @@ protected:
 	double THRUST_THIRD_VAC;		///< J2 engine thrust vacuum level in Newtons.
 	double ISP_THIRD_VAC;			///< J2 engine ISP in vacuum.
 
-	double LMDescentFuelMassKg;		///< Mass of fuel in descent stage of LEM.
-	double LMAscentFuelMassKg;		///< Mass of fuel in ascent stage of LEM.
+	double PayloadEjectionForce;	///< Force applied at "undocking" of the payload attached at the front of the SLA (CSM, nosecone etc.)
+
+	double visibilitySize;
+
+	// Exterior light definitions
+	BEACONLIGHTSPEC dockingLights[5];             // docking lights
 
 	//
 	// LM PAD
 	//
 
-	int LMPadCount;					///< Count of LM PAD values.
-	unsigned int *LMPad;			///< LM PAD load data.
-
-	int LMPadLoadCount;
-	int LMPadValueCount;
+	std::vector<unsigned int> LMPad;	///< LM PAD load data.
+	std::vector<unsigned int> AEAPad;	///< AEA PAD load data.
 
 	char PayloadName[64];			///< Name of payload, if appropriate.
 
+	char customPayloadClass[256];	///< Class of vessel in the SLA for Payload Type 9.
+
 	bool Payloaddatatransfer;		///< Have we transferred data to the payload?
 
-	///
-	/// LEM checklist file
-	///
-	char LEMCheck[100];
-	bool LEMCheckAuto;
+	bool FirstTimestep;
 
 	OBJHANDLE hs4b1;
 	OBJHANDLE hs4b2;
@@ -469,12 +466,13 @@ protected:
 	///
 	/// \brief Instrument Unit.
 	///
-	IU iu;
+	IU* iu;
 
-	///
-	/// \brief Connector from SIVb to CSM when docked.
-	///
-	MultiConnector SIVBToCSMConnector;
+	InertialData inertialData;
+
+	bool iuinitflag;
+
+	SIVBSystems *sivbsys;
 
 	///
 	/// \brief Command connector from SIVb to IU.
@@ -482,23 +480,22 @@ protected:
 	SIVbToIUCommandConnector IUCommandConnector;
 
 	///
-	/// \brief Command connector from CSM to SIVb.
+	/// \brief Command connector from LM to SIVb.
 	///
-	CSMToSIVBCommandConnector csmCommandConnector;
 
-	PowerDrainConnectorObject SIVBToCSMPowerDrain;
-	PowerDrainConnector SIVBToCSMPowerConnector;
+	PayloadToSLACommandConnector payloadSeparationConnector;
+	SIVBToSIConnector sivbSIConnector;
 
 	///
 	/// \brief Handle of docked vessel.
 	///
-	DOCKHANDLE hDock;
+	DOCKHANDLE hDock, hDockSI, hDockCSM;
 
 	Battery *MainBattery;
 
-	THRUSTER_HANDLE th_att_rot[10], th_main[1], th_att_lin[2];                 // handles for APS engines
-	THGROUP_HANDLE thg_aps, thg_main, thg_sep, thg_sepPanel;
-	PROPELLANT_HANDLE ph_aps, ph_main;
+	THRUSTER_HANDLE th_aps_rot[6], th_main[1], th_aps_ull[2];                 // handles for APS engines
+	THGROUP_HANDLE thg_main, thg_sep, thg_sepPanel, thg_ver;
+	PROPELLANT_HANDLE ph_aps1, ph_aps2, ph_main;
 
 	UINT panelAnim;
 	UINT panelAnimPlusX;
@@ -506,33 +503,31 @@ protected:
 	double panelProcPlusX;
 	int panelTimestepCount;
 	int panelMesh1SaturnV, panelMesh2SaturnV, panelMesh3SaturnV, panelMesh4SaturnV;
+	int panelMesh1SaturnVWide, panelMesh2SaturnVWide, panelMesh3SaturnVWide, panelMesh4SaturnVWide;
 	int panelMesh1SaturnVLow, panelMesh2SaturnVLow, panelMesh3SaturnVLow, panelMesh4SaturnVLow;
 	int panelMesh1Saturn1b, panelMesh2Saturn1b, panelMesh3Saturn1b, panelMesh4Saturn1b;
-	int meshSivbSaturnV, meshSivbSaturnVLow, meshSivbSaturn1b, meshSivbSaturn1bLow;
+	int meshSivbSaturnV, meshSivbSaturnVLow, meshSivbSaturnVWide, meshSivbSaturn1b, meshSivbSaturn1bLow, meshSivbSaturn1bcross;
 	int meshASTP_A, meshASTP_B, meshCOASTarget_A, meshCOASTarget_B, meshCOASTarget_C;
-	int meshLMPKD, meshApollo8LTA, meshLTA_2r, meshLM_1;
+	int meshApollo8LTA, meshLTA_2r;
 
 	void HideAllMeshes();
+
+	Pyro CSMLVSeparationInitiator;
+	Pyro LMSLASeparationInitiators;
+	Pyro SLAPanelDeployInitiator;
+
+	BEACONLIGHTSPEC trackLight[4];
+	VECTOR3 trackLightPos[4];
 };
 
 ///
 /// \ingroup Connectors
-/// \brief Message type to send from the CSM to the SIVb.
+/// \brief Message type to send from the payload to the SIVb.
 ///
-enum CSMSIVBMessageType
+enum PayloadSIVBMessageType
 {
-	CSMSIVB_GET_VESSEL_FUEL,				///< Get vessel fuel.
-	CSMSIVB_GET_MAIN_BATTERY_POWER,			///< Get the main battery power level.
-	CSMSIVB_GET_MAIN_BATTERY_ELECTRICS,		///< Get the main battery voltage and current.
-	CSMSIVB_IS_VENTABLE,					///< Is this a ventable vessel?
-	CSMSIVB_IS_VENTING,						///< Is the vessel venting fuel?
-	CSMSIVB_START_VENTING,					///< Start fuel venting.
-	CSMSIVB_STOP_VENTING,					///< Stop fuel venting.
-	CSMSIVB_START_SEPARATION,				///< Start charging separation pyros.
-	CSMSIVB_STOP_SEPARATION,				///< Stop charging separation pyros.
-	SIVBCSM_IGNORE_DOCK_EVENT,				///< CSM docking probe should ignore next docking event (for payload creation)
-	SIVBCSM_IGNORE_DOCK_EVENTS,				///< CSM docking probe should ignore next docking events (for payload creation)
-	SIVBCSM_GET_PAYLOAD_SETTINGS,			///< Get the payload settings information from the CSM.
+	SLA_START_SEPARATION,			///< Start charging separation pyros.
+	SLA_STOP_SEPARATION,			///< Stop charging separation pyros.
 };
 
 #endif // _PA_SIVB_H

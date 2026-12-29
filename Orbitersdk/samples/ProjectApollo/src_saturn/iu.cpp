@@ -22,7 +22,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include "stdio.h"
@@ -32,1001 +32,83 @@
 #include "nasspsound.h"
 #include "nasspdefs.h"
 
-#include "ioChannels.h"
-#include "toggleswitch.h"
-#include "apolloguidance.h"
-#include "dsky.h"
-
-#include "connector.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
-
 #include "saturn.h"
-#include "sivb.h"
 #include "papi.h"
+#include "IUUmbilical.h"
+
+#include "iu.h"
 
 
-IU::IU()
-
+IU::IU() :
+dcs(this),
+AuxiliaryPowerDistributor1(this),
+AuxiliaryPowerDistributor2(this),
+lvimu(this),
+ControlSignalProcessor(this)
 {
 	State = 0;
-	NextMissionEventTime = MINUS_INFINITY;
-	LastMissionEventTime = MINUS_INFINITY;
-	TLICapable = false;
-	TLIBurnState = 0;
-	TLIBurnStart = false;
-	TLIBurnDone = false;
-	FirstTimeStepDone = false;
+	LastCycled = 0.0;
 
-	Realism = REALISM_DEFAULT;
 	Crewed = true;
-	VesselISP = 0;
-	VesselThrust = 0;
-
-	SIVBBurn = false;
-	SIVBBurnStart = 0;
-	SIVBApogee = 0;
+	SCControlPoweredFlight = false;
 
 	commandConnector.SetIU(this);
-	GNC.Configure(&lvCommandConnector, 0);
-	ExternalGNC = false;
 
-	AttitudeHold = false;
-	AttitudeToHold = _V(0, 0, 0);
-	AttitudeToHold2 = _V(0, 0, 0);
+	IuUmb = NULL;
 }
 
 IU::~IU()
-
 {
-	// Nothing for now.
+	DisconnectUmbilical();
 }
 
-void IU::SetVesselStats(double ISP, double Thrust)
-
+void IU::SetMissionInfo(bool crewed, bool sccontpowered)
 {
-	VesselISP = ISP;
-	VesselThrust = Thrust;
-	GNC.SetThrusterForce(VesselThrust, VesselISP, 0);
-}
-
-void IU::GetVesselStats(double &ISP, double &Thrust)
-
-{
-	ISP = VesselISP;
-	Thrust = VesselThrust;
-}
-
-void IU::SetMissionInfo(bool tlicapable, bool crewed, int realism, double sivbburnstart, double sivbapogee)
-{
-	TLICapable = tlicapable;
 	Crewed = crewed;
-	Realism = realism;
-
-	SIVBBurnStart = sivbburnstart;
-	SIVBApogee = sivbapogee;
-
-	if (!Crewed && (SIVBApogee > 0.0) && (SIVBBurnStart > 0) && (lvCommandConnector.GetStage() < CSM_LEM_STAGE))
-	{
-		SIVBBurn = true;
-	}
+	SCControlPoweredFlight = sccontpowered;
 }
 
 void IU::Timestep(double simt, double simdt, double mjd)
-
 {
-	double MainLevel;
+	AuxiliaryPowerDistributor1.Timestep(simdt);
+	AuxiliaryPowerDistributor2.Timestep(simdt);
 
-	// Only SIVB in orbit for now
-	if (lvCommandConnector.GetStage() != STAGE_ORBIT_SIVB) return;
-
-	//
-	// Update mission time.
-	//
-	MissionTime = simt;
-
-	// Initialization
-	if (!FirstTimeStepDone) {
-
-		//
-		// Disable the engines if we're waiting for
-		// the user to start the TLI burn or if it's been done.
-		//
-		if (Realism && (State <= 107 || State >= 202))	{
-			lvCommandConnector.EnableDisableJ2(false);
-		} else {
-			lvCommandConnector.EnableDisableJ2(true);
-		}
-		FirstTimeStepDone = true;
-		return;
+	//Set the launch stage here
+	if (!IsUmbilicalConnected() && lvCommandConnector.GetStage() == PRELAUNCH_STAGE)
+	{
+		lvCommandConnector.SetStage(LAUNCH_STAGE_ONE);
 	}
 
-	// Switches to inhibit TLI
-	bool XLunar = (commandConnector.TLIEnableSwitchState() == TOGGLESWITCH_UP);
-	bool SIISIVBSep = (commandConnector.SIISIVbSwitchState() == TOGGLESWITCH_UP);
+	lvimu.Timestep(mjd);
+	lvrg.Timestep(simdt);
 
-	// TLI burn calculations
-	switch (TLIBurnState) {
-
-		case 0:
-			// Disabled
-			break;
-
-		case 1:
-			// Burn sequence begins 9:38 min before ignition
-			if (((GNC.Get_IgnMJD() - mjd) * 24. * 3600.) <= (9.0 * 60.0 + 38.0)) {
-				if (SIVBStart()) 
-				{
-					TLIBurnState++;
-				} 
-				else 
-				{
-					TLIBurnState = 0;
-				}
-			}
-			// TLI inhibit
-			if (!XLunar) {
-				TLIBurnState = 0;
-			}				
-			break;
-
-		case 2:
-			// Waiting for full thrust
-			if (lvCommandConnector.GetJ2ThrustLevel() >= 1.0) {	
-				TLIBurnState++;
-			}
-			// Inhibited?
-			if (!TLIBurnStart)
-				TLIBurnState = 0;
-			break;
-
-		case 3:
-			// Waiting for cut off
-			if (!GNC.IsEngineOn()) {
-				if (TLIBurnStart) 
-					TLIBurnDone = true;
-
-				TLIBurnState = 0;
-			}
-			// Inhibited?
-			if (!TLIBurnStart)
-				TLIBurnState = 0;
-			break;
-		
+	if (GetControlDistributor()->GetGSECommandVehicleLiftoffIndicationInhibit() == false)
+	{
+		GetEngineCutoffEnableTimer()->SetRunning(true);
 	}
+}
 
-	if (TLICapable) {
-		switch (State) {
+void IU::LVDCTimestep(double simt, double simdt)
+{
+	//GetLVDC()->TimeStep(simdt);
 
-		case 0:
-			if (Crewed || !SIVBBurn) {
-				State = 100;
-			}
-			else {
-				NextMissionEventTime = SIVBBurnStart - (9.0 * 60.0) - 38.0 - 10.0;
-				State++;
-			}
-			break;
-
-		case 1:
-			if (MissionTime >= NextMissionEventTime) {
-				commandConnector.SlowIfDesired();
-				lvCommandConnector.ActivateS4RCS();
-				State++;
-			}
-			break;
-
-		case 2:
-			NextMissionEventTime = SIVBBurnStart - (9.0 * 60.0) - 38.0 ;
-			State++;
-			break;
-
-		case 3:
-			if (MissionTime >= NextMissionEventTime) {
-				ExternalGNC = true;
-				SIVBStart();
-				State = 100;
-			}
-			break;
-
-		case 100:
-
-			//
-			// Detect start signal.
-			//
-
-			if (TLIBurnStart) 
-			{ 
-				// TLI Inhibit
-				if (!XLunar)
-				{
-					TLIBurnStart = false;
-				} else {				
-					//
-					// Start signal is sent 9:38 before SIVB ignition.
-					//
-
-					commandConnector.SetSIISep();
-		
-					// Reset time acceleration to normal.
-					oapiSetTimeAcceleration(1);
-
-					NextMissionEventTime = MissionTime + 38.0;
-					if (!ExternalGNC) {
-						NextMissionEventTime += ((GNC.Get_IgnMJD() - mjd) * 24. * 3600.) - (9.0 * 60.0 + 38.0);
-					}						
-					State++;
-				}
-			}
-			break;
-
-		case 101:
-			if (MissionTime >= NextMissionEventTime) {
-				commandConnector.ClearSIISep();
-
-				// Next event is 100s before ignition
-				NextMissionEventTime += ((9.0 * 60.0) - 100.0); 
-				State++;
-			}
-
-			// TLI inhibit
-			if (!XLunar) {
-				commandConnector.ClearSIISep();
-				TLIInhibit();
-			}				
-			break;
-
-		case 102:
-			if (MissionTime >= NextMissionEventTime) {
-				
-				// Reset time acceleration to normal.
-				oapiSetTimeAcceleration(1);
-
-				commandConnector.PlayTLISound(true);
-
-				// Next event is 84s before ignition
-				NextMissionEventTime += 16.0;
-				State++;
-			}
-
-			// TLI inhibit
-			if (!XLunar) {
-				TLIInhibit();
-			}				
-			break;
-
-		case 103:
-			if (MissionTime >= NextMissionEventTime) {
-				commandConnector.SetSIISep();
-
-				// Next event is 82s before ignition
-				NextMissionEventTime += 2.0;
-				State++;
-			}
-
-			// TLI inhibit
-			if (!XLunar) {
-				TLIInhibit();
-			}				
-			break;
-
-		case 104:
-			//
-			// Start ullage engines 
-			//
-
-			if (MissionTime >= NextMissionEventTime) {
-				lvCommandConnector.SetAPSThrustLevel(1.0);
-				commandConnector.PlaySepsSound(true);
-
-				// Next event is 18s before ignition
-				NextMissionEventTime += 64.0;
-				State++;
-			}
-
-			// TLI inhibit
-			if (!XLunar)
-			{
-				commandConnector.ClearSIISep();
-				TLIInhibit();
-			}				
-			break;
-
-		case 105:
-			if (MissionTime >= NextMissionEventTime)
-			{
-				commandConnector.ClearSIISep();
-
-				// Next event is 10.9s before ignition
-				NextMissionEventTime += 7.1;
-				State++;
-			}
-
-			// TLI inhibit
-			if (!XLunar)
-			{
-				commandConnector.ClearSIISep();
-
-				lvCommandConnector.SetAPSThrustLevel(0.0);
-				commandConnector.PlaySepsSound(false);
-
-				TLIInhibit();
-			}				
-			break;
-
-		case 106:
-			if (MissionTime >= NextMissionEventTime) {
-				// Reset time acceleration to normal.
-				oapiSetTimeAcceleration(1);
-
-				// And play the countdown.
-				commandConnector.PlayCountSound(true);
-
-				// Next event is 5s before ignition
-				NextMissionEventTime += 5.9;
-				State++;
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				lvCommandConnector.SetAPSThrustLevel(0.0);
-				commandConnector.PlaySepsSound(false);
-
-				TLIInhibit();
-			}				
-			break;
-
-		case 107:
-			//
-			// Ullage cutoff
-			//
-
-			if (MissionTime >= NextMissionEventTime) {
-				lvCommandConnector.SetAPSThrustLevel(0.0);
-				commandConnector.PlaySepsSound(false);
-
-				// Next event is 1s before ignition
-				NextMissionEventTime += 4.0;
-				State++;
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				lvCommandConnector.SetAPSThrustLevel(0.0);
-
-				commandConnector.PlaySepsSound(false);
-				commandConnector.PlayCountSound(false);
-
-				TLIInhibit();
-			}				
-			break;
-
-		case 108:
-			if (MissionTime >= NextMissionEventTime) {
-				if (Realism)
-					lvCommandConnector.EnableDisableJ2(true);
-
-				commandConnector.SetEngineIndicator(1);
-
-				// Next event is ignition
-				LastMissionEventTime = NextMissionEventTime;
-
-				// Start the ignition sequence 0.255s early in order to compensate the thrust buildup/tail off
-				NextMissionEventTime += 0.745;
-				
-				State++;
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				commandConnector.PlayCountSound(false);
-
-				TLIInhibit();
-			}				
-			break;
-
-		case 109:
-			if (MissionTime >= NextMissionEventTime) { 
-				
-				//
-				// IGNITION
-				//
-
-				LastMissionEventTime = NextMissionEventTime;
-				NextMissionEventTime += 1.0;
-				State++;
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				commandConnector.ClearEngineIndicator(1);
-				commandConnector.PlayCountSound(false);
-
-				TLIInhibit();
-			}				
-			break;
-
-		case 110:
-			// Engine ramps up to 90% thrust.
-			if (MissionTime < NextMissionEventTime) {
-				double deltat = (MissionTime - LastMissionEventTime);
-				lvCommandConnector.SetJ2ThrustLevel(0.9 * deltat);
-			}
-			else {				
-				LastMissionEventTime = NextMissionEventTime;
-				NextMissionEventTime += 0.5;
-				State++;
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				commandConnector.ClearEngineIndicator(1);
-
-				TLIInhibit();
-			}				
-			break;
-
-		case 111:
-			// Then up to 100%.
-			if (MissionTime < NextMissionEventTime) {
-				double deltat = (MissionTime - LastMissionEventTime);
-				lvCommandConnector.SetJ2ThrustLevel(0.9 + (deltat * 0.2));
-			}
-			else {
-				NextMissionEventTime += 0.5;
-				State++;
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				commandConnector.ClearEngineIndicator(1);
-
-				TLIInhibit();
-			}				
-			break;
-
-		case 112:
-			//
-			// Engine will be at 100% thrust
-			//
-
-			if (MissionTime >= NextMissionEventTime)
-			{
-				lvCommandConnector.SetJ2ThrustLevel(1.0);
-				commandConnector.ClearEngineIndicator(1);
-
-				commandConnector.PlayTLIStartSound(true);
-
-				if (!SIVBBurn || Crewed)
-				{
-					State = 200;
-				}
-				else
-				{
-					State = 150;
-				}
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				commandConnector.ClearEngineIndicator(1);
-
-				TLIInhibit();
-			}				
-			break;
-
-		//
-		// Wait for the right apogee.
-		//
-
-		case 150:
-			if (MissionTime >= NextMissionEventTime) {
-				OBJHANDLE hPlanet = lvCommandConnector.GetGravityRef();
-				double prad = oapiGetSize(hPlanet);
-				double ap;
-				lvCommandConnector.GetApDist(ap);
-
-				//
-				// Burn until the orbit is about right or we're out of fuel.
-				//
-
-				if ((ap >= (prad + (SIVBApogee * 1000.0))) || (((lvCommandConnector.GetPropellantMass() * 100.0) / lvCommandConnector.GetMaxFuelMass()) <= 0.1)) {
-					State = 201;
-					SIVBBurn = false;
-					TLIBurnDone = true;			
-					ExternalGNC = false;
-					lvCommandConnector.DeactivateS4RCS();
-				}
-
-				NextMissionEventTime = MissionTime + 0.25;
-			}
-			break;
-
-		case 200:
-
-			//
-			// Wait for shutdown.
-			//
-			if ((!ExternalGNC && GNC.Get_tGO() < 1.2) || TLIBurnDone || lvCommandConnector.GetPropellantMass() < 0.001)	{
-				commandConnector.TLIEnded();
-				State++;
-			}
-
-			// TLI inhibit
-			if (SIISIVBSep) {
-				if (MissionTime >= NextMissionEventTime + 10.0) {	// non-permanent inhibit only until T+00:12, NextMissionEventTime is ignition + 2s
-					commandConnector.TLIEnded();
-					State++;
-				}
-				else
-				{
-					TLIInhibit();
-				}
-			}				
-			break;
-
-		case 201:
-
-			//
-			// Thrust decay.
-			//
-
-			commandConnector.SetEngineIndicator(1);
-
-			MainLevel = lvCommandConnector.GetJ2ThrustLevel();
-			if (TLIBurnDone) {
-				MainLevel = 0;
-			} else {
-				MainLevel -= (simdt / 2.4);
-				MainLevel = max(MainLevel, 0.05);
-			}
-			lvCommandConnector.SetJ2ThrustLevel(MainLevel);
-
-			if (MainLevel <= 0.0) {
-				SIVBStop();
-				NextMissionEventTime = MissionTime + 10.0 - 1.0 / 1.2;
-				State++;
-			}
-			break;
-
-		case 202:
-			if (MissionTime >= NextMissionEventTime) {
-				commandConnector.ClearEngineIndicator(1);
-
-				if (Realism < 2)
-					State = 100;
-				else
-					State++;
-			}
-			break;
-
-		case 203:
-
-			//
-			// Engine is now dead.
-			//
-			break;
-		}
+	if (LastCycled == 0) {					// Use simdt as difference if new run
+		LastCycled = (simt - simdt);
 	}
-	else {
-		switch (State) {
+	double ThisTime = LastCycled;			// Save here
 
-		case 0:
-			lvCommandConnector.SetJ2ThrustLevel(0.0);
-			lvCommandConnector.SetVentingThruster();
-		
-			if (Realism) lvCommandConnector.EnableDisableJ2(false);
-
-			//
-			// Engine is now dead.
-			//
-			State = 203; 
-			break;
-		}
+	long cycles = (long)((simt - LastCycled) / LVDC_TIMESTEP);	// Get number of CPU cycles to do
+	LastCycled += (LVDC_TIMESTEP * cycles);						// Preserve the remainder
+	long x = 0;
+	while (x < cycles) {
+		GetLVDC()->TimeStep(LVDC_TIMESTEP);
+		ThisTime += LVDC_TIMESTEP;								// Add time
+		x++;
 	}
-
-	// Guidance
-	GNC.PreStep(mjd, simdt);
-
-	// Attitude control
-	VECTOR3 vel;
-	OBJHANDLE hbody = lvCommandConnector.GetGravityRef();
-	lvCommandConnector.GetRelativeVel(hbody, vel);
-	if (ExternalGNC) { 
-		if (State >= 101 && State <= 200) {			
-			OrientAxis(Normalize(vel), 2, 0, (State == 200 ? 5 : 1), _V(0, 0, 0));
-		} else if (State >= 201 && State <= 202) {
-			lvCommandConnector.SetAttitudeRotLevel(_V(0, 0, 0));
-		} 
-	} else {
-		if (State >= 101 && State < 200) {
-			OrientAxis(GNC.Get_uTD(), 2, 0, 1, _V(0, 0, 0));
-		} else if (State == 200) {
-			if (GNC.Get_tGO() > 5) {
-				OrientAxis(GNC.Get_uTD(), 2, 0, 1, _V(0, 0, 0));
-			} else {
-				lvCommandConnector.SetAttitudeRotLevel(_V(0, 0, 0));
-			}
-		} else if (State >= 201 && State <= 202) {			
-			lvCommandConnector.SetAttitudeRotLevel(_V(0, 0, 0));
-		} 
-	}
-	//sprintf(oapiDebugString(), "TLIBurnState %d State %d IgnMJD %.12f tGO %f vG x %f y %f z %f l %f Th %f", TLIBurnState, State, GNC.Get_IgnMJD(), GNC.Get_tGO(), GNC.Get_vG().x, GNC.Get_vG().y, GNC.Get_vG().z, length(GNC.Get_vG()), lvCommandConnector.GetJ2ThrustLevel()); 
 }
 
 void IU::PostStep(double simt, double simdt, double mjd) {
 
-	GNC.PostStep(mjd, simdt);
-
-	// Shutdown the engine in the same time step
-	if (State == 200 && !ExternalGNC && !GNC.IsEngineOn()) {
-		lvCommandConnector.SetJ2ThrustLevel(0);
-		TLIBurnDone = true;
-	}
-}
-
-void IU::TLIInhibit()
-
-{
-	lvCommandConnector.SetJ2ThrustLevel(0.0);
-	lvCommandConnector.SetAttitudeRotLevel(_V(0, 0, 0));
-	if (Realism) lvCommandConnector.EnableDisableJ2(false);
-
-	TLIBurnStart = false;
-	State = 100;
-}
-
-void IU::ChannelOutput(int address, int value)
-
-{
-	ChannelValue val12;
-
- 	if (address == 012) {
-    	val12 = value;
-		if (val12[SIVBIgnitionSequenceStart]) {
-			ExternalGNC = true;
-			SIVBStart();
-
-			val12[SIVBIgnitionSequenceStart] = false;			
-			commandConnector.SetAGCOutputChannel(012, val12.to_ulong());
-		}
-
-		if (val12[SIVBCutoff]) {
-			if (TLIBurnStart) { 
-				TLIBurnDone = true;
-			}
-			ExternalGNC = false;
-			val12[SIVBCutoff] = false;			
-			commandConnector.SetAGCOutputChannel(012, val12.to_ulong());
-		}
-	}
-}
-
-bool IU::SIVBStart()
-
-{
-	if (!TLICapable || TLIBurnStart || TLIBurnDone)
-		return false;
-
-	if (lvCommandConnector.GetStage() != STAGE_ORBIT_SIVB)
-		return false;
-
-	commandConnector.LoadTLISounds();
-	commandConnector.TLIBegun();
-
-	TLIBurnStart = true;
-	return true;
-}
-
-void IU::SIVBStop()
-
-{
-	if (lvCommandConnector.GetStage() != STAGE_ORBIT_SIVB)
-		return;
-
-	lvCommandConnector.SetJ2ThrustLevel(0.0);
-	lvCommandConnector.SetVentingThruster();
-
-	if (Realism) lvCommandConnector.EnableDisableJ2(false);
-
-	commandConnector.PlaySecoSound(true);
-	commandConnector.ClearTLISounds();
-
-	TLIBurnStart = false;
-	TLIBurnDone = true;
-}
-
-void IU::SetLVLHAttitude(VECTOR3 v)
-{
-	AttitudeHold = false;
-	if (State <= 100 || State >= 203) {
-		OrientAxis(v, 2, 1, 1, _V(0, -1, 0));
-	}
-}
-
-void IU::HoldAttitude()
-{
-	if (!AttitudeHold) {
-		VECTOR3 zerogl, zgl, ygl;	
-		// Store current attitude
-		lvCommandConnector.Local2Global(_V(0.0, 0.0, 0.0), zerogl);
-		lvCommandConnector.Local2Global(_V(0.0, 0.0, 1.0), zgl);
-		lvCommandConnector.Local2Global(_V(0.0, 1.0, 0.0), ygl);
-		AttitudeToHold = zgl - zerogl;
-		AttitudeToHold2 = ygl - zerogl;
-		AttitudeHold = true;
-	}
-
-	if (State <= 100 || State >= 203) {
-		OrientAxis(AttitudeToHold, 2, 0, 1, AttitudeToHold2);
-	}
-}
-
-bool IU::StartTLIBurn(VECTOR3 RIgn, VECTOR3 VIgn, VECTOR3 dV, double MJDIgn) 
-
-{
-	if (TLIBurnState == 1 || TLIBurnState == 2) 
-		return GNC.ActivateP30(RIgn, VIgn, dV, MJDIgn);
-	
-	if (!TLICapable || TLIBurnStart || TLIBurnDone)
-		return false;
-
-	if (lvCommandConnector.GetStage() != STAGE_ORBIT_SIVB)
-		return false;
-		 
-	if (TLIBurnState != 0) 
-		return false;
-
-	// Burn sequence begins 9:38 min before ignition
-	if (((MJDIgn - oapiGetSimMJD()) * 24. * 3600.) <= (9.0 * 60.0 + 38.0))
-		return false;
-
-	if (!GNC.ActivateP30(RIgn, VIgn, dV, MJDIgn))
-		return false;
-
-	TLIBurnState = 1;
-	return true;
-}
-
-VECTOR3 IU::OrientAxis(VECTOR3 &vec, int axis, int ref, double gainFactor, VECTOR3 &vec2)
-{
-	//axis=0=x, 1=y, 2=z
-	//ref =0 body coordinates 1=local vertical
-	//orients a vessel axis with a body-relative normalized vector
-	//allows rotation about the axis being oriented for axis = x or y
-	//for axis = z vec2 defines the roll angle w.r.t the y axis
-	const double RATE_MAX = RAD*(0.5);
-	const double DEADBAND_LOW = RAD*(0.01);
-	const double RATE_FINE = RAD*(0.005);
-	const double RATE_NULL = RAD*(0.0001);
-
-	VECTOR3 PMI, Level, Drate, delatt, Rate, zerogl, xgl, ygl, zgl, norm, pos, vel, up,
-		left, forward;
-	double Mass, Size, MaxThrust, Thrust, Rdead, factor, xa, ya, za, rmax, denom;
-
-	VESSELSTATUS status2;
-	lvCommandConnector.GetStatus(status2);
-	lvCommandConnector.GetPMI(PMI); 
-	Mass = lvCommandConnector.GetMass();
-	Size = lvCommandConnector.GetSize();
-	rmax = RATE_MAX;
-	denom = 3.0;
-
-	/// \todo Docked CSM for Apollo to Venus
-
-	MaxThrust = lvCommandConnector.GetMaxThrust(ENGINE_ATTITUDE);
-	factor = gainFactor;
-	
-	lvCommandConnector.Local2Global(_V(0.0, 0.0, 0.0), zerogl);
-	lvCommandConnector.Local2Global(_V(1.0, 0.0, 0.0), xgl);
-	lvCommandConnector.Local2Global(_V(0.0, 1.0, 0.0), ygl);
-	lvCommandConnector.Local2Global(_V(0.0, 0.0, 1.0), zgl);
-	xgl = xgl - zerogl;
-	ygl = ygl - zerogl;
-	zgl = zgl - zerogl;
-	norm = Normalize(vec);
-	VECTOR3 norm2 = Normalize(vec2);
-	if(ref == 1) {
-		// vec is in local vertical reference, change to body rel coords
-		// vec.x=forward component
-		// vec.y=up component
-		// vec.z=left component
-		OBJHANDLE hbody = lvCommandConnector.GetGravityRef();
-		lvCommandConnector.GetRelativePos(hbody, pos);
-		lvCommandConnector.GetRelativeVel(hbody, vel);
-		up = Normalize(pos);
-		left = Normalize(CrossProduct(pos, vel));
-		forward = Normalize(CrossProduct(left, up));
-		norm = forward * vec.x + up * vec.y + left * vec.z;	
-		norm2 = forward * vec2.x + up * vec2.y + left * vec2.z;	
-	}
-	if(axis == 0) {
-		xa=norm*xgl;
-		xa=xa/fabs(xa);
-		ya=asin(norm*ygl);
-		za=asin(norm*zgl);
-		if(xa < 0.0) {
-			ya=(ya/fabs(ya))*PI-ya;
-			za=(za/fabs(za))*PI-za;
-		}
-		delatt.x=0.0;
-		delatt.y=za;
-		delatt.z=-ya;
-	}
-	if(axis == 1) {
-		xa=asin(norm*xgl);
-		ya=norm*ygl;
-		ya=ya/fabs(ya);
-		za=asin(norm*zgl);
-		if(ya < 0.0) {
-			xa=(xa/fabs(xa))*PI-xa;
-			za=(za/fabs(za))*PI-za;
-		}
-		delatt.x=-za;
-		delatt.y=0.0;
-		delatt.z=xa;
-//		fprintf(outstr, "delatt=%.3f %.3f %.3f xyz=%.3f %.3f %.3f\n", delatt*DEG, 
-//			xa*DEG, ya*DEG, za*DEG);
-	}
-	if(axis == 2) {
-		xa=asin(norm*xgl);
-		ya=asin(norm*ygl);
-		za=norm*zgl;
-		za=za/fabs(za);
-		if(za < 0.0) {
-			xa=(xa/fabs(xa))*PI-xa;
-			ya=(ya/fabs(ya))*PI-ya;
-		}
-		delatt.x=ya;
-		delatt.y=-xa;
-
-		xa=asin(norm2*xgl);
-		ya=norm2*ygl;
-		ya=ya/fabs(ya);
-		if(ya < 0.0) {
-			xa=(xa/fabs(xa))*PI-xa;
-		}
-		delatt.z=xa;
-
-		// sprintf(oapiDebugString(), "delatt=%.3f %.3f %.3f", delatt.x*DEG, delatt.y*DEG, delatt.z*DEG);
-	}
-
-	// sprintf(oapiDebugString(), "norm=%.6f %.6f %.6f x=%.6f y=%.6f z=%.6f", 
-	// 	norm.x, norm.y, norm.z, zgl.x, zgl.y, zgl.z);
-
-
-//X axis
-	if (fabs(delatt.x) < DEADBAND_LOW) {
-		if(fabs(status2.vrot.x) < RATE_NULL) {
-		// set level to zero
-			Level.x=0;
-		} else {
-		// null the rate
-			Thrust=-(Mass*PMI.x*status2.vrot.x)/Size;
-			Level.x = min((Thrust/MaxThrust), 1);
-		}
-	} else {
-		Rate.x=fabs(delatt.x)/denom;
-		if(Rate.x < RATE_FINE) Rate.x=RATE_FINE;
-		if (Rate.x > rmax ) Rate.x=rmax;
-		Rdead=min(Rate.x/2,RATE_FINE);
-		if(delatt.x < 0) {
-			Rate.x=-Rate.x;
-			Rdead=-Rdead;
-		}
-		Drate.x=Rate.x-status2.vrot.x;
-		Thrust=factor*(Mass*PMI.x*Drate.x)/Size;
-		if(delatt.x > 0) {
-			if(Drate.x > Rdead) {
-				Level.x=min((Thrust/MaxThrust),1);
-			} else if (Drate.x < -Rdead) {
-				Level.x=max((Thrust/MaxThrust),-1);
-			} else {
-				Level.x=0;
-			}
-		} else {
-			if(Drate.x < Rdead) {
-				Level.x=max((Thrust/MaxThrust),-1);
-			} else if (Drate.x > -Rdead) {
-				Level.x=min((Thrust/MaxThrust),1);
-			} else {
-				Level.x=0;
-			}
-		}
-	}
-//	fprintf(outstr, "del=%.5f rate=%.5f drate=%.5f lvl=%.5f vrot=%.5f\n",
-//		delatt.x*DEG, Rate.x*DEG, Drate.x*DEG, Level.x, status2.vrot.x*DEG);
-
-//	sprintf(oapiDebugString(), "del=%.5f rate=%.5f drate=%.5f lvl=%.5f pmi=%.5f th=%.3f vr=%.3f",
-//		delatt.x*DEG, Rate.x*DEG, Drate.x*DEG, Level.x, PMI.x, Thrust, status2.vrot.x*DEG);
-
-//Y-axis
-	if (fabs(delatt.y) < DEADBAND_LOW) {
-		if(fabs(status2.vrot.y) < RATE_NULL) {
-		// set level to zero
-			Level.y=0;
-		} else {
-		// null the rate
-			Thrust=-(Mass*PMI.y*status2.vrot.y)/Size;
-			Level.y = min((Thrust/MaxThrust), 1);
-		}
-//		sprintf(oapiDebugString(),"yrate=%.5f level%.5f", status2.vrot.y, Level.y);
-	} else {
-		Rate.y=fabs(delatt.y)/denom;
-		if(Rate.y < RATE_FINE) Rate.y=RATE_FINE;
-		if (Rate.y > rmax ) Rate.y=rmax;
-		Rdead=min(Rate.y/2,RATE_FINE);
-		if(delatt.y < 0) {
-			Rate.y=-Rate.y;
-			Rdead=-Rdead;
-		}
-		Drate.y=Rate.y-status2.vrot.y;
-		Thrust=factor*(Mass*PMI.y*Drate.y)/Size;
-		if(delatt.y > 0) {
-			if(Drate.y > Rdead) {
-				Level.y=min((Thrust/MaxThrust),1);
-			} else if (Drate.y < -Rdead) {
-				Level.y=max((Thrust/MaxThrust),-1);
-			} else {
-				Level.y=0;
-			}
-		} else {
-			if(Drate.y < Rdead) {
-				Level.y=max((Thrust/MaxThrust),-1);
-			} else if (Drate.y > -Rdead) {
-				Level.y=min((Thrust/MaxThrust),1);
-			} else {
-				Level.y=0;
-			}
-		}
-	}
-
-//Z axis
-	if (fabs(delatt.z) < DEADBAND_LOW) {
-		if(fabs(status2.vrot.z) < RATE_NULL) {
-		// set level to zero
-			Level.z=0;
-		} else {
-		// null the rate
-			Thrust=-(Mass*PMI.z*status2.vrot.z)/Size;
-			Level.z = min((Thrust/MaxThrust), 1);
-		}
-	} else {
-		Rate.z=fabs(delatt.z)/denom;
-		if(Rate.z < RATE_FINE) Rate.z=RATE_FINE;
-		if (Rate.z > rmax ) Rate.z=rmax;
-		Rdead=min(Rate.z/2,RATE_FINE);
-		if(delatt.z< 0) {
-			Rate.z=-Rate.z;
-			Rdead=-Rdead;
-		}
-		Drate.z=Rate.z-status2.vrot.z;
-		Thrust=factor*(Mass*PMI.z*Drate.z)/Size;
-		if(delatt.z > 0) {
-			if(Drate.z > Rdead) {
-				Level.z=min((Thrust/MaxThrust),1);
-			} else if (Drate.z < -Rdead) {
-				Level.z=max((Thrust/MaxThrust),-1);
-			} else {
-				Level.z=0;
-			}
-		} else {
-			if(Drate.z < Rdead) {
-				Level.z=max((Thrust/MaxThrust),-1);
-			} else if (Drate.z > -Rdead) {
-				Level.z=min((Thrust/MaxThrust),1);
-			} else {
-				Level.z=0;
-			}
-		}
-	}
-	lvCommandConnector.SetAttitudeRotLevel(Level);	
-
-	// sprintf(oapiDebugString(),"IU Level x %.10lf y %.10lf z %.10lf Rate x %lf y %lf z %lf", 
-	//	Level.x, Level.y, Level.z, status2.vrot.x*DEG, status2.vrot.y*DEG, status2.vrot.z*DEG);
-
-	return Level;
 }
 
 void IU::SaveState(FILEHANDLE scn)
@@ -1035,17 +117,13 @@ void IU::SaveState(FILEHANDLE scn)
 	oapiWriteLine(scn, IU_START_STRING);
 
 	oapiWriteScenario_int(scn, "STATE", State);
-	oapiWriteScenario_int(scn, "TLIBURNSTATE", TLIBurnState);
-	papiWriteScenario_bool(scn, "TLIBURNSTART", TLIBurnStart);
-	papiWriteScenario_bool(scn, "TLIBURNDONE", TLIBurnDone);
-	papiWriteScenario_double(scn, "NEXTMISSIONEVENTTIME", NextMissionEventTime);
-	papiWriteScenario_double(scn, "LASTMISSIONEVENTTIME", LastMissionEventTime);
-	papiWriteScenario_bool(scn, "EXTERNALGNC", ExternalGNC);
-	papiWriteScenario_bool(scn, "ATTITUDEHOLD", AttitudeHold);
-	papiWriteScenario_vec(scn, "ATTITUDETOHOLD", AttitudeToHold);
-	papiWriteScenario_vec(scn, "ATTITUDETOHOLD2", AttitudeToHold2);
-	GNC.SaveState(scn);
 
+	GetFCC()->SaveState(scn, "FCC_BEGIN", "FCC_END");
+	GetEDS()->SaveState(scn, "EDS_BEGIN", "EDS_END");
+	GetControlDistributor()->SaveState(scn, "CONTROLDISTRIBUTOR_BEGIN", "CONTROLDISTRIBUTOR_END");
+	GetEngineCutoffEnableTimer()->SaveState(scn, "ENGINECUTOFFENABLETIMER_BEGIN", "ENGINECUTOFFENABLETIMER_END");
+	lvda.SaveState(scn);
+	
 	oapiWriteLine(scn, IU_END_STRING);
 }
 
@@ -1058,18 +136,21 @@ void IU::LoadState(FILEHANDLE scn)
 		if (!strnicmp(line, IU_END_STRING, sizeof(IU_END_STRING)))
 			return;
 
-		if (papiReadScenario_int(line, "TLIBURNSTATE", TLIBurnState)); 
-		else if (papiReadScenario_int(line, "STATE", State)); 
-		else if (papiReadScenario_bool(line, "TLIBURNSTART", TLIBurnStart)); 
-		else if (papiReadScenario_bool(line, "TLIBURNDONE", TLIBurnDone)); 
-		else if (papiReadScenario_double(line, "NEXTMISSIONEVENTTIME", NextMissionEventTime)); 
-		else if (papiReadScenario_double(line, "LASTMISSIONEVENTTIME", LastMissionEventTime)); 
-		else if (papiReadScenario_bool(line, "EXTERNALGNC", ExternalGNC)); 
-		else if (papiReadScenario_bool(line, "ATTITUDEHOLD", AttitudeHold)); 
-		else if (papiReadScenario_vec(line, "ATTITUDETOHOLD", AttitudeToHold)); 
-		else if (papiReadScenario_vec(line, "ATTITUDETOHOLD2", AttitudeToHold2)); 
-		else if (!strnicmp(line, IUGNC_START_STRING, sizeof(IUGNC_START_STRING))) {
-			GNC.LoadState(scn);
+		papiReadScenario_int(line, "STATE", State);
+		if (!strnicmp(line, "FCC_BEGIN", sizeof("FCC_BEGIN"))) {
+			GetFCC()->LoadState(scn, "FCC_END");
+		}
+		else if (!strnicmp(line, "EDS_BEGIN", sizeof("EDS_BEGIN"))) {
+			GetEDS()->LoadState(scn, "EDS_END");
+		}
+		else if (!strnicmp(line, "CONTROLDISTRIBUTOR_BEGIN", sizeof("CONTROLDISTRIBUTOR_BEGIN"))) {
+			GetControlDistributor()->LoadState(scn, "CONTROLDISTRIBUTOR_END");
+		}
+		else if (!strnicmp(line, "ENGINECUTOFFENABLETIMER_BEGIN", sizeof("ENGINECUTOFFENABLETIMER_BEGIN"))) {
+			GetEngineCutoffEnableTimer()->LoadState(scn, "ENGINECUTOFFENABLETIMER_END");
+		}
+		else if (!strnicmp(line, LVDA_START_STRING, sizeof(LVDA_START_STRING))) {
+			lvda.LoadState(scn);
 		}
 	}
 }
@@ -1080,28 +161,225 @@ void IU::ConnectToCSM(Connector *csmConnector)
 	commandConnector.ConnectTo(csmConnector);
 }
 
-void IU::ConnectToMultiConnector(MultiConnector *csmConnector)
-
-{
-	csmConnector->AddTo(&commandConnector);
-}
-
 void IU::ConnectToLV(Connector *CommandConnector)
 
 {
 	lvCommandConnector.ConnectTo(CommandConnector);
 }
 
-double IU::GetMass()
-
+bool IU::GetSIPropellantDepletionEngineCutoff()
 {
-	return lvCommandConnector.GetMass();
+	return lvCommandConnector.GetSIPropellantDepletionEngineCutoff();
 }
 
-double IU::GetFuelMass()
-
+bool IU::GetSIInboardEngineOut()
 {
-	return lvCommandConnector.GetPropellantMass();
+	return lvCommandConnector.GetSIInboardEngineOut();
+}
+
+bool IU::GetSIOutboardEngineOut()
+{
+	return lvCommandConnector.GetSIOutboardEngineOut();
+}
+
+bool IU::SIBLowLevelSensorsDry()
+{
+	return false;
+}
+
+bool IU::GetSIIPropellantDepletionEngineCutoff()
+{
+	return false;
+}
+
+bool IU::GetSIIEnginesOut()
+{
+	return false;
+}
+
+VECTOR3 IU::GetTheodoliteAlignment(double azimuth)
+{
+	MATRIX3 R, R_left, Rot;
+	VECTOR3 pos, X_SM, Y_SM, Z_SM, X_NB, U_Z, E, S, Z_NB, Y_NB;
+
+	lvCommandConnector.GetRotationMatrix(R_left);
+	R = _M(R_left.m11, R_left.m13, R_left.m12, R_left.m31, R_left.m33, R_left.m32, R_left.m21, R_left.m23, R_left.m22);
+	X_NB = _V(R.m12, R.m22, R.m32);
+	Z_NB = _V(R.m13, R.m23, R.m33);
+	Y_NB = -_V(R.m11, R.m21, R.m31);
+	lvCommandConnector.GetRelativePos(oapiGetObjectByName("Earth"), pos);
+	X_SM = unit(_V(pos.x, pos.z, pos.y));
+	//Get polar axis
+	oapiGetRotationMatrix(oapiGetObjectByName("Earth"), &Rot);
+	U_Z =_V(Rot.m12, Rot.m32, Rot.m22);
+
+	E = unit(crossp(-X_SM, U_Z));
+	S = unit(crossp(E, -X_SM));
+	Z_SM = E * sin(azimuth) + S * cos(azimuth);
+	Y_SM = crossp(Z_SM, X_SM);
+
+	VECTOR3 a_MG = unit(crossp(X_NB, Y_SM));
+	double cos_OGA = dotp(a_MG, Z_NB);
+	double sin_OGA = dotp(a_MG, Y_NB);
+	double OGA = atan2(sin_OGA, cos_OGA);
+	if (OGA < 0)
+	{
+		OGA += PI2;
+	}
+	double cos_MGA = dotp(Y_SM, crossp(a_MG, X_NB));
+	double sin_MGA = dotp(Y_SM, X_NB);
+	double MGA = atan2(sin_MGA, cos_MGA);
+	if (MGA < 0)
+	{
+		MGA += PI2;
+	}
+	double cos_IGA = dotp(a_MG, Z_SM);
+	double sin_IGA = dotp(a_MG, X_SM);
+	double IGA = atan2(sin_IGA, cos_IGA);
+	if (IGA < 0)
+	{
+		IGA += PI2;
+	}
+	return _V(OGA, IGA, MGA);
+}
+
+bool IU::DCSUplink(int type, void *upl)
+{
+	return dcs.Uplink(type, upl);
+}
+
+bool IU::IsUmbilicalConnected()
+{
+	if (IuUmb) return true;
+
+	return false;
+}
+
+void IU::DisconnectUmbilical()
+{
+	if (IuUmb)
+	{
+		IuUmb->iu = NULL;
+		IuUmb = NULL;
+	}
+}
+
+void IU::DisconnectIU()
+{
+	lvCommandConnector.Disconnect();
+	commandConnector.Disconnect();
+}
+
+bool IU::ESEGetCommandVehicleLiftoffIndicationInhibit()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetCommandVehicleLiftoffIndicationInhibit();
+}
+
+bool IU::ESEGetExcessiveRollRateAutoAbortInhibit(int n)
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetExcessiveRollRateAutoAbortInhibit(n);
+}
+
+bool IU::ESEGetExcessivePitchYawRateAutoAbortInhibit(int n)
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetExcessivePitchYawRateAutoAbortInhibit(n);
+}
+
+bool IU::ESEGetTwoEngineOutAutoAbortInhibit(int n)
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetTwoEngineOutAutoAbortInhibit(n);
+}
+
+bool IU::ESEGetGSEOverrateSimulate(int n)
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetGSEOverrateSimulate(n);
+}
+
+bool IU::ESEGetEDSPowerInhibit()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetEDSPowerInhibit();
+}
+
+bool IU::ESEPadAbortRequest()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEPadAbortRequest();
+}
+
+bool IU::ESEGetEngineThrustIndicationEnableInhibitA()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetThrustOKIndicateEnableInhibitA();
+}
+
+bool IU::ESEGetEngineThrustIndicationEnableInhibitB()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetThrustOKIndicateEnableInhibitB();
+}
+
+bool IU::ESEEDSLiftoffInhibitA()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEEDSLiftoffInhibitA();
+}
+
+bool IU::ESEEDSLiftoffInhibitB()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEEDSLiftoffInhibitB();
+}
+
+bool IU::ESEGetSIBurnModeSubstitute()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetSIBurnModeSubstitute();
+}
+
+bool IU::ESEGetGuidanceReferenceRelease()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetGuidanceReferenceRelease();
+}
+
+bool IU::ESEESEGetQBallSimulateCmd()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetQBallSimulateCmd();
+}
+
+bool IU::ESEGetEDSAutoAbortSimulate(int n)
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetEDSAutoAbortSimulate(n);
+}
+
+bool IU::ESEGetEDSLVCutoffSimulate(int n)
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetEDSLVCutoffSimulate(n);
 }
 
 IUToCSMCommandConnector::IUToCSMCommandConnector()
@@ -1116,33 +394,18 @@ IUToCSMCommandConnector::~IUToCSMCommandConnector()
 {
 }
 
-void IUToCSMCommandConnector::SetAGCOutputChannel(int channel, int value)
+void IUToCSMCommandConnector::SetAGCInputChannelBit(int channel, int bit, bool val)
 
 {
 	ConnectorMessage cm;
 
 	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = IUCSM_SET_OUTPUT_CHANNEL;
+	cm.messageType = IUCSM_SET_INPUT_CHANNEL_BIT;
 	cm.val1.iValue = channel;
-	cm.val2.iValue = value;
+	cm.val2.iValue = bit;
+	cm.val3.bValue = val;
 
 	SendMessage(cm);
-}
-
-bool IUToCSMCommandConnector::IsVirtualAGC()
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = IUCSM_IS_VIRTUAL_AGC;
-
-	if (SendMessage(cm))
-	{
-		return cm.val1.bValue;
-	}
-
-	return false;
 }
 
 void IUToCSMCommandConnector::SetSIISep()
@@ -1164,6 +427,54 @@ void IUToCSMCommandConnector::ClearSIISep()
 
 	cm.destination = CSM_IU_COMMAND;
 	cm.messageType = IUCSM_SET_SII_SEP_LIGHT;
+	cm.val1.bValue = false;
+
+	SendMessage(cm);
+}
+
+void IUToCSMCommandConnector::SetLVRateLight()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_SET_LV_RATE_LIGHT;
+	cm.val1.bValue = true;
+
+	SendMessage(cm);
+}
+
+void IUToCSMCommandConnector::ClearLVRateLight()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_SET_LV_RATE_LIGHT;
+	cm.val1.bValue = false;
+
+	SendMessage(cm);
+}
+
+void IUToCSMCommandConnector::SetLVGuidLight()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_SET_LV_GUID_LIGHT;
+	cm.val1.bValue = true;
+
+	SendMessage(cm);
+}
+
+void IUToCSMCommandConnector::ClearLVGuidLight()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_SET_LV_GUID_LIGHT;
 	cm.val1.bValue = false;
 
 	SendMessage(cm);
@@ -1197,24 +508,169 @@ void IUToCSMCommandConnector::ClearEngineIndicator(int eng)
 	SendMessage(cm);
 }
 
-void IUToCSMCommandConnector::SlowIfDesired()
+void IUToCSMCommandConnector::ClearEngineIndicators()
 
 {
 	ConnectorMessage cm;
 
 	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = IUCSM_SLOW_IF_DESIRED;
+	cm.messageType = IUCSM_SET_ENGINE_INDICATORS;
+
+	cm.val1.bValue = false;
 
 	SendMessage(cm);
 }
 
-int IUToCSMCommandConnector::TLIEnableSwitchState()
+bool IUToCSMCommandConnector::GetCMCSIVBTakeover()
 
 {
 	ConnectorMessage cm;
 
 	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = IUCSM_GET_TLI_ENABLE_SWITCH_STATE;
+	cm.messageType = IUCSM_GET_CMC_SIVB_TAKEOVER;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::GetCMCSIVBIgnitionSequenceStart()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_GET_CMC_SIVB_IGNITION;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::GetCMCSIVBCutoff()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_GET_CMC_SIVB_CUTOFF;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::GetEngineIndicator(int eng)
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_GET_ENGINE_INDICATOR;
+	cm.val1.iValue = eng;
+
+	if (SendMessage(cm))
+	{
+		return cm.val2.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::GetTLIInhibitSignal()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_GET_TLI_INHIBIT;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::GetIUUPTLMAccept()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_GET_IU_UPTLM_ACCEPT;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::IsEDSUnsafeA()
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_IS_EDS_UNSAFE_A;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::IsEDSUnsafeB()
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_IS_EDS_UNSAFE_B;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+bool IUToCSMCommandConnector::GetSIISIVbDirectStagingSignal()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_GET_SIISIVB_DIRECT_STAGING;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+int IUToCSMCommandConnector::LVRateAutoSwitchState()
+
+{
+	ConnectorMessage cm;
+
+	cm.destination = CSM_IU_COMMAND;
+	cm.messageType = IUCSM_GET_LV_RATE_AUTO_SWITCH_STATE;
 
 	if (SendMessage(cm))
 	{
@@ -1224,13 +680,13 @@ int IUToCSMCommandConnector::TLIEnableSwitchState()
 	return -1;
 }
 
-int IUToCSMCommandConnector::SIISIVbSwitchState()
+int IUToCSMCommandConnector::TwoEngineOutAutoSwitchState()
 
 {
 	ConnectorMessage cm;
 
 	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = IUCSM_GET_SIISIVBSEP_SWITCH_STATE;
+	cm.messageType = IUCSM_GET_TWO_ENGINE_OUT_AUTO_SWITCH_STATE;
 
 	if (SendMessage(cm))
 	{
@@ -1240,69 +696,54 @@ int IUToCSMCommandConnector::SIISIVbSwitchState()
 	return -1;
 }
 
-void IUToCSMCommandConnector::LoadTLISounds()
-
+bool IUToCSMCommandConnector::GetBECOCommand(bool IsSysA)
 {
 	ConnectorMessage cm;
 
 	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = IUCSM_LOAD_TLI_SOUNDS;
+	cm.messageType = IUCSM_GET_BECO_COMMAND;
+	cm.val1.bValue = IsSysA;
 
-	SendMessage(cm);
+	if (SendMessage(cm))
+	{
+		return cm.val2.bValue;
+	}
+
+	return false;
 }
 
-void IUToCSMCommandConnector::ClearTLISounds()
-
+bool IUToCSMCommandConnector::IsEDSBusPowered(int eds)
 {
 	ConnectorMessage cm;
 
 	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = IUCSM_CLEAR_TLI_SOUNDS;
+	cm.messageType = IUCSM_IS_EDS_BUS_POWERED;
+	cm.val1.iValue = eds;
 
-	SendMessage(cm);
+	if (SendMessage(cm))
+	{
+		return cm.val2.bValue;
+	}
+
+	return false;
 }
 
-void IUToCSMCommandConnector::PlayCountSound(bool StartStop)
-
-{
-	PlayStopSound(IUCSM_PLAY_COUNT_SOUND, StartStop);
-}
-
-void IUToCSMCommandConnector::PlaySecoSound(bool StartStop)
-
-{
-	PlayStopSound(IUCSM_PLAY_SECO_SOUND, StartStop);
-}
-
-void IUToCSMCommandConnector::PlaySepsSound(bool StartStop)
-
-{
-	PlayStopSound(IUCSM_PLAY_SEPS_SOUND, StartStop);
-}
-
-void IUToCSMCommandConnector::PlayTLISound(bool StartStop)
-
-{
-	PlayStopSound(IUCSM_PLAY_TLI_SOUND, StartStop);
-}
-
-void IUToCSMCommandConnector::PlayTLIStartSound(bool StartStop)
-
-{
-	PlayStopSound(IUCSM_PLAY_TLISTART_SOUND, StartStop);
-}
-
-void IUToCSMCommandConnector::PlayStopSound(IUCSMMessageType sound, bool StartStop)
-
+int IUToCSMCommandConnector::GetAGCAttitudeError(int axis)
 {
 	ConnectorMessage cm;
 
 	cm.destination = CSM_IU_COMMAND;
-	cm.messageType = sound;
-	cm.val1.bValue = StartStop;
+	cm.messageType = IUCSM_GET_AGC_ATTITUDE_ERROR;
+	cm.val1.iValue = axis;
 
-	SendMessage(cm);
+	if (SendMessage(cm))
+	{
+		return cm.val2.iValue;
+	}
+
+	return 0;
 }
+
 void IUToCSMCommandConnector::TLIBegun()
 {
 	ConnectorMessage cm;
@@ -1346,53 +787,65 @@ bool IUToCSMCommandConnector::ReceiveMessage(Connector *from, ConnectorMessage &
 	case CSMIU_SET_VESSEL_STATS:
 		if (ourIU)
 		{
-			ourIU->SetVesselStats(m.val1.dValue, m.val2.dValue);
+			//ourIU->SetVesselStats(m.val1.dValue, m.val2.dValue);
 		}
 		return true;
 
 	case CSMIU_START_TLI_BURN:
 		if (ourIU)
 		{
-			ourIU->StartTLIBurn(m.val1.vValue, m.val2.vValue, m.val3.vValue, m.val4.dValue);
+			//ourIU->StartTLIBurn(m.val1.vValue, m.val2.vValue, m.val3.vValue, m.val4.dValue);
 		}
 		return true;
 
-	case CSMIU_IS_TLI_CAPABLE:
+	case CSMIU_GET_LIFTOFF_CIRCUIT:
 		if (ourIU)
 		{
-			m.val1.bValue = ourIU->IsTLICapable();
+			if (m.val1.bValue)
+			{
+				m.val2.bValue = ourIU->GetEDS()->GetLiftoffCircuitA();
+			}
+			else
+			{
+				m.val2.bValue = ourIU->GetEDS()->GetLiftoffCircuitB();
+			}
 			return true;
 		}
 		break;
 
-	case CSMIU_CHANNEL_OUTPUT:
+	case CSMIU_GET_EDS_ABORT:
 		if (ourIU)
 		{
-			ourIU->ChannelOutput(m.val1.iValue, m.val2.iValue);
+			m.val2.bValue = ourIU->GetEDS()->GetEDSAbort(m.val1.iValue);
 			return true;
 		}
 		break;
 
-	case CSMIU_GET_VESSEL_STATS:
+	case CSMIU_GET_LV_TANK_PRESSURE:
 		if (ourIU)
 		{
-			ourIU->GetVesselStats(m.val1.dValue, m.val2.dValue);
+			m.val2.dValue = ourIU->GetEDS()->GetLVTankPressure(m.val1.iValue);
 			return true;
 		}
 		break;
-
-	case CSMIU_GET_VESSEL_MASS:
+	case CSMIU_GET_ABORT_LIGHT_SIGNAL:
 		if (ourIU)
 		{
-			m.val1.dValue = ourIU->GetMass();
+			m.val1.bValue = ourIU->GetEDS()->GetAbortLightSignal();
 			return true;
 		}
 		break;
-
-	case CSMIU_GET_VESSEL_FUEL:
+	case CSMIU_GET_QBALL_POWER:
 		if (ourIU)
 		{
-			m.val1.dValue = ourIU->GetFuelMass();
+			m.val1.bValue = ourIU->GetControlDistributor()->GetQBallPower();
+			return true;
+		}
+		break;
+	case CSMIU_GET_QBALL_SIMULATE_CMD:
+		if (ourIU)
+		{
+			m.val1.bValue = ourIU->ESEESEGetQBallSimulateCmd();
 			return true;
 		}
 		break;
@@ -1412,120 +865,160 @@ IUToLVCommandConnector::~IUToLVCommandConnector()
 {
 }
 
-void IUToLVCommandConnector::EnableDisableJ2(bool Enable)
-
+void IUToLVCommandConnector::SetAPSAttitudeEngine(int n, bool on)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_ENABLE_J2;
-	cm.val1.bValue = Enable;
+	cm.messageType = IULV_SET_APS_ATTITUDE_ENGINE;
+	cm.val1.iValue = n;
+	cm.val2.bValue = on;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::SetJ2ThrustLevel(double thrust)
-
+void IUToLVCommandConnector::SIEDSCutoff(bool cut)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_SET_J2_THRUST_LEVEL;
-	cm.val1.dValue = thrust;
+	cm.messageType = IULV_SI_EDS_CUTOFF;
+	cm.val1.bValue = cut;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::SetVentingThruster()
-
+void IUToLVCommandConnector::SIIEDSCutoff(bool cut)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_J2_DONE;
+	cm.messageType = IULV_SII_EDS_CUTOFF;
+	cm.val1.bValue = cut;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::SetAPSThrustLevel(double thrust)
-
+void IUToLVCommandConnector::SIVBEDSCutoff(bool cut)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_SET_APS_THRUST_LEVEL;
-	cm.val1.dValue = thrust;
+	cm.messageType = IULV_SIVB_EDS_CUTOFF;
+	cm.val1.bValue = cut;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::SetAttitudeLinLevel(int a1, int a2)
-
+void IUToLVCommandConnector::SetSIThrusterDir(int n, double yaw, double pitch)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_SET_ATTITUDE_LIN_LEVEL;
-	cm.val1.iValue = a1;
-	cm.val2.iValue = a2;
+	cm.messageType = IULV_SET_SI_THRUSTER_DIR;
+	cm.val1.iValue = n;
+	cm.val2.dValue = yaw;
+	cm.val3.dValue = pitch;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::SetAttitudeRotLevel (VECTOR3 th)
-
+void IUToLVCommandConnector::SetSIIThrusterDir(int n, double yaw, double pitch)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_SET_ATTITUDE_ROT_LEVEL;
-	cm.val1.vValue = th;
+	cm.messageType = IULV_SET_SII_THRUSTER_DIR;
+	cm.val1.iValue = n;
+	cm.val2.dValue = yaw;
+	cm.val3.dValue = pitch;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::ActivateNavmode(int mode)
-
+void IUToLVCommandConnector::SetSIVBThrusterDir(double yaw, double pitch)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_ACTIVATE_NAVMODE;
-	cm.val1.iValue = mode;
+	cm.messageType = IULV_SET_SIVB_THRUSTER_DIR;
+	cm.val1.dValue = yaw;
+	cm.val2.dValue = pitch;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::DeactivateNavmode(int mode)
-
+void IUToLVCommandConnector::SISwitchSelector(int channel)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_DEACTIVATE_NAVMODE;
-	cm.val1.iValue = mode;
+	cm.messageType = IULV_SI_SWITCH_SELECTOR;
+	cm.val1.iValue = channel;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::DeactivateS4RCS()
-
+void IUToLVCommandConnector::SIISwitchSelector(int channel)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_DEACTIVATE_S4RCS;
+	cm.messageType = IULV_SII_SWITCH_SELECTOR;
+	cm.val1.iValue = channel;
 
 	SendMessage(cm);
 }
 
-void IUToLVCommandConnector::ActivateS4RCS()
-
+void IUToLVCommandConnector::SIVBSwitchSelector(int channel)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_ACTIVATE_S4RCS;
+	cm.messageType = IULV_SIVB_SWITCH_SELECTOR;
+	cm.val1.iValue = channel;
+
+	SendMessage(cm);
+}
+
+void IUToLVCommandConnector::SeparateStage(int stage)
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_SEPARATE_STAGE;
+	cm.val1.iValue = stage;
+
+	SendMessage(cm);
+}
+
+void IUToLVCommandConnector::SetStage(int stage)
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_SET_STAGE;
+	cm.val1.iValue = stage;
+
+	SendMessage(cm);
+}
+
+void IUToLVCommandConnector::JettisonNosecap()
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_NOSECAP_JETTISON;
+
+	SendMessage(cm);
+}
+
+void IUToLVCommandConnector::DeploySLAPanel()
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_DEPLOY_SLA_PANEL;
 
 	SendMessage(cm);
 }
@@ -1541,39 +1034,6 @@ double IUToLVCommandConnector::GetMass()
 	if (SendMessage(cm))
 	{
 		return cm.val1.dValue;
-	}
-
-	return 0.0;
-}
-
-double IUToLVCommandConnector::GetSize()
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_SIZE;
-
-	if (SendMessage(cm))
-	{
-		return cm.val1.dValue;
-	}
-
-	return 0.0;
-}
-
-double IUToLVCommandConnector::GetMaxThrust(ENGINETYPE eng)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_MAXTHRUST;
-	cm.val1.iValue = eng;
-
-	if (SendMessage(cm))
-	{
-		return cm.val2.dValue;
 	}
 
 	return 0.0;
@@ -1595,90 +1055,14 @@ int IUToLVCommandConnector::GetStage()
 	return NULL_STAGE;
 }
 
-double IUToLVCommandConnector::GetJ2ThrustLevel()
+void IUToLVCommandConnector::GetGlobalOrientation(VECTOR3 &arot)
 
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_J2_THRUST_LEVEL;
-
-	if (SendMessage(cm))
-	{
-		return cm.val1.dValue;
-	}
-
-	return 0.0;
-}
-
-double IUToLVCommandConnector::GetAltitude()
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_ALTITUDE;
-
-	if (SendMessage(cm))
-	{
-		return cm.val1.dValue;
-	}
-
-	return 0.0;
-}
-
-double IUToLVCommandConnector::GetPropellantMass()
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_PROPELLANT_MASS;
-
-	if (SendMessage(cm))
-	{
-		return cm.val1.dValue;
-	}
-
-	return 0.0;
-}
-
-double IUToLVCommandConnector::GetMaxFuelMass()
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_MAX_FUEL_MASS;
-
-	if (SendMessage(cm))
-	{
-		return cm.val1.dValue;
-	}
-
-	return 0.0;
-}
-
-void IUToLVCommandConnector::GetStatus(VESSELSTATUS &status)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_STATUS;
-	cm.val1.pValue = &status;
-
-	SendMessage(cm);
-}
-
-void IUToLVCommandConnector::GetPMI(VECTOR3 &pmi)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_PMI;
-	cm.val1.pValue = &pmi;
+	cm.messageType = IULV_GET_GLOBAL_ORIENTATION;
+	cm.val1.pValue = &arot;
 
 	SendMessage(cm);
 }
@@ -1697,36 +1081,6 @@ OBJHANDLE IUToLVCommandConnector::GetGravityRef()
 	}
 
 	return 0;
-}
-
-void IUToLVCommandConnector::GetApDist(double &d)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_AP_DIST;
-
-	if (SendMessage(cm))
-	{
-		d = cm.val1.dValue;
-		return;
-	}
-
-	d = 0.0;
-}
-
-void IUToLVCommandConnector::Local2Global(VECTOR3 &local, VECTOR3 &global)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_LOCAL2GLOBAL;
-	cm.val1.pValue = &local;
-	cm.val2.pValue = &global;
-
-	SendMessage(cm);
 }
 
 void IUToLVCommandConnector::GetRelativePos(OBJHANDLE ref, VECTOR3 &v)
@@ -1767,24 +1121,6 @@ void IUToLVCommandConnector::GetGlobalVel(VECTOR3 &v)
 	SendMessage(cm);
 }
 
-OBJHANDLE IUToLVCommandConnector::GetElements(ELEMENTS &el, double &mjd_ref)
-
-{
-	ConnectorMessage cm;
-
-	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_ELEMENTS;
-	cm.val1.pValue = &el;
-
-	if (SendMessage(cm))
-	{
-		mjd_ref = cm.val2.dValue;
-		return cm.val3.hValue;
-	}
-
-	return 0;
-}
-
 bool IUToLVCommandConnector::GetWeightVector(VECTOR3 &w)
 
 {
@@ -1802,21 +1138,16 @@ bool IUToLVCommandConnector::GetWeightVector(VECTOR3 &w)
 	return false;
 }
 
-bool IUToLVCommandConnector::GetForceVector(VECTOR3 &f)
+void IUToLVCommandConnector::GetInertialAccel(VECTOR3 &a)
 
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_FORCEVECTOR;
-	cm.val1.pValue = &f;
+	cm.messageType = IULV_GET_INERTIAL_ACCEL;
+	cm.val1.pValue = &a;
 
-	if (SendMessage(cm))
-	{		
-		return cm.val2.bValue; 
-	}
-
-	return false;
+	SendMessage(cm);
 }
 
 void IUToLVCommandConnector::GetRotationMatrix(MATRIX3 &rot)
@@ -1831,13 +1162,24 @@ void IUToLVCommandConnector::GetRotationMatrix(MATRIX3 &rot)
 	SendMessage(cm);
 }
 
-double IUToLVCommandConnector::GetPitch()
+void IUToLVCommandConnector::GetAngularVel(VECTOR3 &avel)
 
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_PITCH;
+	cm.messageType = IULV_GET_ANGULARVEL;
+	cm.val1.pValue = &avel;
+
+	SendMessage(cm);
+}
+
+double IUToLVCommandConnector::GetMissionTime()
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_MISSIONTIME;
 
 	if (SendMessage(cm))
 	{
@@ -1847,521 +1189,630 @@ double IUToLVCommandConnector::GetPitch()
 	return 0.0;
 }
 
-double IUToLVCommandConnector::GetBank()
-
+int IUToLVCommandConnector::GetVehicleNo()
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_BANK;
+	cm.messageType = IULV_GET_VEHICLENO;
 
 	if (SendMessage(cm))
 	{
-		return cm.val1.dValue;
+		return cm.val1.iValue;
 	}
 
-	return 0.0;
+	return 0;
 }
 
-double IUToLVCommandConnector::GetSlipAngle()
-
+void IUToLVCommandConnector::GetSIThrustOK(bool *ok, int n)
 {
 	ConnectorMessage cm;
 
 	cm.destination = LV_IU_COMMAND;
-	cm.messageType = IULV_GET_SLIP_ANGLE;
+	cm.messageType = IULV_GET_SI_THRUST_OK;
+	cm.val1.pValue = ok;
+	cm.val2.iValue = n;
+
+	(SendMessage(cm));
+}
+
+bool IUToLVCommandConnector::GetSIPropellantDepletionEngineCutoff()
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SI_PROPELLANT_DEPLETION_ENGINE_CUTOFF;
 
 	if (SendMessage(cm))
 	{
-		return cm.val1.dValue;
+		return cm.val1.bValue;
 	}
 
-	return 0.0;
+	return false;
 }
 
-
-//
-//	S-IVB IU GNC
-//
-
-IUGNC::IUGNC()
-{	
-	Reset();
-}
-
-IUGNC::~IUGNC()
-{	
-
-}
-
-// f = Thruster Force in newtons 
-// i = ISP (m/s)
-void IUGNC::SetThrusterForce(double f, double i, double tail)
+bool IUToLVCommandConnector::GetSIInboardEngineOut()
 {
-	ISP = i;
-	Thrust = f;
-	TailOff = tail;	/// \todo Kinda time to go offset???
-}
+	ConnectorMessage cm;
 
-// Unit Thrust Direction Vector
-VECTOR3 IUGNC::Get_uTD()
-{
-	return _uTD;
-}
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SI_INBOARD_ENGINE_OUT;
 
-// Time To Go (Time to engine shutdown)
-double IUGNC::Get_tGO()
-{
-	return tGO;
-}
-
-// Remaining Delta-v in P30 LVLH system
-VECTOR3 IUGNC::Get_dV()
-{
-	return GlobalToP30_LVLH(_vG, _ri, _vi, Mass, Thrust);
-}
-
-
-void IUGNC::Reset()
-{
-	Thrust = 0;
-	TailOff = 0;
-	ISP = 0;
-
-	// Planet configuration
-	Ref = 0;
-	RefHandle = NULL;
-	RefMu = 0;
-	Mass = 0;
-
-	// ** VECTORS **
-	_PIPA = _V(0,0,0);
-	_uTD = _V(0,0,0);
-	_vG = _V(0,0,0);
-	_r1 = _V(0,0,0);
-	_v1 = _V(0,0,0);
-	_ri = _V(0,0,0);
-	_vi = _V(0,0,0);
-	_r2 = _V(0,0,0);
-	_lastWeight = _V(0,0,0);
-	_uTDInit = _V(0,0,0);
-
-	//** FLAGS **
-	ExtDV = false;
-	ready = false;
-	engine = false;
-
-	// ** SCALARS **
-	tGO = 0;
-	tBurn = 0;
-	IgnMJD = 0;
-	TInMJD = 0;
-	tD = 0;
-	CutMJD = 0;
-}
-
-// Reference:
-// R = 0  (Earth)
-// R = 1  (Moon)
-void IUGNC::Configure(IUToLVCommandConnector *lvc, int R)
-{
-	lvCommandConnector = lvc;
-	Ref = R;	// Reference 0=Earth  1=Moon
-
-	OBJHANDLE Earth = oapiGetGbodyByName("Earth");
-	OBJHANDLE Moon  = oapiGetGbodyByName("Moon");
-
-	if (Ref==0) RefHandle = Earth;
-	else        RefHandle = Moon;
-	
-	RefMu = oapiGetMass(RefHandle) * GGRAV;
-}
-
-// P-30, External dV program
-// IMJD = MJD Of Ignition
-// _dv = Deltavelocity in Local Vertical
-bool IUGNC::ActivateP30(VECTOR3 _rign, VECTOR3 _vign, VECTOR3 _dv, double IMJD)
-{	
-	if (RefHandle==NULL) return false;
-	
-	IgnMJD = IMJD;
-	Mass  = GetMass();	
-	_r1 = _ri = _rign;  // Ignition State Vectors
-	_v1 = _vi = _vign;
-
-	VECTOR3 _X = Normalize(crossp(crossp(_r1, _v1), _r1)); 
-	VECTOR3 _Y = Normalize(crossp(_r1, _v1));
-	VECTOR3 _Z = -Normalize(_r1);
-
-	// In Plane Component
-	VECTOR3 _vP	= _X * _dv.x + _Z * _dv.z;
-	
-	// Central Angle
-	VECTOR3 _vC = _V(0, 0, 0);
-	if (length(_vP) != 0) {
-		double ca   = ( length(crossp(_r1, _v1))*length(_dv)*Mass ) / ( dotp(_r1, _r1) * Thrust );		
-		_vC = ( Normalize(_vP) * cos(ca/2.0) - Normalize(crossp(_vP, _Y)) * sin(ca/2.0) ) * length(_vP); 
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
 	}
-	_vG  = _vC + _Y * _dv.y;
 
-	_uTD = Normalize(_vG);
-	_uTDInit = _vG;
-	double vG = length(_vG);	
-	tGO  = (1.0 - exp(-vG/ISP)) * Mass*ISP/Thrust - TailOff;
-
-	tBurn = 0;
-	CutMJD  = 0;
-	ExtDV   = true;  // External dV mode (P-30)
-	ready   = true;  // Go for Average G at T-30
-
-	return true;
+	return false;
 }
 
-bool IUGNC::ActivateP31(VECTOR3 _rign, VECTOR3 _vign, VECTOR3 _lap, double IMJD, double TMJD)
+bool IUToLVCommandConnector::GetSIOutboardEngineOut()
 {
-	if (RefHandle == NULL) return false;
+	ConnectorMessage cm;
 
-	IgnMJD = IMJD;
-	TInMJD = TMJD;
-	Mass  = GetMass();	
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SI_OUTBOARD_ENGINE_OUT;
 
-	tD = (TInMJD - IgnMJD)*86400.0;  // Transfer Time
-
-	_r2 = _lap;	  // Lambert Aim Point
-
-	_r1 = _ri = _rign;  // Ignition State Vectors
-	_v1 = _vi = _vign;
-
-	double   w = cos(10.0 * RAD);	// 10deg cone angle
-	VECTOR3 _h = crossp(_r1, _v1);
-	double   z = dotp(Normalize(_r1), Normalize(_r2));
-
-	// Rotate Target Position in source plane
-	if ( (z+w) < 0 )  _r2 = Normalize(_r2 - _h*dotp(_r2,_h)) * length(_r2);
-	
-	// Compute Transfer Orbit Normal
-	VECTOR3 _n = crossp( _r1, _r2 );
-
-	if (_n.y < 0) {				 // ATTENTION ! ! ! !   This will depend about the system being used	
-		 if (Ref = 1) _n = -_n;  // Ref = 1 Lunar Orbit
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
 	}
-	else if (Ref = 0) _n = -_n;  // Ref = 0 Earth Orbit 
 
-	// Set SIGN for lampert routine 
-	double SG;
-
-	if (dotp(_r2, crossp(_n, _r1))>0) SG = 1.0;
-	else SG = -1.0;
-
-	// Compute Lambert Transfer Solution 
-	_vG  = Lambert(_r1, _r2, tD, RefMu, SG) - _v1;
-	_uTD = Normalize(_vG);
-
-	double vG = length(_vG);	
-	tGO  = (1.0 - exp(-vG/ISP)) * Mass*ISP/Thrust - TailOff;
-
-	CutMJD  = 0;
-	ExtDV   = false; // External dV mode off
-	ready   = true;  // Go for Ignition
-
-	return true;
+	return false;
 }
 
-void IUGNC::PreStep(double sim_mjd, double dt)
-{	
-	if (ready == false)    return;
-	if (sim_mjd < IgnMJD)  return;
-
-	// Nothing for now
-}
-
-void IUGNC::PostStep(double sim_mjd, double dt)
+bool IUToLVCommandConnector::GetSIBLowLevelSensorsDry()
 {
-	if (RefHandle==NULL) return;
+	ConnectorMessage cm;
 
-	VECTOR3 w;
-	MATRIX3 rot;
-	lvCommandConnector->GetWeightVector(w);
-	lvCommandConnector->GetRotationMatrix(rot);
-	w = mul(rot, w) / GetMass();
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SIB_LOW_LEVEL_SENSORS_DRY;
 
-	if (ready == false || sim_mjd < IgnMJD) {
-		_lastWeight = w;
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+void IUToLVCommandConnector::GetSIIThrustOK(bool *ok)
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SII_THRUST_OK;
+	cm.val1.pValue = ok;
+
+	if (SendMessage(cm))
+	{
 		return;
 	}
-	
-	// Engine On/Off Control
-	if (engine == false) EngineOn();
-	tBurn += dt;
 
-	// Simulation of PIPA (Pulsed Integrating Pendulous Accelerometers)
-	// Acceleration calculation, see IMU
-	VECTOR3 f;
-	lvCommandConnector->GetForceVector(f);
-	f = mul(rot, f) / GetMass();
-	VECTOR3 dw1 = w - f;
-	VECTOR3 dw2 = _lastWeight - f;
-	_lastWeight = w;
-	_PIPA = -(dw1 + dw2) / 2.0 * dt;
-
-	lvCommandConnector->GetRelativePos(RefHandle, _r1);
-	lvCommandConnector->GetRelativeVel(RefHandle, _v1);
-
-	// P30 Code Section
-	if (ExtDV) {
-		VECTOR3 vnew = _vG - _PIPA;
-		if (length(vnew) >= length(_vG) && tBurn > 1) {
-			ready = false;
-			EngineOff();
-		}
-
-		_vG -= _PIPA;
-		_uTD = Normalize(_vG);
-	}
-
-	// P31 Code Section
-	if (ExtDV==false) {	
-
-		 double   w = cos(10.0 * RAD);
-		 VECTOR3 _h = crossp(_r1, _v1);
-		 double   z = dotp(Normalize(_r1), Normalize(_r2));
-
-		// Rotate Target Position in source plane
-		if ( (z+w) < 0 )  _r2 = Normalize(_r2 - _h*dotp(_r2,_h)) * length(_r2);
-		
-		// Compute Transfer Orbit Normal
-		VECTOR3 _n = crossp( _r1, _r2 );
-
-		if (_n.y < 0) {				 // ATTENTION ! ! ! !   This will depend about the system being used	
-			 if (Ref = 1) _n = -_n;  // Ref = 1 Lunar Orbit
-		}
-		else if (Ref = 0) _n = -_n;  // Ref = 0 Earth Orbit 
-
-		// Set SIGN for lampert routine 
-		double SG;
-
-		if (dotp(_r2, crossp(_n, _r1))>0) SG = 1.0;
-		else SG = -1.0;
-
-		// Compute Lambert Transfer Solution 
-		_vG  = Lambert(_r1, _r2, tD, RefMu, SG) - _v1;
-		_uTD = Normalize(_vG);
-	}
-
-	// tGO Calculation 
-	if (CutMJD) tGO = (CutMJD-oapiGetSimMJD())*86400.0;
-	else {
-		double vG = length(_vG);
-		Mass  = GetMass();		
-		tGO  = (1.0 - exp(-vG/ISP)) * Mass*ISP/Thrust - TailOff;
-		if (tGO < 2.0) 
-			CutMJD = oapiGetSimMJD() + tGO/86400.0;
+	for (int i = 0;i < 5;i++)
+	{
+		ok[i] = false;
 	}
 }
 
-// Engine On/Off functions
-// Called at engine ignition
-void IUGNC::EngineOn()
+bool IUToLVCommandConnector::GetSIIPropellantDepletionEngineCutoff()
 {
-	engine=true;
+	ConnectorMessage cm;
 
-}
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SII_PROPELLANT_DEPLETION_ENGINE_CUTOFF;
 
-// Called at engine cutoff
-void IUGNC::EngineOff()
-{
-	engine=false;
-
-}
-
-// Subroutines
-VECTOR3 IUGNC::create_vector(VECTOR3 normal,VECTOR3 zero,double angle)
-{
-	zero=Normalize(zero);
-	normal=Normalize(normal);
-	zero=Normalize(zero-(zero*dotp(zero,normal)));
-	VECTOR3 per=Normalize(crossp(normal,zero));
-	VECTOR3 vec=zero*cos(angle) + per*sin(angle);
-	return vec;
-}
-
-
-VECTOR3 IUGNC::GlobalToLV(VECTOR3 _in, VECTOR3 _pos, VECTOR3 _vel)
-{
-	VECTOR3 _out;
-	VECTOR3 _prod = crossp(_pos,_vel);
-	VECTOR3 _horz = crossp(_prod,_pos);
-	
-	_out.x = dotp(Normalize(_horz), _in);
-	_out.z = dotp(Normalize(_pos),  _in);
-	_out.y = dotp(Normalize(_prod), _in);
-
-	return _out;
-}
-
-VECTOR3 IUGNC::GlobalToP30_LVLH(VECTOR3 _in, VECTOR3 _r, VECTOR3 _v, double mass, double thrust)
-{ 
-	VECTOR3 _h  = crossp(_r, _v);			// Angular Momentum
-	double   h  = length(_h);
-	VECTOR3 _o  = _h * dotp(_h, _in)/(h*h);	// Out of plane velocity
-	VECTOR3 _i  = _in - _o;					// Inplane Velocity
-	double in   = length(_in);
-	double ca   = (in * mass / thrust) * (h / dotp(_r, _r));  // Travelled Aprx. central angle during burn
-
-	VECTOR3 _V  = _o + create_vector(_h, _i, ca/2.0) * length(_i);
-	VECTOR3 _LV = GlobalToLV(_V, _r, _v);
-	
-	_LV.z = -_LV.z; // Invert Z-Axis.  Positive Towards Planet
-
-	return _LV; 
-}
-
-double IUGNC::GetMass()
-{
-
-	double mass = lvCommandConnector->GetMass();
-
-	/// \todo Docked CSM for Apollo to Venus
-	/*
-	int count = v->DockCount();
-
-	DOCKHANDLE dock;
-
-	if (count)
-	for (int i=0;i<count;i++) {
-		dock = v->GetDockHandle(i);
-		if (dock) {
-			OBJHANDLE vessel = v->GetDockStatus(dock); 
-			if (vessel)	mass += oapiGetMass(vessel);
-		}
-	}
-	*/
-	return mass;
-}
-
-VECTOR3 IUGNC::Lambert(VECTOR3 init, VECTOR3 rad, double time, double mu, double dm, VECTOR3 *tv)
-{
-	int i;
-	double y, x, dt;
-	double th = acos(dotp(init, rad) / (length(rad) * length(init)));
-	double r0 = length(init);
-	double r1 = length(rad);
-
-	double A = dm * sqrt(r0*r1*(1+cos(th)));
-
-	if (th==0 || A==0) return _V(0,0,0);
-
-	double C=0.5, S=1.0/6.0;
-	double zu = 4.0*PI*PI;
-	double zl = -4.0*PI*PI;
-	double z  = (zl+zu)/2.0;
-	
-
-	// Main iteration
-	
-	for(i=0;i<32;i++) {
-
-		y  = r0 + r1 + A*(z*S-1.0)/sqrt(C);
-		
-		if (y<0) zl = z;
-		else {
-			x  = sqrt(y/C);
-			
-			dt = (x*x*x*S + A*sqrt(y)) / sqrt(mu); 
-
-			if ((fabs(dt-time)/time)<10e-6) break;		
-
-			if (dt<=time) zl=z;
-			else zu=z;
-		}
-
-		z = (zl+zu)/2.0;
-
-		if (z>10e-5) {
-			C=(1.0-cos(sqrt(z)))/z;
-			S=(sqrt(z)-sin(sqrt(z)))/sqrt(z*z*z);
-		}
-		else if (z<-10e-5) {
-			C=(1.0-cosh(sqrt(-z)))/z;
-			S=(sinh(sqrt(-z))-sqrt(-z))/sqrt(-z*z*z);
-		}
-		else {
-			C = 1/2.0 - z/24.0  + z*z/720.0  - z*z*z/40320.0;
-			S = 1/6.0 - z/120.0 + z*z/5040.0 - z*z*z/362880.0;
-		}
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
 	}
 
-	double f=1.0 - y/r0;
-	double g=1.0/(A*sqrt(y/mu));
-
-	VECTOR3 V = (rad - init*f)*g;
-
-	f = 1.0 - y/r1;
-
-	if (tv) *tv = (rad*f - init)*g;
-
-	return V;
+	return false;
 }
 
-void IUGNC::SaveState(FILEHANDLE scn)
+bool IUToLVCommandConnector::GetSIVBThrustOK()
 {
-	oapiWriteLine(scn, IUGNC_START_STRING);
+	ConnectorMessage cm;
 
-	papiWriteScenario_vec(scn, "PIPA", _PIPA);
-	papiWriteScenario_vec(scn, "UTD", _uTD);
-	papiWriteScenario_vec(scn, "VG", _vG);
-	papiWriteScenario_vec(scn, "R1", _r1);
-	papiWriteScenario_vec(scn, "V1", _v1);
-	papiWriteScenario_vec(scn, "RI", _ri);
-	papiWriteScenario_vec(scn, "VI", _vi);
-	papiWriteScenario_vec(scn, "R2", _r2);
-	papiWriteScenario_vec(scn, "LASTWEIGHT", _lastWeight);
-	papiWriteScenario_vec(scn, "INITUTD", _uTDInit);
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SIVB_THRUST_OK;
 
-	papiWriteScenario_bool(scn, "EXTDV", ExtDV);
-	papiWriteScenario_bool(scn, "READY", ready);
-	papiWriteScenario_bool(scn, "ENGINE", engine);
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
 
-	papiWriteScenario_double(scn, "TGO", tGO); 
-	papiWriteScenario_double(scn, "TBURN", tBurn); 
-	papiWriteScenario_double(scn, "IGNMJD", IgnMJD); 
-	papiWriteScenario_double(scn, "TINMJD", TInMJD); 
-	papiWriteScenario_double(scn, "TD", tD); 
-	papiWriteScenario_double(scn, "CUTMJD", CutMJD); 
-
-	oapiWriteLine(scn, IUGNC_END_STRING);
+	return false;
 }
 
-void IUGNC::LoadState(FILEHANDLE scn)
+double IUToLVCommandConnector::GetSIIFuelTankPressurePSI()
 {
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SII_FUEL_TANK_PRESSURE;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.dValue;
+	}
+
+	return 0.0;
+}
+
+double IUToLVCommandConnector::GetSIVBLOXTankPressurePSI()
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SIVB_LOX_TANK_PRESSURE;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.dValue;
+	}
+
+	return 0.0;
+}
+
+double IUToLVCommandConnector::GetSIVBFuelTankPressurePSI()
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_GET_SIVB_FUEL_TANK_PRESSURE;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.dValue;
+	}
+
+	return 0.0;
+}
+
+bool IUToLVCommandConnector::CSMSeparationSensed()
+{
+	ConnectorMessage cm;
+
+	cm.destination = LV_IU_COMMAND;
+	cm.messageType = IULV_CSM_SEPARATION_SENSED;
+
+	if (SendMessage(cm))
+	{
+		return cm.val1.bValue;
+	}
+
+	return false;
+}
+
+void IU::SaveLVDC(FILEHANDLE scn) {
+	GetLVDC()->SaveState(scn);
+	lvimu.SaveState(scn);
+}
+
+IU1B::IU1B() : fcc(this), eds(this), ControlDistributor(this), EngineCutoffEnableTimer(40.0), lvdc(lvda)
+{
+	lvda.Init(this);
+
+	lvrg.Init(&lvCommandConnector);			// LV Rate Gyro Package
+	lvimu.CoarseAlignEnableFlag = false;	// Clobber this
+	lvdc.Init();
+}
+
+IU1B::~IU1B()
+{
+
+}
+
+void IU1B::Timestep(double simt, double simdt, double mjd)
+{
+	IU::Timestep(simt, simdt, mjd);
+
+	EngineCutoffEnableTimer.Timestep(simdt);
+	ControlDistributor.Timestep(simdt);
+	ControlSignalProcessor.Timestep();
+	eds.Timestep(simdt);
+	LVDCTimestep(simt, simdt);
+	fcc.Timestep(simdt);
+}
+
+bool IU1B::SIBLowLevelSensorsDry()
+{
+	return lvCommandConnector.GetSIBLowLevelSensorsDry();
+}
+
+void IU1B::LoadLVDC(FILEHANDLE scn) {
+
 	char *line;
-	float flt = 0;
-	int i = 0;
 
-	while (oapiReadScenario_nextline (scn, line)) {
-		if (!strnicmp(line, IUGNC_END_STRING, sizeof(IUGNC_END_STRING)))
-			return;
+	lvdc.LoadState(scn);
 
-		papiReadScenario_vec(line, "PIPA", _PIPA);
-		papiReadScenario_vec(line, "UTD", _uTD);
-		papiReadScenario_vec(line, "VG", _vG);
-		papiReadScenario_vec(line, "R1", _r1);
-		papiReadScenario_vec(line, "V1", _v1);
-		papiReadScenario_vec(line, "RI", _ri);
-		papiReadScenario_vec(line, "VI", _vi);
-		papiReadScenario_vec(line, "R2", _r2);
-		papiReadScenario_vec(line, "LASTWEIGHT", _lastWeight);
-		papiReadScenario_vec(line, "INITUTD", _uTDInit);
+	if (oapiReadScenario_nextline(scn, line)) {
+		if (!strnicmp(line, LVIMU_START_STRING, sizeof(LVIMU_START_STRING))) {
+			lvimu.LoadState(scn);
+		}
+	}
+}
 
-		papiReadScenario_bool(line, "EXTDV", ExtDV);
-		papiReadScenario_bool(line, "READY", ready);
-		papiReadScenario_bool(line, "ENGINE", engine);
+void IU1B::SwitchSelector(int item)
+{
+	switch (item)
+	{
+	case 1: //Q-Ball Power Off
+		ControlDistributor.SetQBallPower(false);
+		break;
+	case 2: //Excess Rate (P,Y,R) Auto-Abort Inhibit and Switch Rate Gyro SC Indication "A"
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibit(true);
+		break;
+	case 3: //S-IVB Engine EDS Cutoffs Disable
+		eds.SetSIVBEngineOutIndicationA(false);
+		eds.SetSIVBEngineOutIndicationB(false);
+		eds.SetSIVBEngineCutoffDisabled();
+		break;
+	case 4: //Flight Control Computer Switch Point No. 4
+		ControlDistributor.SetFCCSwitchPoint4On();
+		break;
+	case 5: //Flight Control Computer S-IVB Burn Mode Off "B"
+		ControlDistributor.SetSIVBBurnModeB(false);
+		break;
+	case 6: //Flight Control Computer S-IVB Burn Mode On "B"
+		ControlDistributor.SetSIVBBurnModeB(true);
+		break;
+	case 9: //S-IVB Engine Out Indication "A" Enable
+		eds.SetSIVBEngineOutIndicationA(true);
+		break;
+	case 12: //Flight Control Computer S-IVB Burn Mode Off "A"
+		ControlDistributor.SetSIVBBurnModeA(false);
+		break;
+	case 13: //Excess Rate (P,Y,R) Auto-Abort Inhibit Off
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibitEnable(false);
+		break;
+	case 15: //Excess Rate (P,Y,R) Auto-Abort Inhibit Enable
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibitEnable(true);
+		break;
+	case 16: //Auto-Abort Enable Relays Reset
+		eds.LiftoffEnableReset();
+		break;
+	case 18: //S/C Control of Saturn Enable
+		eds.EnableSCControl();
+		break;
+	case 20: //Excess Rate (Roll) Auto Abort Off
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibit(false);
+		break;
+	case 21: //Flight Control Computer Switch Point No. 2
+		ControlDistributor.SetFCCSwitchPoint2On();
+		break;
+	case 22: //Flight Control Computer Switch Point No. 3
+		ControlDistributor.SetFCCSwitchPoint3On();
+		break;
+	case 23: //Telemetry Calibrator Inflight Calibrate On
+		break;
+	case 24: //Telemetry Calibrator Inflight Calibrate Off
+		break;
+	case 29: //S-IVB Engine Out Indication "B" Enable
+		eds.SetSIVBEngineOutIndicationB(true);
+		break;
+	case 34: //Excess Rate (Roll) Auto-Abort Inhibit Enable
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibitEnable(true);
+		break;
+	case 35: //S-IB Two Engines Out Auto-Abort Inhibit
+		ControlDistributor.SetTwoEngOutAutoAbortInhibit();
+		break;
+	case 38: //Launch Vehicle Engines EDS Cutoff Enable
+		eds.SetLVEnginesCutoffEnable1();
+		break;
+	case 41: //Excess Rate(P, Y, R) Auto Abort Inhibit Off
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibit(false);
+		break;
+	case 42: //Excess Rate (Roll) Auto-Abort Inhibit Off
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibitEnable(false);
+		break;
+	case 43: //Flight Control Computer Switch Point No. 1
+		ControlDistributor.SetFCCSwitchPoint1On();
+		break;
+	case 44: //Flight Control Computer Switch Point No. 5
+		ControlDistributor.SetFCCSwitchPoint5On();
+		break;
+	case 50: //Excess Rate (Roll) Auto-Abort Inhibit and Switch Rate Gyro SC Indication "B"
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibit(true);
+		break;
+	case 51: //S-IB Two Engines Out Auto-Abort Inhibit Enable
+		ControlDistributor.SetTwoEngOutAutoAbortInhibitEnable();
+		break;
+	case 53: //Flight Control Computer S-IVB Burn Mode On "A"
+		ControlDistributor.SetSIVBBurnModeA(true);
+		break;
+	case 110: //Nose Cone Jettison (Apollo 5, not a real switch selector event!)
+		lvCommandConnector.JettisonNosecap();
+		break;
+	case 111: //SLA Panel Deployment (Apollo 5, not a real switch selector event!)
+		lvCommandConnector.DeploySLAPanel();
+		break;
+	default:
+		break;
+	}
+}
 
-		papiReadScenario_double(line, "TGO", tGO); 
-		papiReadScenario_double(line, "TBURN", tBurn); 
-		papiReadScenario_double(line, "IGNMJD", IgnMJD); 
-		papiReadScenario_double(line, "TINMJD", TInMJD); 
-		papiReadScenario_double(line, "TD", tD); 
-		papiReadScenario_double(line, "CUTMJD", CutMJD); 
+IUSV::IUSV() : fcc(this), eds(this), ControlDistributor(this), EngineCutoffEnableTimer(30.0), lvdc(lvda)
+{
+	lvda.Init(this);
+
+	lvrg.Init(&lvCommandConnector);			// LV Rate Gyro Package
+	lvimu.CoarseAlignEnableFlag = false;	// Clobber this
+	lvdc.Init();
+}
+
+IUSV::~IUSV()
+{
+
+}
+
+void IUSV::Timestep(double simt, double simdt, double mjd)
+{
+	IU::Timestep(simt, simdt, mjd);
+
+	EngineCutoffEnableTimer.Timestep(simdt);
+	ControlDistributor.Timestep(simdt);
+	ControlSignalProcessor.Timestep();
+	eds.Timestep(simdt);
+	LVDCTimestep(simt, simdt);
+	fcc.Timestep(simdt);
+}
+
+void IUSV::LoadLVDC(FILEHANDLE scn) {
+
+	char *line;
+
+	lvdc.LoadState(scn);
+
+	if (oapiReadScenario_nextline(scn, line)) {
+		if (!strnicmp(line, LVIMU_START_STRING, sizeof(LVIMU_START_STRING))) {
+			lvimu.LoadState(scn);
+		}
+	}
+}
+
+bool IUSV::GetSIIPropellantDepletionEngineCutoff()
+{
+	return lvCommandConnector.GetSIIPropellantDepletionEngineCutoff();
+}
+
+bool IUSV::GetSIIEnginesOut()
+{
+	return eds.GetSIIEnginesOut();
+}
+
+bool IUSV::GetSIIInboardEngineOut()
+{
+	return eds.GetSIIInboardEngineOut();
+}
+
+bool IUSV::GetSIIOutboardEngineOut()
+{
+	return eds.GetSIIOutboardEngineOut();
+}
+
+bool IUSV::ESEGetSICOutboardEnginesCantInhibit()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetSICOutboardEnginesCantInhibit();
+}
+
+bool IUSV::ESEGetSICOutboardEnginesCantSimulate()
+{
+	if (!IsUmbilicalConnected()) return false;
+
+	return IuUmb->ESEGetSICOutboardEnginesCantSimulate();
+}
+
+void IUSV::SwitchSelector(int item)
+{
+	switch (item)
+	{
+	case 1: //Q-Ball Power Off
+		ControlDistributor.SetQBallPower(false);
+		break;
+	case 2: //Excess Rate (P,Y,R) Auto-Abort Inhibit and Switch Rate Gyro SC Indication "A"
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibit(true);
+		break;
+	case 3: //Tape Recorder Playback Reverse Off
+		break;
+	case 4: //Flight Control Computer Switch Point No. 4
+		ControlDistributor.SetFCCSwitchPoint4On();
+		break;
+	case 5: //Flight Control Computer Switch Point No. 6
+		ControlDistributor.SetFCCSwitchPoint6On();
+		break;
+	case 6: //Spare
+		break;
+	case 7: //Flight Control Computer Switch Point No. 7
+		ControlDistributor.SetFCCSwitchPoint7On();
+		break;
+	case 8: //Spare
+		break;
+	case 9: //S-IVB Engine Out Indication "A" Enable
+		eds.SetSIVBEngineOutIndicationA(true);
+		break;
+	case 10: //Spare
+		break;
+	case 11: //S-IVB Engine Out Indication "B" Enable
+		eds.SetSIVBEngineOutIndicationB(true);
+		break;
+	case 12: //Flight Control Computer S-IVB Burn Mode Off "A"
+		ControlDistributor.SetSIVBBurnModeA(false);
+		break;
+	case 13: //Excess Rate (P,Y,R) Auto-Abort Inhibit Off
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibitEnable(false);
+		break;
+	case 14: //IU Tape Recorder Playback Off
+		break;
+	case 15: //Excess Rate (P,Y,R) Auto-Abort Inhibit Enable
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibitEnable(true);
+		break;
+	case 16: //Auto-Abort Enable Relays Reset
+		eds.LiftoffEnableReset();
+		break;
+	case 17: //Tape Recorder Record Off
+		break;
+	case 18: //S-IVB Engine Out Indication "A" Enable Reset
+		eds.SetSIVBEngineOutIndicationA(false);
+		break;
+	case 19: //Tape Recorder Playback Reverse On
+		break;
+	case 20: //Excess Rate (Roll) Auto-Abort Inhibit Enable Off
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibit(false);
+		break;
+	case 21: //Flight Control Computer Switch Pointer No. 2
+		ControlDistributor.SetFCCSwitchPoint2On();
+		break;
+	case 22: //Flight Control Computer Switch Pointer No. 3
+		ControlDistributor.SetFCCSwitchPoint3On();
+		break;
+	case 23: //Telemetry Calibrator Inflight Calibrate On
+		break;
+	case 24: //Telemetry Calibrator Inflight Calibrate Off
+		break;
+	case 26: //Flight Control Computer Switch Pointer No. 1
+		ControlDistributor.SetFCCSwitchPoint1On();
+		break;
+	case 27: //Flight Control Computer Switch Pointer No. 9
+		ControlDistributor.SetFCCSwitchPoint9On();
+		break;
+	case 28: //S-II Engine Out Indication "A" Enable; S-II Aft Interstage Separation Indication "A" Enable
+		eds.SetSIIEngineOutIndicationA();
+		break;
+	case 29: //S-IVB Engine EDS Cutoff No. 1 Disable
+		eds.SetSIVBEngineCutoffDisabled();
+		break;
+	case 30: //Spare
+		break;
+	case 31: //Flight Control Computer S-IVB Burn Mode On "A"
+		ControlDistributor.SetSIVBBurnModeA(true);
+		break;
+	case 32: //Spare
+		break;
+	case 33: //Switch Engine Control to S-II and S-IC Outboard Engine Cant Off "A"
+		ControlDistributor.SetSIIBurnModeEngineCantOff();
+		break;
+	case 34: //Excess Rate (Roll) Auto-Abort Inhibit Enable
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibitEnable(true);
+		break;
+	case 35: //S-IC Two Engines Out Auto-Abort Inhibit
+		ControlDistributor.SetTwoEngOutAutoAbortInhibit();
+		break;
+	case 36: //Switch S-IVB LOX to S-II Fuel Tank Pressure Indicator On
+		break;
+	case 37: //Switch S-IVB LOX to S-II Fuel Tank Pressure Indicator Reset
+		break;
+	case 38: //Launch Vehicle Engines EDS Cutoff Enable
+		eds.SetLVEnginesCutoffEnable1();
+		break;
+	case 39: //Tape Recorder Record On
+		break;
+	case 40: //Tape Recorder Playback On
+		break;
+	case 41: //Excess Rate (P,Y,R) Auto-Abort Inhibit Off
+		ControlDistributor.SetExcessiveRatePYRAutoAbortInhibit(false);
+		break;
+	case 42: //Excess Rate (Roll) Auto-Abort Inhibit Off
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibitEnable(false);
+		break;
+	case 43: // S-IVB Ullage Thrust Present Indication On
+		eds.SetUllageThrustIndicate(true);
+		break;
+	case 44: //Flight Control Computer Switch Point No. 5
+		ControlDistributor.SetFCCSwitchPoint5On();
+		break;
+	case 45: //Spare
+		break;
+	case 46: //S-IVB Ullage Thrust Present Indication Off
+		eds.SetUllageThrustIndicate(false);
+		break;
+	case 47: //Flight Control Computer Switch Point No. 8
+		ControlDistributor.SetFCCSwitchPoint8On();
+		break;
+	case 48: //S-II Engine Out Indication "B" Enable; S-II Aft Interstage Separation Indication "B" Enable
+		eds.SetSIIEngineOutIndicationB();
+		break;
+	case 49: //Spare
+		break;
+	case 50: //Excess Rate (Roll) Auto-Abort Inhibit and Switch Rate Gyro SC Indication "B"
+		ControlDistributor.SetExcessiveRateRollAutoAbortInhibit(true);
+		break;
+	case 51: //S-IC Two Engines Out Auto-Abort Inhibit Enable
+		ControlDistributor.SetTwoEngOutAutoAbortInhibitEnable();
+		break;
+	case 52: //LET Jettison "A"
+		break;
+	case 53: //S-IVB Engine Out Indication "B" Enable Reset
+		eds.SetSIVBEngineOutIndicationB(false);
+		break;
+	case 54: //C-Band Transponder No. 1 & No. 2 On
+		break;
+	case 55: //Inhibit C-Band Transponder No. 1
+		break;
+	case 56: //Inhibit C-Band Transponder No. 2
+		break;
+	case 60: //PCM Coax Switch Low Gain Antenna
+		break;
+	case 62: //PCM Coax Switch High Gain Antenna
+		break;
+	case 63: //CCS Coax Switch High Gain Antenna
+		break;
+	case 65: //CCS Coax Switch Low Gain Antenna
+		break;
+	case 68: //S/C Control of Saturn Enable
+		eds.EnableSCControl();
+		break;
+	case 69: //S/C Control of Saturn Disable
+		eds.DisableSCControl();
+		break;
+	case 74: //Flight Control Computer S-IVB Burn Mode On "B"
+		ControlDistributor.SetSIVBBurnModeB(true);
+		break;
+	case 75: //Flight Control Computer S-IVB Burn Mode Off "B"
+		ControlDistributor.SetSIVBBurnModeB(false);
+		break;
+	case 80: //S-IVB Restart Alert On
+		eds.SetSIVBRestartAlert(true);
+		break;
+	case 81: //S-IVB Restart Alert Off
+		eds.SetSIVBRestartAlert(false);
+		break;
+	case 82: //IU Command System Enable
+		eds.EnableCommandSystem();
+		break;
+	case 83: //S-IC Outboard Engines Cant On "A"
+		ControlDistributor.SetSICEngineCantAOn();
+		break;
+	case 84: //S-IC Outboard Engines Cant On "B"
+		ControlDistributor.SetSICEngineCantB(true);
+		break;
+	case 85: //S-IC Outboard Engines Cant On "C"
+		ControlDistributor.SetSICEngineCantC(true);
+		break;
+	case 86: //S-IC Outboard Engines Cant Off "B"
+		ControlDistributor.SetSICEngineCantB(false);
+		break;
+	case 87: //S-IC Outboard Engines Cant Off "C"
+		ControlDistributor.SetSICEngineCantC(false);
+		break;
+	case 98: //AZUSA X-Ponder Power Off
+		break;
+	case 106: //S-I RF Assembly Power Off
+		break;
+	case 107: //Water Coolant Valve Open
+		break;
+	case 108: //Water Coolant Valve Closed
+		break;
+	case 109: //Sensor Bias On
+		break;
+	case 110: //Cooling System Electronic Assembly Power Off
+		break;
+	case 112: //Measuring Rack Power Off
+		break;
+	default:
+		break;
 	}
 }

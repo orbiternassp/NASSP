@@ -22,9 +22,8 @@
 
   **************************************************************************/
 
+#pragma once
 #pragma warning(disable : 4996 ) 
-
-#include "CollisionSDK/CollisionSDK.h"
 
 
 // All inline functions and const variables should be static, see
@@ -40,6 +39,14 @@ static inline void papiWriteScenario_double(FILEHANDLE scn, char *item, double d
 	char buffer[256];
 
 	sprintf(buffer, "  %s %.12lf", item, d);
+	oapiWriteLine(scn, buffer);
+}
+
+static inline void papiWriteScenario_double2(FILEHANDLE scn, char *item, double d1, double d2) {
+
+	char buffer[256];
+
+	sprintf(buffer, "  %s %.12lf %.12lf", item, d1, d2);
 	oapiWriteLine(scn, buffer);
 }
 
@@ -83,6 +90,23 @@ static inline bool papiReadScenario_int(char *line, char *item, int &i) {
 	if (sscanf(line, "%s", buffer) == 1) {
 		if (!strcmp (buffer, item)) {
 			if (sscanf(line, "%s %d", buffer, &j) == 2) {
+				i = j;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+//Same as papiReadScenario_int, but load number in octal
+static inline bool papiReadScenario_oct(char *line, char *item, int &i) {
+
+	char buffer[256];
+	int j;
+
+	if (sscanf(line, "%s", buffer) == 1) {
+		if (!strcmp(buffer, item)) {
+			if (sscanf(line, "%s %o", buffer, &j) == 2) {
 				i = j;
 				return true;
 			}
@@ -181,14 +205,40 @@ static inline double papiCameraAperture() {
 	return *pfov;
 }
 
-static inline double papiGetAltitude(VESSEL *vessel) {
+static inline void papiWriteScenario_boolarr(FILEHANDLE scn, char *item, bool *v, int len) {
 
-	char buffer[255];
-	double lon, lat, rad;
+	char buffer[256], buffer2[256];
+	int s;
+	sprintf(buffer, "  %s ", item);
+	s = strlen(item) + 3;
+	for (int i = 0; i < len; i++)
+	{
+		sprintf(buffer + s, "%d ", v[i]);
+		sprintf(buffer2, "%d", v[i]);
+		s += strlen(buffer2) + 1;
+	}
+	oapiWriteLine(scn, buffer);
+}
 
-	oapiGetObjectName(vessel->GetGravityRef(), buffer, 255);
-	vessel->GetEquPos(lon, lat, rad);
-	return vessel->GetAltitude() - VSGetAbsMaxElvLoc(buffer, lat, lon);
+static inline bool papiReadScenario_boolarr(char *line, char *item, bool *v, int len) {
+
+	char buffer[256];
+	int in = 0;
+	int pos, cur;
+
+	if (sscanf(line, "%s", buffer) == 1) {
+		if (!strcmp(buffer, item)) {
+			sscanf(line, "%s %n", buffer, &pos);
+			for (int i = 0; i < len; i++)
+			{
+				sscanf(line + pos, "%d %n", &in, &cur);
+				v[i] = (in != 0);
+				pos += cur;
+			}
+			return true;
+		}
+	}
+	return false;
 }
 
 static inline void papiWriteScenario_intarr(FILEHANDLE scn, char *item, int *v, int len) {
@@ -219,6 +269,41 @@ static inline bool papiReadScenario_intarr(char *line, char *item, int *v, int l
 				sscanf(line + pos, "%d %n", &v[i], &cur);
 				pos += cur;
 			}
+			return true;
+		}
+	}
+	return false;
+}
+
+static inline void papiWriteScenario_doublearr(FILEHANDLE scn, char *item, double *v, int len) {
+
+	char buffer[256], buffer2[256];
+	int s;
+	sprintf(buffer, "  %s ", item);
+	s = strlen(item) + 3;
+	for (int i = 0; i < len; i++)
+	{
+		sprintf(buffer + s, "%lf ", v[i]);
+		sprintf(buffer2, "%lf", v[i]);
+		s += strlen(buffer2) + 1;
+	}
+	oapiWriteLine(scn, buffer);
+}
+
+static inline bool papiReadScenario_doublearr(char *line, char *item, double *v, int len) {
+
+	char buffer[256];
+	int pos, cur;
+
+	if (sscanf(line, "%s", buffer) == 1) {
+		if (!strcmp(buffer, item)) {
+			sscanf(line, "%s %n", buffer, &pos);
+			for (int i = 0; i < len; i++)
+			{
+				sscanf(line + pos, "%lf %n", &v[i], &cur);
+				pos += cur;
+			}
+			return true;
 		}
 	}
 	return false;
@@ -230,7 +315,7 @@ static inline bool papiReadScenario_string(char *line, char *item, char *i) {
 
 	if (sscanf(line, "%s", buffer) == 1) {
 		if (!strcmp(buffer, item)) {
-			if (sscanf(line, "%s %s", buffer, i) == 2) {
+			if (sscanf(line, "%s %[^\t\n]", buffer, i) == 2) {
 				return true;
 			}
 		}

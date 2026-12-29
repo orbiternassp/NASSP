@@ -22,6 +22,10 @@
 
   **************************************************************************/
 
+#pragma once
+
+#include "smjc.h"
+
 ///
 /// Flags structure indicating which of the SM  settings are valid.
 ///
@@ -55,7 +59,6 @@ typedef struct {
 	SMSettingFlags SettingsType;		///< Which parts are valid.
 
 	int VehicleNo;						///< Saturn vehicle number.
-	int Realism;						///< Realism level.
 
 	double MissionTime;					///< Current MET in seconds.
 	double EmptyMass;					///< Empty mass in kg.
@@ -64,10 +67,19 @@ typedef struct {
 	double RCSBFuelKg;					///< RCS Quad B fuel in kg.
 	double RCSCFuelKg;					///< RCS Quad C fuel in kg.
 	double RCSDFuelKg;					///< RCS Quad B fuel in kg.
+	double HGAalpha;                    ///< HGA Alpha
+	double HGAbeta;                     ///< HGA Beta
+	double HGAgamma;                    ///< HGA Gamma
 
 	bool LowRes;						///< Using low-res meshes?
 	bool showHGA;						///< Do we have an HGA?
 	bool A13Exploded;					///< Did the SM explode on Apollo 13 mission?
+	bool SIMBayPanelJett;				///< Was the SIM bay panel jettisoned?
+
+	bool SMBusAPowered;
+	bool SMBusBPowered;
+	SMJCState SMJCAState;
+	SMJCState SMJCBState;
 
 } SMSettings;
 
@@ -145,6 +157,11 @@ public:
 	void clbkDockEvent(int dock, OBJHANDLE connected);
 
 	///
+	/// \brief For initializing sound.
+	///
+	void clbkPostCreation();
+
+	///
 	/// Pass settings from the main DLL to the jettisoned SM. This call must be virtual 
 	/// so it can be called from other DLLs without building in the SM code.
 	/// \brief Setup jettisoned SM.
@@ -171,7 +188,10 @@ protected:
 	void SetSM();
 	void InitSM();
 	void AddEngines();
+	void AddSMJC();
 	void DefineAnimations();
+	void DefineAnimationsHGA(UINT idx);
+	void AddMissionSpecificSystems();
 
 	///
 	/// \brief Setup variables on first timestep.
@@ -228,11 +248,6 @@ protected:
 	/// \brief Main state.
 	///
 	SMState State;
-
-	///
-	/// \brief Realism level.
-	///
-	int Realism;
 
 	bool RetrosFired;
 
@@ -301,6 +316,12 @@ protected:
 	bool showCRYO;
 
 	///
+	/// \brief Show the SIM bay equipment.
+	///
+
+	bool showSIMBay;
+
+	///
 	/// \brief This is an Apollo 13 SM which exploded in flight.
 	///
 	bool A13Exploded;
@@ -361,6 +382,27 @@ protected:
 	/// \brief Temperature buildup during re-entry.
 	///
 	double Temperature;
+
+	///
+	/// \brief HGA Position.
+	///
+
+	double Alpha;
+	double Beta;
+	double Gamma;
+
+	//
+	/// \brief SM buses status
+
+	bool SMBusAPowered;
+	bool SMBusBPowered;
+
+	///
+	/// \brief HGA Animations.
+	///
+
+	UINT anim_HGAalpha, anim_HGAbeta, anim_HGAgamma;
+	double	hga_proc[3];
 
 	///
 	/// \brief Re-entry texture.
@@ -426,4 +468,10 @@ protected:
 	/// \brief Breakup sound.
 	///
 	Sound BreakS;
+
+	SMJC *SMJCA;
+	SMJC *SMJCB;
+
+    /// \brief EVA Lt pole animation ID.
+	UINT anim_EVALt;
 };

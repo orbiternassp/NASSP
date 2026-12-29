@@ -56,47 +56,15 @@ public:
 
 	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
 
-	bool IsTLICapable();
-	void GetVesselStats(double &isp, double &thrust);
-	void ChannelOutput(int channel, int value);
-
-	double GetMass();
-	double GetFuelMass();
-
-protected:
-	CSMcomputer &agc;
-};
-
-class DockingProbe;
-
-///
-/// \ingroup Connectors
-/// \brief CSM to SIVb connector type.
-///
-class CSMToSIVBControlConnector : public SaturnConnector
-{
-public:
-	CSMToSIVBControlConnector(CSMcomputer &c, DockingProbe &probe, Saturn *s);
-	~CSMToSIVBControlConnector();
-
-	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
-
-	bool IsVentable();
-	bool IsVenting();
-
-	double GetFuelMass();
-	void GetMainBatteryPower(double &capacity, double &drain);
-	void GetMainBatteryElectrics(double &volts, double &current);
-
-	void StartVenting();
-	void StopVenting();
-
-	void StartSeparationPyros();
-	void StopSeparationPyros();
+	bool GetLiftOffCircuit(bool sysA);
+	bool GetEDSAbort(int n);
+	double GetLVTankPressure(int n);
+	bool GetAbortLight();
+	bool GetQBallPower();
+	bool GetQBallSimulateCmd();
 
 protected:
 	CSMcomputer &agc;
-	DockingProbe &dockingprobe;
 };
 
 ///
@@ -110,6 +78,87 @@ public:
 	~SaturnToIUCommandConnector();
 
 	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
+};
+
+class h_Pipe;
+class h_Valve;
+
+class CSMToLEMECSConnector : public SaturnConnector
+{
+public:
+	CSMToLEMECSConnector(Saturn *s);
+	~CSMToLEMECSConnector();
+
+	bool ConnectTo(Connector *other);
+	void Disconnect();
+
+	h_Pipe* GetDockingTunnelPipe();
+	void ConnectLMTunnelToCabinVent();
+	h_Valve* GetCSMO2HoseOutlet();
+	virtual void ConnectCSMO2Hose();
+	virtual void DisconnectCSMO2Hose();
+};
+
+class CSMToPayloadConnector : public SaturnConnector
+{
+public:
+	CSMToPayloadConnector(Saturn *s);
+	~CSMToPayloadConnector();
+
+	void StartSeparationPyros();
+	void StopSeparationPyros();
+};
+
+class RNDZXPDRSystem;
+
+class CSM_RRTto_LM_RRConnector : public SaturnConnector
+{
+public:
+	CSM_RRTto_LM_RRConnector(Saturn *s, RNDZXPDRSystem *rrt); //constructor
+	~CSM_RRTto_LM_RRConnector(); //descructor
+
+	void SendRF(double freq, double XMITpow, double XMITgain, double Phase);
+	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
+
+protected:
+	RNDZXPDRSystem* csm_rrt; //pointer to the instance of the RR that's doing the sending
+};
+
+class VHFRangingSystem;
+class VHFAMTransceiver;
+
+class CSM_VHFto_LM_VHFConnector : public SaturnConnector
+{
+public:
+	CSM_VHFto_LM_VHFConnector(Saturn *s, VHFAMTransceiver *VHFxcvr, VHFRangingSystem *vhf_system);
+	~CSM_VHFto_LM_VHFConnector();
+
+	void SendRF(double freq, double XMITpow, double XMITgain, double XMITphase, bool RangeTone);
+	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
+protected:
+	VHFRangingSystem *pVHFRngSys;
+	VHFAMTransceiver *pVHFxcvr;
+};
+
+class PowerDrainConnectorObject;
+
+///
+/// \ingroup Connectors
+/// \brief Connector class for power drain.
+///
+class PowerDrainConnector : public SaturnConnector
+{
+public:
+	PowerDrainConnector(Saturn *s);
+	~PowerDrainConnector();
+
+	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
+	void Disconnected();
+
+	void SetPowerDrain(PowerDrainConnectorObject *p);
+
+private:
+	PowerDrainConnectorObject *power_drain;
 };
 
 #endif // _PA_CSMCONNECTOR_H

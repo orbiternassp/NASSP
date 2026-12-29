@@ -26,7 +26,6 @@
 #if !defined(_PA_SATURN_H)
 #define _PA_SATURN_H
 
-
 //
 // I hate nested includes, but this is much easier than adding them to all the files
 // which need them.
@@ -40,7 +39,9 @@
 #include "csmcautionwarning.h"
 #include "missiontimer.h"
 #include "FDAI.h"
-#include "iu.h"
+#include "dsky.h"
+#include "cdu.h"
+#include "IMU.h"
 #include "satswitches.h"
 #include "powersource.h"
 #include "dockingprobe.h"
@@ -49,23 +50,52 @@
 #include "scs.h"
 #include "csm_telecom.h"
 #include "sps.h"
-#include "mcc.h"
-#include "rtcc.h"
 #include "ecs.h"
+#include "eps.h"
 #include "csmrcs.h"
+#include "ORDEAL.h"
+#include "MechanicalAccelerometer.h"
 #include "checklistController.h"
 #include "payload.h"
+#include "CSMcomputer.h"
+#include "qball.h"
+#include "canard.h"
+#include "siisystems.h"
+#include "sivbsystems.h"
+#include "sce.h"
+#include "csmsensors.h"
+#include "rhc.h"
+#include "inertial.h"
+#include "CueCardManager.h"
+#include "CSMMalfunctionSimulation.h"
 
 #define DIRECTINPUT_VERSION 0x0800
 #include "dinput.h"
+#include "vesim.h"
 
+#ifdef _OPENORBITER
+#include <gcCoreAPI.h>
+#include "DrawAPi.h"
+#else
+#include <gcConst.h>
+#include "Sketchpad2.h"	// Sketchpad2 is for superimposing tests in O16Beta. In OO we use the DrawAPi.h
+#endif // _OPENORBITER
 
-//
-// IMFD5 communication support
-//
+class MCC;
+class IU;
+class SIBSystems;
+class SICSystems;
 
-#include "IMFD/IMFD_Client.h"
+namespace mission
+{
+	class Mission;
+};
 
+// This is moved here from saturnpanel.cpp for using it in also in saturnvc.cpp
+// CSM Optics base direction, as given in the Colossus code CSM_GEOMETRY.agc
+// All flown Colossus versions use these values
+#define OPTICS_BASE_COS  0.8431756920
+#define OPTICS_BASE_SIN  0.5376381241
 
 #define RCS_SM_QUAD_A		0
 #define RCS_SM_QUAD_B		1
@@ -74,46 +104,6 @@
 
 #define RCS_CM_RING_1		4
 #define RCS_CM_RING_2		5
-
-///
-/// \brief O2/H2 tank status.
-/// \ingroup InternalInterface
-///
-typedef struct {
-	double O2Tank1PressurePSI;
-	double O2Tank2PressurePSI;
-	double H2Tank1PressurePSI;
-	double H2Tank2PressurePSI;
-	double O2SurgeTankPressurePSI;
-} TankPressures;
-
-///
-/// \brief O2/H2 tank quantities.
-/// \ingroup InternalInterface
-///
-typedef struct {
-	double O2Tank1Quantity;
-	double O2Tank1QuantityKg;
-	double O2Tank2Quantity;
-	double O2Tank2QuantityKg;
-	double H2Tank1Quantity;
-	double H2Tank2Quantity;
-} TankQuantities;
-
-///
-/// \brief Launch Vehicle tank quantities.
-/// \ingroup InternalInterface
-///
-typedef struct {
-	double SICQuantity;
-	double SIIQuantity;
-	double SIVBOxQuantity;
-	double SIVBFuelQuantity;
-	double SICFuelMass;
-	double SIIFuelMass;
-	double S4BFuelMass;
-	double S4BOxMass;
-} LVTankQuantities;
 
 ///
 /// \brief Cabin atmosphere status.
@@ -138,7 +128,9 @@ typedef struct {
 	double SuitTestFlowLBH;
 	double CabinRepressFlowLBH;
 	double EmergencyCabinRegulatorFlowLBH;
+	double O2FlowXducerLBH;
 	double O2RepressPressurePSI;
+	double TunnelPressurePSI;
 } AtmosStatus;
 
 ///
@@ -193,10 +185,12 @@ typedef struct {
 typedef struct {
 	int crewNumber;
 	int crewStatus;
+	double UCTAStatus;
 	double PrimECSHeating;
 	double PrimECSTestHeating;
 	double SecECSHeating;
 	double SecECSTestHeating;
+	bool CSMO2HoseConnected;
 } ECSStatus;
 
 ///
@@ -244,9 +238,8 @@ typedef struct {
 /// \ingroup InternalInterface
 ///
 typedef struct {
-	bool CMCWarning;
+	bool DSKYWarn;
 	bool ISSWarning;
-	bool TestAlarms;
 	bool PGNSWarning;
 } AGCWarningStatus;
 
@@ -266,6 +259,31 @@ typedef struct {
 typedef struct {
 	double BusAVoltage;
 	double BusBVoltage;
+	bool CMRCSPressureSignalA;
+	bool CMSMSepRelayCloseA;
+	bool SLASepRelayA;
+	bool RCSActivateSignalA;
+	bool EDSAbortLogicOutputA;
+	bool FwdHeatshieldJettA;
+	bool CMRCSPressureSignalB;
+	bool CMSMSepRelayCloseB;
+	bool SLASepRelayB;
+	bool RCSActivateSignalB;
+	bool EDSAbortLogicOutputB;
+	bool FwdHeatshieldJettB;
+	bool DrogueSepRelayA;
+	bool DrogueSepRelayB;
+	bool MainChuteDiscRelayA;
+	bool MainChuteDiscRelayB;
+	bool MainDeployRelayA;
+	bool MainDeployRelayB;
+	bool EDSAbortLogicInput1;
+	bool EDSAbortLogicInput2;
+	bool EDSAbortLogicInput3;
+	bool CrewAbortA;
+	bool CrewAbortB;
+	bool CSMLEMLockRingSepRelaySignalA;
+	bool CSMLEMLockRingSepRelaySignalB;
 } SECSStatus;
 
 ///
@@ -285,16 +303,86 @@ typedef struct {
 ///
 typedef struct {
 	double chamberPressurePSI;
-	double PropellantLineTempF;
-	double OxidizerLineTempF;
+	double InjectorFlange1TempF;
+	double InjectorFlange2TempF;
 } SPSStatus;
 
-// LVDC save file start/end strings, here temporarily
-// Get used for LVDC or LVDC1B depending on which vehicle this is.
-// Unused for everything else.
-#define LVDC_START_STRING "LVDC_BEGIN"
-#define LVDC_END_STRING "LVDC_END"
+// Some defines for the VC Optics
+// Order of meshgroups and textures
+#define CMVC_SCT_EYEPIECE	0
+#define CMVC_SXT_EYEPIECE	1
+#define CMVC_OPTICS_DSKY	2
+#define CMVC_OPTICS_P122	3
+#define CMVC_OPTICS_CLKPNTS	4
+#define CMVC_SXT_CUSTOM_CAM	5
+#define CMVC_OPTICS_COVER	6
+#define CMVC_SCT_RETICLE	7
+#define CMVC_SXT_RETICLE	8
 
+#define NUM_MSHGRPS	9
+#define NUM_RTCL	2
+#define FIRSTMSHGRP	0
+#define LASTMSHGRP	6
+#define FIRSTRTCL	7
+#define LASTRTCL	8
+
+// Vesim input IDs
+#define CSM_AXIS_INPUT_RHC_R        1
+#define CSM_AXIS_INPUT_RHC_P        2
+#define CSM_AXIS_INPUT_RHC_Y        3
+#define CSM_AXIS_INPUT_THC_X        4
+#define CSM_AXIS_INPUT_THC_Y        5
+#define CSM_AXIS_INPUT_THC_Z        6
+#define CSM_BUTTON_INPUT_THC_CCW    7
+#define CSM_BUTTON_INPUT_THC_CW     8
+#define CSM_BUTTON_ROT_LIN          9
+#define CSM_BUTTON_DSKY1_PRO       10
+#define CSM_BUTTON_DSKY1_KEY_REL   11
+#define CSM_BUTTON_DSKY1_VERB      12
+#define CSM_BUTTON_DSKY1_NOUN      13
+#define CSM_BUTTON_DSKY1_ENTR      14
+#define CSM_BUTTON_DSKY1_CLR       15
+#define CSM_BUTTON_DSKY1_PLUS      16
+#define CSM_BUTTON_DSKY1_MINUS     17
+#define CSM_BUTTON_DSKY1_RSET      18
+#define CSM_BUTTON_DSKY1_NUM_0     19
+#define CSM_BUTTON_DSKY1_NUM_1     20
+#define CSM_BUTTON_DSKY1_NUM_2     21
+#define CSM_BUTTON_DSKY1_NUM_3     22
+#define CSM_BUTTON_DSKY1_NUM_4     23
+#define CSM_BUTTON_DSKY1_NUM_5     24
+#define CSM_BUTTON_DSKY1_NUM_6     25
+#define CSM_BUTTON_DSKY1_NUM_7     26
+#define CSM_BUTTON_DSKY1_NUM_8     27
+#define CSM_BUTTON_DSKY1_NUM_9     28
+#define CSM_BUTTON_DSKY2_PRO       29
+#define CSM_BUTTON_DSKY2_KEY_REL   30
+#define CSM_BUTTON_DSKY2_VERB      31
+#define CSM_BUTTON_DSKY2_NOUN      32
+#define CSM_BUTTON_DSKY2_ENTR      33
+#define CSM_BUTTON_DSKY2_CLR       34
+#define CSM_BUTTON_DSKY2_PLUS      35
+#define CSM_BUTTON_DSKY2_MINUS     36
+#define CSM_BUTTON_DSKY2_RSET      37
+#define CSM_BUTTON_DSKY2_NUM_0     38
+#define CSM_BUTTON_DSKY2_NUM_1     39
+#define CSM_BUTTON_DSKY2_NUM_2     40
+#define CSM_BUTTON_DSKY2_NUM_3     41
+#define CSM_BUTTON_DSKY2_NUM_4     42
+#define CSM_BUTTON_DSKY2_NUM_5     43
+#define CSM_BUTTON_DSKY2_NUM_6     44
+#define CSM_BUTTON_DSKY2_NUM_7     45
+#define CSM_BUTTON_DSKY2_NUM_8     46
+#define CSM_BUTTON_DSKY2_NUM_9     47
+#define CSM_BUTTON_DIR_ULL         48
+#define CSM_BUTTON_THR_ON          49
+#define CSM_BUTTON_DVTA_NORM       50
+#define CSM_BUTTON_DVTA_OFF        51
+#define CSM_BUTTON_DVTB_NORM       52
+#define CSM_BUTTON_DVTB_OFF        53
+
+// Callback for Vesim events
+void cbCSMVesim(int inputID, int eventType, int newValue, void *pdata);
 ///
 /// \brief Generic Saturn launch vehicle class.
 /// \ingroup Saturns
@@ -428,7 +516,6 @@ public:
 		SRF_ORDEAL_ROTARY,
 		SRF_LV_ENG_S1B,
 		SRF_SPSMININDICATOR,
-		SRF_SPS_INJ_VLV,
 		SRF_SM_RCS_MODE,
 		SRF_THUMBWHEEL_GPI_PITCH,
 		SRF_THUMBWHEEL_GPI_YAW,
@@ -503,6 +590,19 @@ public:
 		SRF_CWS_GNLIGHTS,
 		SRF_BORDER_45x49,
 		SRF_BORDER_28x32,
+		SRF_EVENT_TIMER_DIGITS90,
+		SRF_DIGITAL90,
+		SRF_CSM_PRESS_EQUAL_HANDLE,
+		SRF_CSM_PANEL_181,
+		SRF_CSM_PANEL_277,
+		SRF_CSM_PANEL_278_CSM112,
+		SRF_CSM_PANEL_278_CSM114,
+		SRF_INDICATOR90,
+		SRF_THREEPOSSWITCH90_RIGHT,
+		SRF_CRYO_SWITCHES_J,
+		SRF_CRYO_IND_J,
+		SRF_SWITCHGUARDS90_RIGHT,
+
 
 		//
 		// NSURF MUST BE THE LAST ENTRY HERE. PUT ANY NEW SURFACE IDS ABOVE THIS LINE
@@ -510,61 +610,50 @@ public:
 		nsurf	///< nsurf gives the count of surfaces for the array size calculation.
 	};
 
-	//
-	// Random failure flags, copied into unions and extracted as ints (or vice-versa).
-	//
+	enum SurfaceID_VC
+	{
+		//
+		// First value in the enum must be set to one. Entry zero is not
+		// used.
+		//
 
-	///
-	/// \ingroup FailFlags
-	/// \brief Landing failure flags.
-	///
-	union LandingFailures {
-		struct {
-			unsigned Init:1;		///< Flags have been initialised.
-			unsigned CoverFail:1;	///< Apex cover will fail to deploy automatically.
-			unsigned DrogueFail:1;	///< Drogue will fail to deploy automatically.
-			unsigned MainFail:1;	///< Main chutes will fail to deploy automatically.
-		};
-		int word;					///< Word holds the flags from the bitfield in one 32-bit value for scenarios.
+		// VC Surfaces
+		SRF_VC_DSKYDISP,
+		SRF_VC_DSKY_LIGHTS,
+		SRF_VC_DIGITALDISP,
+		SRF_VC_DIGITALDISP2,
+		SRF_VC_MASTERALARM,
+		SRF_VC_CW_LIGHTS,
+		SRF_VC_LVENGLIGHTS,
+		SRF_VC_EVENT_TIMER_DIGITS,
+		SRF_VC_EMS_SCROLL_LEO,
+		SRF_VC_EMS_SCROLL_BORDER,
+		SRF_VC_EMS_SCROLL_BUG,
+		SRF_VC_EMS_LIGHTS,
+		SRF_VC_INDICATOR,
+		SRF_VC_INDICATOR_LM,
+		SRF_VC_ECSINDICATOR,
+		SRF_VC_SEQUENCERSWITCHES,
+		SRF_VC_LVENGLIGHTS_S1B,
+		SRF_VC_SPS_FONT_BLACK,
+		SRF_VC_SPS_FONT_WHITE,
+		SRF_VC_SPSMAXINDICATOR,
+		SRF_VC_SPSMININDICATOR,
+		SRF_VC_THUMBWHEEL_LARGEFONTSINV,
+		SRF_VC_CWS_GNLIGHTS,
+		SRF_VC_DIGITAL90,
+		SRF_VC_EVENT_TIMER_DIGITS90,
+		SRF_VC_ABORT,
+		SRF_VC_OPTICS_DSKY,
+		SRF_VC_OPTICS_P122,
+		SRF_VC_OPTICS_CUSTOMCAM,
+		SRF_VC_4DSKY_LEB,
+		SRF_VC_OPTICS_TMP_CUSTOMCAM,
 
-		LandingFailures() { word = 0; };
-	};
-
-	///
-	/// \ingroup FailFlags
-	/// \brief Launch failure flags.
-	///
-	union LaunchFailures {
-		struct {
-			unsigned Init:1;					///< Flags have been initialised.
-			unsigned EarlySICenterCutoff:1;		///< The first stage center engine will shut down early.
-			unsigned EarlySIICenterCutoff:1;	///< The second stage center engine will shut down early.
-			unsigned LETAutoJetFail:1;			///< The LES auto jettison will fail.
-			unsigned LESJetMotorFail:1;			///< The LET jettison motor will fail.
-			unsigned SIIAutoSepFail:1;			///< Stage two will fail to seperate automatically from stage one.
-		};
-		int word;								///< Word holds the flags from the bitfield in one 32-bit value for scenarios.
-
-		LaunchFailures() { word = 0; };
-	};
-
-	///
-	/// \ingroup FailFlags
-	/// \brief Flags specifying which control panel switches will fail.
-	///
-	/// \ingroup InternalInterface
-	///
-	union SwitchFailures {
-		struct {
-			unsigned Init:1;				///< Flags have been initialised.
-			unsigned TowerJett1Fail:1;		///< TWR JETT switch 1 will fail.
-			unsigned TowerJett2Fail:1;		///< TWR JETT switch 2 will fail.
-			unsigned SMJett1Fail:1;			///< SM JETT switch 1 will fail.
-			unsigned SMJett2Fail:1;			///< SM JETT switch 2 will fail
-		};
-		int word;							///< Word holds the flags from the bitfield in one 32-bit value for scenarios.
-
-		SwitchFailures() { word = 0; };
+		//
+		// NSURF MUST BE THE LAST ENTRY HERE. PUT ANY NEW SURFACE IDS ABOVE THIS LINE
+		//
+		nsurfvc	///< nsurfvc gives the count of surfaces for the array size calculation.
 	};
 
 	///
@@ -580,14 +669,14 @@ public:
 			unsigned Engind4:1;
 			unsigned Engind5:1;
 			unsigned LVGuidLight:1;
-			unsigned Launchind0:1;
-			unsigned Launchind1:1;
-			unsigned Launchind2:1;
-			unsigned Launchind3:1;
-			unsigned Launchind4:1;
-			unsigned Launchind5:1;
-			unsigned Launchind6:1;
-			unsigned Launchind7:1;
+			unsigned LiftoffLight:1;
+			unsigned NoAutoAbortLight:1;
+			unsigned spare1:1;
+			unsigned spare2:1;
+			unsigned spare3:1;
+			unsigned spare4:1;
+			unsigned spare5:1;
+			unsigned spare6:1;
 			unsigned Engind6:1;
 			unsigned Engind7:1;
 			unsigned Engind8:1;
@@ -596,20 +685,6 @@ public:
 		unsigned long word;
 
 		LightState() { word = 0; };
-	};
-
-	///
-	/// \ingroup ScenarioState
-	/// \brief State which is only required through the launch process.
-	///
-	union LaunchState {
-		struct {
-			unsigned autopilot:1;
-			unsigned TLIEnabled:1;
-		};
-		unsigned long word;
-
-		LaunchState() { word = 0; };
 	};
 
 	///
@@ -641,7 +716,9 @@ public:
 			unsigned ApexCoverAttached:1;	///< Is the apex cover attached?
 			unsigned ChutesAttached:1;		///< Are the chutes attached?
 			unsigned CSMAttached:1;			///< Is there a CSM?
-			unsigned NosecapAttached:1;		///< Is there an Apollo 5-style nosecap?
+			unsigned Spare1:1;				///< Spare
+			unsigned LESLegsCut:1;			///< Are the LES legs attached?
+			unsigned SIMBayPanelJett:1;		///< Has the SIM bay panel been jettisoned?
 		};
 		unsigned long word;
 
@@ -668,33 +745,51 @@ public:
 	///
 	union MainState {
 		struct {
-			unsigned MissionTimerRunning:1;			///< Is the Mission timer running?
+			unsigned IUSCContPermanentEnabled:1;	///< Can the IU FCC SC control be permanently enabled?
 			unsigned SIISepState:1;					///< State of the SII Sep light.
 			unsigned TLIBurnDone:1;					///< Have we done our TLI burn?
 			unsigned Scorrec:1;						///< Have we played the course correction sound?
 			unsigned Burned:1;						///< Has the CM been burned by re-entry heating?
-			unsigned unused:1;						///< Unused bit for backwards compatibility. Can be used for other things.
+			unsigned FireLEM:1;						///< Launch Escape Motor has been fired.
 			unsigned ABORT_IND:1;					///< State of the abort light.
-			unsigned unused_2:1;					///< Unused bit for backwards compatibility. Can be used for other things.
+			unsigned FireTJM:1;						///< Tower Jettison Motor has been fired.
 			unsigned SplashdownPlayed:1;			///< Have we played the splashdown sound?
-			unsigned unused_3:1;					///< Unused bit for backwards compatibility. Can be used for other things.
+			unsigned FirePCM:1;						///< Pitch Control Motor has been fired.
 			unsigned PayloadDataTransfer:1;			///< Have we transfered setup data to the SIVB for the payload?
 			unsigned PostSplashdownPlayed:1;		///< Have we played the post-splashdown sound?
-			unsigned IGMEnabled:1;					///< Is the IGM guidance enabled?
+			unsigned unused:1;						///< Unused bit for backwards compatibility. Can be used for other things.
 			unsigned TLISoundsLoaded:1;				///< Have we loaded the TLI sounds?
-			unsigned MissionTimerEnabled:1;			///< Is the Mission Timer enabled?
-			unsigned EventTimerEnabled:1;			///< Is the Event Timer enabled?
-			unsigned EventTimerRunning:1;			///< Is the Event Timer running?
-			unsigned EventTimerCountUp:2;			///< Is the Event Timer counting up?
+			unsigned CMdocktgt:1;                   ///< CM docking target on
+			unsigned VCSeatsfolded :1;				///< VC Seats state
+			unsigned COASreticlevisible :1;		    ///< COAS reticle state
+			unsigned unused6:2;						///< Spare
 			unsigned SkylabSM:1;					///< Is this a Skylab Service Module?
 			unsigned SkylabCM:1;					///< Is this a Skylab Command Module?
 			unsigned S1bPanel:1;					///< Is this a Command Module with a Saturn 1b panel?
-			unsigned NoHGA:1;						///< Do we have a High-Gain Antenna?
+			unsigned unused7:1;						///< Spare
 			unsigned viewpos:5;						///< Position of the virtual cockpit viewpoint.
 		};
 		unsigned long word;
 
 		MainState() { word = 0; };
+	};
+
+	union CrewEquipmentState {
+		struct {
+			unsigned wasteDisposalStatus : 1;
+			unsigned panel382CoverStatus : 1;
+			unsigned altimeterCoverStowed : 1;
+			unsigned ordealStowed : 1;
+			unsigned DSKY_GlareshadeStowed : 1;
+			unsigned EMSDV_GlareshadeStowed : 1;
+			unsigned AccelerometerCoverStowed : 1;
+			unsigned MissionTimer_GlareshadeStowed : 1;
+			unsigned Sextant_EyepieceStowed : 1;
+			unsigned Telescope_EyepieceStowed : 1;
+		};
+		unsigned long word;
+
+		CrewEquipmentState() { word = 0; };
 	};
 
 	//
@@ -716,20 +811,6 @@ public:
 	virtual ~Saturn();
 
 	///
-	/// Turn the autopilot on or off.
-	/// \brief Set the autopilot state.
-	/// \param ap Autopilot on or off?
-	///
-	void SetAutopilot(bool ap) { autopilot = ap; };
-
-	///
-	/// Check whether the autopilot is enabled.
-	/// \brief Get the autopilot state.
-	/// \return Is the autopilot enabled?
-	///
-	bool GetAutopilot() { return autopilot; };
-
-	///
 	/// Turn on the SII Seperation light on the control panel.
 	/// \brief Set the SII Seperation light.
 	///
@@ -748,6 +829,8 @@ public:
 	///
 	void SetEngineIndicator(int i);
 
+	bool GetEngineIndicator(int i);
+
 	///
 	/// Turn off an engine indicator light on the control panel.
 	/// \brief Turn off engine light
@@ -756,21 +839,36 @@ public:
 	void ClearEngineIndicator(int i);
 
 	///
+	/// Set all engine indicator lights on the control panel.
+	/// \brief Set engine indicator lights.
+	///
+	void SetEngineIndicators();
+
+	///
+	/// Clear all engine indicator lights on the control panel.
+	/// \brief Clear engine indicator lights.
+	///
+	void ClearEngineIndicators();
+
+	///
 	/// Call this function to jettison the LET and BPC from the Saturn. This should work during any stage,
 	/// and will handle any tidying up required. If called with no LET attached, it will just return.
 	/// \brief Jettison the LET and BPC.
 	/// \param UseMain Specifies whether to use the main abort motor or the jettison motor.
 	/// \param AbortJettison If we're jettisoning during an abort, the BPC will take the docking probe with it.
 	///
-	void JettisonLET(bool UseMain = false, bool AbortJettison = false);
+	void JettisonLET(bool AbortJettison = false);
+	void DeployCanard();
+	void CMLETAirfoilConfig();
+	void CMLETCanardAirfoilConfig();
 
 	///
 	/// This function can be used during the countdown to update the MissionTime. Since we launch when
-	/// MissionTime reaches zero, setting MissionTime to (-t) tells the code when to launch.
+	/// MissionTime reaches zero, delay the MissionTime by dt tells the code when to launch.
 	/// \brief Update the launch time.
-	/// \param t Specifies the time in seconds to wait before launch.
+	/// \param t Specifies the time in seconds to delay the launch.
 	///
-	void UpdateLaunchTime(double t);	
+	virtual void UpdateLaunchTime(double dt);
 
 	///
 	/// Set up the default mesh for the virtual cockpit.
@@ -814,6 +912,7 @@ public:
 	DIDEVCAPS			 dx8_jscaps[2];   ///< Joystick capabilities
 	DIJOYSTATE2			 dx8_jstate[2];   ///< Joystick state
 	HRESULT				 dx8_failure;     ///< DX failure reason
+	Vesim vesim;                          ///< Vessel Specific Input Mngr
 	int rhc_id;							  ///< Joystick # for the RHC
 	int rhc_rot_id;						  ///< ID of ROTATOR axis to use for RHC Z-axis
 	int rhc_sld_id;                       ///< ID of SLIDER axis to use for RHC Z-axis
@@ -830,8 +929,12 @@ public:
 	bool thc_auto;						  ///< THC Z-axis auto detection
 	bool rhc_thctoggle;					  ///< Enable RHC/THC toggle
 	int rhc_thctoggle_id;				  ///< RHC button id for RHC/THC toggle
+	bool enableVESIM;                     ///< Vessel Specific Input Mgmt enabled
 	bool rhc_thctoggle_pressed;			  ///< Button pressed flag				  
 	int js_current;
+
+	// Variables for checklists
+	char Checklist_Variable[16][32];
 
 	//
 	// General functions that handle calls from Orbiter.
@@ -874,6 +977,8 @@ public:
 	bool clbkVCMouseEvent (int id, int event, VECTOR3 &p);
 	bool clbkVCRedrawEvent (int id, int event, SURFHANDLE surf);
 	void clbkPostCreation();
+	void clbkVisualCreated (VISHANDLE vis, int refcount);
+	void clbkVisualDestroyed (VISHANDLE vis, int refcount);
 
 	///
 	/// This function performs all actions required to update the spacecraft state as time
@@ -887,13 +992,16 @@ public:
 	///
 	/// \brief Initialise a virtual cockpit view.
 	///
-	void InitVC (int vc);
-	bool RegisterVC ();
+	void InitVC();
+	void ReleaseSurfacesVC();
+	void ReleaseCustomCamera();
+	void RegisterActiveAreas();
 
-	void PanelSwitchToggled(ToggleSwitch *s);
+	void PanelSwitchToggled(TwoPositionSwitch *s);
 	void PanelIndicatorSwitchStateRequested(IndicatorSwitch *s); 
 	void PanelRotationalSwitchChanged(RotationalSwitch *s);
-	void PanelRefreshHatch();
+	void PanelRefreshForwardHatch();
+	void PanelRefreshSideHatch();
 
 	// Called by Crawler/ML
 	virtual void LaunchVehicleRolloutEnd() {};	// after arrival on launch pad
@@ -927,13 +1035,51 @@ public:
 	///
 	double GetMissionTime() { return MissionTime; };
 
-	///
-	/// Since we can now run with either the Virtual AGC emulator or the C++ AGC, this function
-	/// allows you to check which we're using.
-	/// \brief Are we running a Virtual AGC?
-	/// \return True for Virtual AGC, false for C++ AGC.
-	///
-	bool IsVirtualAGC() { return agc.IsVirtualAGC(); };
+	virtual double GetFirstStageThrust();
+	virtual double GetSIIFuelTankPressurePSI() { return 0.0; }
+	double GetSIVBFuelTankPressurePSI();
+	double GetSIVBLOXTankPressurePSI();
+
+	virtual void GetSIThrustOK(bool *ok) = 0;
+	virtual void GetSIIThrustOK(bool *ok);
+	bool GetSIVBThrustOK();
+	virtual bool GetSIPropellantDepletionEngineCutoff() = 0;
+	virtual bool GetSIIPropellantDepletionEngineCutoff();
+	virtual bool GetSIInboardEngineOut() = 0;
+	virtual bool GetSIOutboardEngineOut() = 0;
+	virtual bool GetSIBLowLevelSensorsDry();
+	virtual void SetSIThrusterDir(int n, double yaw, double pitch) = 0;
+	virtual void SetSIIThrusterDir(int n, double yaw, double pitch) {};
+	void SetSIVBThrusterDir(double yaw, double pitch);
+	void SetAPSAttitudeEngine(int n, bool on);
+	virtual void SIEDSCutoff(bool cut) = 0;
+	virtual void SIIEDSCutoff(bool cut) {};
+	void SIVBEDSCutoff(bool cut);
+	virtual double GetSIThrustLevel() = 0;
+	bool GetQBallPower();
+	bool GetQBallSimulateCmd();
+
+	virtual void ActivateStagingVent() {}
+
+	virtual void VHFRangingReturnSignal();
+	void StartSeparationPyros();
+
+	//CSM to IU interface functions
+	bool GetCMCSIVBTakeover();
+	bool GetCMCSIVBIgnitionSequenceStart();
+	bool GetCMCSIVBCutoff();
+	bool GetSIISIVbDirectStagingSignal();
+	bool GetTLIInhibitSignal();
+	bool GetIUUPTLMAccept();
+
+	//CSM to LM interface functions
+	h_Pipe* GetCMTunnelPipe() { return CMTunnel; }
+	h_Pipe* GetCSMO2Hose();
+	void ConnectCSMO2Hose();
+	void ConnectTunnelToCabinVent();
+	bool GetLMDesBatLVOn();
+	bool GetLMDesBatLVHVOffA();
+	bool GetLMDesBatLVHVOffB();
 
 	///
 	/// \brief Triggers Virtual AGC core dump
@@ -943,23 +1089,12 @@ public:
 	///
 	/// \brief Triggers EMS scroll saving
 	///
-	virtual void SaveEMSScroll() { ems.WriteScrollToFile(); }
-
-	///
-	/// Get a pointer to the Saturn Instrument Unit, which controls the autopilot prior to SIVb/CSM
-	/// seperation.
-	/// \brief Access the Saturn IU.
-	/// \return Pointer to IU object.
-	///
-	IU *GetIU() { return &iu; };
+	virtual void SaveEMSScroll() { ems.WriteScrollToFile(); }	
 
 	///
 	/// \brief Get settings for the Saturn payload.
 	///
 	void GetPayloadSettings(PayloadSettings &p);
-
-	SPSPropellantSource *GetSPSPropellant() { return &SPSPropellant; };
-	SPSEngine *GetSPSEngine() { return &SPSEngine; };
 
 	///
 	/// \brief Accessor to get checklistController
@@ -969,7 +1104,9 @@ public:
 	/// 
 	/// \brief LVDC "Switch Selector" staging support utility function
 	/// 
-	virtual void SwitchSelector(int item) = 0;
+	virtual void SISwitchSelector(int channel) = 0;
+	virtual void SIISwitchSelector(int channel) {}
+	void SIVBSwitchSelector(int channel);
 
 	//
 	// CWS functions.
@@ -982,9 +1119,6 @@ public:
 	///
 	void GetAtmosStatus(AtmosStatus &atm);
 	void GetDisplayedAtmosStatus(DisplayedAtmosStatus &atm);
-	void GetTankPressures(TankPressures &press);
-	void GetTankQuantities(TankQuantities &q);
-	void SetO2TankQuantities(double q);
 
 	///
 	/// Get information on the status of a fuel cell in the CSM.
@@ -1007,18 +1141,13 @@ public:
 	void EPSTimestep();
 	void GetAGCWarningStatus(AGCWarningStatus &aws);
 	void GetRCSStatus(int index, RCSStatus &rs);
-	double GetAccelG() { return aZAcc / G; };
+	double GetAccelG() { return mechanicalAccelerometer.GetXAccel() / G; };
 	virtual void GetECSStatus(ECSStatus &ecs);
 	virtual void SetCrewNumber(int number);
 	virtual void SetPrimECSTestHeaterPowerW(double power);
 	virtual void SetSecECSTestHeaterPowerW(double power);
 
-	///
-	/// Get information on launch vehicle propellant tank quantities.
-	/// \brief Get LV fuel tank status.
-	/// \param LVq LV fuel tank information structure, updated by the call.
-	///
-	void GetLVTankQuantities(LVTankQuantities &LVq);
+	virtual void StartCMPEVA();
 
 	///
 	/// Enable or disable generic Service Module systems based on current state.
@@ -1027,11 +1156,14 @@ public:
 	void CheckSMSystemsState();
 
 	///
-	/// Check whether the pyros are armed.
-	/// \brief Are pyros armed?
-	/// \return True if armed, false if not.
+	/// Enable or disable Saturn systems based on current state.
+	/// \brief Check Saturn systems state.
 	///
-	bool PyrosArmed();
+	virtual void CheckSaturnSystemsState();
+
+	virtual void CreateStageSpecificSystems() = 0;
+
+	void CreateMissionSpecificSystems();
 
 	///
 	/// If the scenario specified AUTOSLOW and time acceleration is enabled, slow it
@@ -1040,267 +1172,13 @@ public:
 	///
 	void SlowIfDesired();
 
-	void ActivateS4RCS();
-	void DeactivateS4RCS();
+	virtual void ActivatePrelaunchVenting() = 0;
+	virtual void DeactivatePrelaunchVenting() = 0;
 
-	///
-	/// \brief Enable or disable the J2 engine on the SIVb.
-	/// \param Enable Engine on or off.
-	///
-	void EnableDisableJ2(bool Enable);
+	void SetContrailLevel(double level);
 
-	///
-	/// \brief Set up J2 engines as fuel venting thruster.
-	///
-	virtual void SetVentingJ2Thruster() = 0;
-
-	///
-	/// \brief Set thrust level of the SIVb J2 engine.
-	/// \param thrust Thrust level 0.0 - 1.0.
-	///
-	void SetJ2ThrustLevel(double thrust);
-
-	///
-	/// \brief Get thrust level of the SIVb J2 engine.
-	/// \return Thrust level 0.0 - 1.0.
-	///
-	double GetJ2ThrustLevel();
-
-	///
-	/// \brief Set thrust level of the SIVb APS engines.
-	/// \param thrust Thrust level 0.0 - 1.0.
-	///
-	void SetAPSThrustLevel(double thrust);
-
-	void SetSaturnAttitudeRotLevel(VECTOR3 th);
-
-	double GetSaturnMaxThrust(ENGINETYPE eng);
-
-	///
-	/// \brief Get propellant mass in the SIVb stage.
-	/// \return Propellant mass in kg.
-	///
-	double GetSIVbPropellantMass();
-
-	///
-	/// \brief Set propellant mass in the SIVb stage.
-	/// \param mass Propellant mass in kg.
-	///
-	void SetSIVbPropellantMass(double mass);
-
-	///
-	/// \brief Get the state of the SII/SIVb Sep switch.
-	/// \return Switch state.
-	///
-	int GetSIISIVbSepSwitchState();
-
-	///
-	/// \brief Get the state of the TLI Enable switch.
-	/// \return Switch state.
-	///
-	int GetTLIEnableSwitchState();
-
-	///
-	/// \brief Load sounds required for TLI burn.
-	///
-	void LoadTLISounds();
-
-	///
-	/// \brief Clear TLI sounds.
-	///
-	void ClearTLISounds();
-
-	///
-	/// \brief Play or stop countdown sound.
-	/// \param StartStop True to start, false to stop.
-	///
-	void PlayCountSound(bool StartStop);
-
-	///
-	/// \brief Play or stop SECO sound.
-	/// \param StartStop True to start, false to stop.
-	///
-	void PlaySecoSound(bool StartStop);
-
-	///
-	/// \brief Play or stop seperation sound.
-	/// \param StartStop True to start, false to stop.
-	///
-	void PlaySepsSound(bool StartStop);
-
-	///
-	/// \brief Play or stop TLI sound.
-	/// \param StartStop True to start, false to stop.
-	///
-	void PlayTLISound(bool StartStop);
-
-	///
-	/// \brief Play or stop TLI start sound.
-	/// \param StartStop True to start, false to stop.
-	///
-	void PlayTLIStartSound(bool StartStop);
-
-	///
-	/// \brief We've hard docked, so check connections.
-	///
-	void HaveHardDocked(int port);
-
-	///
-	/// \brief We've extended the docking probe, so disconnect connections.
-	///
-	void Undocking(int port);
-
-	///
-	/// \brief Set docking probe mesh
-	///
-	void SetDockingProbeMesh();
-
-	///
-	/// \brief Set side hatch mesh
-	///
-	void SetSideHatchMesh();
-	
-	///
-	/// \brief Set crew mesh
-	///
-	void SetCrewMesh();
-
-	///
-	/// \brief Set optics cover mesh
-	///
-	void SetOpticsCoverMesh();
-
-	///
-	/// \brief Set nosecap mesh
-	///
-	void SetNosecapMesh();
-
-	///
-	/// Check whether the Launch Escape Tower is attached.
-	/// \brief Is the LET still attached?
-	/// \return True if attached, false if not.
-	///
-	bool LETAttached();
-
-	///
-	/// \brief Returns the IMFD communication client for ProjectApolloMFD
-	///
-	virtual IMFD_Client *GetIMFDClient() { return &IMFD_Client; }; 
-
-	///
-	/// \brief TLI event management
-	///
-	void TLI_Begun();
-	void TLI_Ended();
-
-	//
-	// LUA Interface
-	//
-	int clbkGeneric(int msgid, int prm, void *context);
-	int Lua_InitInterpreter(void *context);
-	int Lua_InitInstance(void *context);
-
-	int Lua_GetPanelSwitch(const char *name);
-	void Lua_SetPanelSwitch(const char *name, int state);
-	bool Lua_GetPanelSwitchFlashing(const char *name);
-	void Lua_SetPanelSwitchFlashing(const char *name, bool flash);
-	int Lua_GetAGCErasable(int page, int addr);
-	int Lua_GetAGCChannel(int ch);
-	void Lua_SetAGCErasable(int page, int addr, int value);
-	int Lua_GetAGCUplinkStatus();
-
-
-protected:
-
-	///
-	/// PanelSDK functions as a interface between the
-	/// actual System & Panel SDK and VESSEL class
-	///
-	/// Note that this must be defined early in the file, so it will be initialised
-	/// before any other classes which rely on it at creation. Don't move it further
-	/// down without good reason, or you're likely to crash!
-	///
-	/// \brief Panel SDK library.
-	///
-    PanelSDK Panelsdk;
-
-	// FILE *PanelsdkLogFile;
-
-	void InitSwitches();
-
-	///
-	/// Set all engine indicator lights on the control panel.
-	/// \brief Set engine indicator lights.
-	///
-	void SetEngineIndicators();
-
-	///
-	/// Clear all engine indicator lights on the control panel.
-	/// \brief Clear engine indicator lights.
-	///
-	void ClearEngineIndicators();
-
-	///
-	/// Turn on the liftoff light on the control panel.
-	/// \brief Set the liftoff light.
-	///
-	void SetLiftoffLight();
-
-	///
-	/// Turn off the liftoff light on the control panel.
-	/// \brief Clear the liftoff light.
-	///
-	void ClearLiftoffLight();
-
-	///
-	/// Turn the control panel LES Motor light on or off. If SequencerSwitchLightingDisabled, the light is never lit,
-	/// as the real panel didn't have a light for this button.
-	/// \brief Set or clear the LES Motor light.
-	/// \param lit True to turn light on, false to turn light off.
-	///
-	void SetLESMotorLight(bool lit);
-
-	///
-	/// Turn the control panel Canard Deploy light on or off. If SequencerSwitchLightingDisabled, the light is never lit,
-	/// as the real panel didn't have a light for this button.
-	/// \brief Set or clear the Canard Deploy light.
-	/// \param lit True to turn light on, false to turn light off.
-	///
-	void SetCanardDeployLight(bool lit);
-
-	///
-	/// Turn the control panel CSM/LV Sep light on or off. If SequencerSwitchLightingDisabled, the light is never lit,
-	/// as the real panel didn't have a light for this button.
-	/// \brief Set or clear the CSM/LV Sep light.
-	/// \param lit True to turn light on, false to turn light off.
-	///
-	void SetCSMLVSepLight(bool lit);
-
-	///
-	/// Turn the control panel Apex Cover light on or off. If SequencerSwitchLightingDisabled, the light is never lit,
-	/// as the real panel didn't have a light for this button.
-	/// \brief Set or clear the Apex Cover Sep light.
-	/// \param lit True to turn light on, false to turn light off.
-	///
-	void SetApexCoverLight(bool lit);
-
-	///
-	/// Turn the control panel Drogue Deploy light on or off. If SequencerSwitchLightingDisabled, the light is never lit,
-	/// as the real panel didn't have a light for this button.
-	/// \brief Set or clear the Drogue Deploy light.
-	/// \param lit True to turn light on, false to turn light off.
-	///
-	void SetDrogueDeployLight(bool lit);
-
-	///
-	/// Turn the control panel Main Deploy light on or off. If SequencerSwitchLightingDisabled, the light is never lit,
-	/// as the real panel didn't have a light for this button.
-	/// \brief Set or clear the Main Deploy light.
-	/// \param lit True to turn light on, false to turn light off.
-	///
-	void SetMainDeployLight(bool lit);
-
-	void SetCmRcsHeDumpSwitch(bool lit);
+	void SetStage(int s);
+	virtual void SeparateStage(int stage) = 0;
 
 	///
 	/// Turn on the LV Guidance warning light on the control panel to indicate an autopilot
@@ -1329,22 +1207,224 @@ protected:
 	void ClearLVRateLight();
 
 	///
-	/// Check whether the Earth Landing System is active.
-	/// \brief Is ELS Active?
-	/// \return True if active, false if not.
+	/// \brief Set propellant mass in the SIVb stage.
+	/// \param mass Propellant mass in kg.
 	///
-	bool ELSActive();
+	void SetSIVbPropellantMass(double mass);
+
+	int GetLVRateAutoSwitchState();
+	int GetTwoEngineOutAutoSwitchState();
+
+	bool GetBECOSignal(bool IsSysA);
+	bool IsEDSBusPowered(int eds);
+	int GetAGCAttitudeError(int axis);
+
+	void AddRCS_S4B();
 
 	///
-	/// Check whether the Earth Landing System is in AUTO mode.
-	/// \brief Is ELS in AUTO?
-	/// \return True if AUTO, false if not.
+	/// \brief Load sounds required for TLI burn.
 	///
-	bool ELSAuto();
+	void LoadTLISounds();
+
+	///
+	/// \brief Clear TLI sounds.
+	///
+	void ClearTLISounds();
+
+	///
+	/// \brief We've hard docked, so check connections.
+	///
+	void HaveHardDocked(int port);
+
+	///
+	/// \brief We've extended the docking probe, so disconnect connections.
+	///
+	void Undocking(int port);
+
+	///
+	/// \brief Set docking probe mesh
+	///
+	void SetDockingProbeMesh();
+
+	///
+	/// \brief Set side hatch mesh
+	///
+	void SetSideHatchMesh();
+
+	///
+	/// \brief Set boost protective cover mesh
+	///
+	void SetBPCMesh(UINT idx);
+
+	///
+	/// \brief Set fwd hatch mesh
+	///
+	void SetFwdHatchMesh();
+	
+	///
+	/// \brief Set crew mesh
+	///
+	void SetCrewMesh();
+
+	///
+	/// \brief Set optics cover mesh
+	///
+	void SetOpticsCoverMesh();
+	void SetVCOpticsCoverMesh();
+
+	///
+	/// \brief Set CM docking target mesh
+	///
+	
+	void SetCMdocktgtMesh();
+
+	///
+	/// \brief Set VC seats mesh
+	///
+	void SetVCSeatsMesh();
+
+	void SetVCCueCardsArrows();
+
+	void SetCOASMesh();
+
+	void SetSIMBayPanelMesh();
+
+	void AddCMMeshes(const VECTOR3 &mesh_dir);
+
+	///
+	/// Check whether the Launch Escape Tower is attached.
+	/// \brief Is the LET still attached?
+	/// \return True if attached, false if not.
+	///
+	bool LETAttached();
+
+	void CutLESLegs();
+
+	///
+	/// \brief TLI event management
+	///
+	void TLI_Begun();
+	void TLI_Ended();
+
+	//
+	// Function for configuring 4 touchdown points in Orbiter 2016.
+	// \ mass in kg, ro (distance from center of the bottom points), tdph (height of bottom points),
+	// \ height (of the top point), x_target (stiffness/damping factor, stable default is -0.5)
+	//
+	void ConfigTouchdownPoints();
+	void ConfigTouchdownPoints(double mass, double ro, double tdph, double height, double x_target = -0.5);
+	
+	void SetWaterDumpParticleStreams(VECTOR3 ofs);
+
+	// Functions to recalculate moments of inertia and center of gravity
+	void UpdateMassAndCoG();
+	void CalculatePMIandCOG(VECTOR3 &PMI, VECTOR3 &COG);
+
+	//
+	// LUA Interface
+	//
+	int clbkGeneric(int msgid, int prm, void *context);
+	int Lua_InitInterpreter(void *context);
+	int Lua_InitInstance(void *context);
+
+	int Lua_GetPanelSwitch(const char *name);
+	void Lua_SetPanelSwitch(const char *name, int state);
+	bool Lua_GetPanelSwitchFlashing(const char *name);
+	void Lua_SetPanelSwitchFlashing(const char *name, bool flash);
+	int Lua_GetAGCErasable(int page, int addr);
+	int Lua_GetAGCChannel(int ch);
+	void Lua_SetAGCErasable(int page, int addr, int value);
+	int Lua_GetAGCUplinkStatus();
+
+	//System Access
+	InertialData *GetInertialData() { return &inertialData; };
+	SPSPropellantSource *GetSPSPropellant() { return &SPSPropellant; };
+	SPSEngine *GetSPSEngine() { return &SPSEngine; };
+	SCE *GetSCE() { return &sce; }
+	EDA *GetEDA() { return &eda; }
+	IU *GetIU() { return iu; };
+	virtual SIBSystems *GetSIB() { return NULL; }
+	virtual SICSystems *GetSIC() { return NULL; }
+	SECS *GetSECS() { return &secs; }
+	mission::Mission *GetMission() { return pMission; }
+
+	void ClearMeshes();
+	void SetAnimations(double);
+	void DoMeshAnimation(AnimState &, UINT &, double, double);
+
+	void UpdatePointingArrow();
+	void CMVCOpticsInitP122Switches();
+	void UpdateSideHatchClickspots(const VECTOR3 &ofs);
+	void UpdateForwardHatchClickspots(const VECTOR3 &ofs);
+
+	void HideMeshGroup(int, int, bool);
+	void updateOrdealMshGrp(int, int, VECTOR3, VECTOR3, double);
+
+	//
+	// Flashlight for VC
+	//
+	void MoveFlashlight();
+	void SetFlashlightOn(bool state);
+	void ToggleFlashlight();
+	SpotLight* flashlight;
+	COLOUR4 flashlightColor;
+	COLOUR4 flashlightColor2;
+	VECTOR3 flashlightPos;
+	VECTOR3 flashlightDirLocal;
+	bool flashlightOn;
+
+	//
+	// FloodLight
+	//
+	PointLight* floodLight_P5;
+	PointLight* floodLight_P8;
+	PointLight* floodLight_P100;
+
+	//
+	// Custom quicksave behaviour
+	//
+	void QuicksaveScenario();
+
+	//CSM Running Lights
+	void SetRunningLights();
+
+	VECTOR3 runningLightsPos[8];
+	BEACONLIGHTSPEC runningLights[8];             // running lights
+
+	//
+    // CSM EVA
+    //
+	void ToggleCMPEVA();
+
+	void UpdateEVA(void);
+
+	virtual void StopEVA();
+
+	OBJHANDLE hCMPEVA;
+
+	int cmpeva; //CMP EVA Started or not
+
+protected:
+
+	///
+	/// PanelSDK functions as a interface between the
+	/// actual System & Panel SDK and VESSEL class
+	///
+	/// Note that this must be defined early in the file, so it will be initialised
+	/// before any other classes which rely on it at creation. Don't move it further
+	/// down without good reason, or you're likely to crash!
+	///
+	/// \brief Panel SDK library.
+	///
+    PanelSDK Panelsdk;
+
+	// FILE *PanelsdkLogFile;
+
+	void InitSwitches();
 
 	///
 	/// Check whether the Saturn vehicle has a CSM. Some, like Apollo 5, flew without a CSM for
-	// LEM testing.
+	/// LEM testing.
 	/// \brief Do we have a CSM?
 	/// \return True if CSM, false if not.
 	///
@@ -1354,7 +1434,7 @@ protected:
 
 	void JettisonOpticsCover();
 
-	void JettisonNosecap();
+	void JettisonSIMBayPanel();
 
 	//
 	// State that needs to be saved.
@@ -1363,22 +1443,10 @@ protected:
 	char StagesString[256];
 
 	///
-	/// Autopilot flag. True if autopilot enabled.
-	/// \brief Autopilot flag.
-	///
-	bool autopilot;
-
-	///
 	/// SII Sep light. True if light should be lit.
 	/// \brief SII Sep light.
 	///
 	bool SIISepState;
-
-	///
-	/// Abort light. True if ABORT light is lit.
-	/// \brief Abort light.
-	///
-	bool ABORT_IND;
 
 	///
 	/// Interstage attached flag. True if interstage is attached.
@@ -1391,6 +1459,12 @@ protected:
 	/// \brief LES flag.
 	///
 	bool LESAttached;
+
+	///
+	/// LESLegsCut flag. True if the LES legs have been cut.
+	/// \brief LES flag.
+	///
+	bool LESLegsCut;
 
 	///
 	/// True if the docking probe is attached.
@@ -1417,12 +1491,6 @@ protected:
 	bool CSMAttached;
 
 	///
-	/// True if there is an Apollo 5-style nosecap in place of a CSM.
-	/// \brief Nosecap attached flag.
-	///
-	bool NosecapAttached;
-
-	///
 	/// Gives the angle to which the SLA panels will rotate; some of the Skylab missions
 	/// planned to retain the SLA panels but rotate them around 150 degrees.
 	/// \brief SLA panel rotation angle.
@@ -1435,18 +1503,49 @@ protected:
 	///
 	bool SLAWillSeparate;
 
+	///
+	/// True if wide ELS-type SLA panels are installed.
+	/// \brief Use wide ELS-type SLA panels.
+	///
+	bool UseWideSLA;
+
+	///
+	/// True if SLA has flashing beacons as on Apollo 7.
+	/// \brief SLA has beacons.
+	///
+	bool SLAHasBeacons;
+
+	bool SIMBayPanelJett;
+
 	bool DeleteLaunchSite;
 
 	int buildstatus;
+
+	///
+	/// \brief NASSP scenario version
+	///
+	int nasspver;
 
 	//
 	// Current mission time and mission times for stage events.
 	//
 
 	///
+	/// The current Simulated Time, which runs continuously throughout the mission.
+	/// If the mission elapsed time is not changed before launch, essentially a launch
+	/// delay, then SimulatedTime is identical to MissionTime. This time can be used for
+	/// subsystems that need a steadily updating time, which does not need to have a
+	/// specific time reference/start time.
+	/// \brief Simulated Time.
+	///
+	double SimulatedTime;
+
+	///
 	/// The current Mission Elapsed Time. This is the main variable used for timing
 	/// automated events during the mission, giving the time in seconds from launch
 	/// (negative for the pre-launch countdown).
+	/// It can be changed during pre-launch to enact a launch delay, but should not
+	/// be modified after launch.
 	/// \brief Mission Elapsed Time.
 	///
 	double MissionTime;
@@ -1458,26 +1557,6 @@ protected:
 	///
 	double NextMissionEventTime;
 
-	///
-	/// The time in seconds of the previous automated event that occur in the mission. This 
-	/// is a generic value used by the autopilot and staging code.
-	/// \brief Time of last event.
-	///
-	double LastMissionEventTime;
-
-	///
-	/// The time in seconds of when the SIVB booster cutoff. This
-	/// is a generic value used by the autopilot code.
-	/// \brief Time of SIVB cutoff
-	///
-	double SIVBCutoffTime;
-
-	///
-	/// Is the S-IVB J2 engine active for burns or venting
-	/// \brief Is the S-IVB J2 engine active for burns or venting
-	///
-	bool J2IsActive; 
-
 
 	///
 	/// The time in seconds of the next check for destroying old stages. We destroy them when
@@ -1488,16 +1567,16 @@ protected:
 	double NextDestroyCheckTime;
 
 	///
-	/// The time in seconds when the next failure will occur.
-	/// \brief Time of next system failure.
-	///
-	double NextFailureTime;
-
-	///
 	/// Mission Timer display on control panel.
 	/// \brief Mission Timer display.
 	///
 	MissionTimer MissionTimerDisplay;
+
+	///
+	/// Mission Timer display on panel 306.
+	/// \brief Panel 306 Mission Timer display.
+	///
+	MissionTimer MissionTimer306Display;
 
 	///
 	/// Event Timer display on control panel.
@@ -1505,42 +1584,13 @@ protected:
 	///
 	EventTimer EventTimerDisplay;
 	SaturnEventTimer SaturnEventTimerDisplay;	//Dummy for checklist controller
-	
-	//
-	// Center engine shutdown times for first and
-	// second stage.
-	//
 
-	double FirstStageCentreShutdownTime;
-	double SecondStageCentreShutdownTime;
-
-	//
-	// Interstage and LES jettison time.
-	//
-
-	double InterstageSepTime;
-	double LESJettisonTime;
-
-	//
-	// Mixture-ratio shift time for second stage.
-	//
-
-	double SecondStagePUShiftTime;
-
-	//
-	// Stage shutdown times.
-	//
-
-	double FirstStageShutdownTime;
-	double SecondStageShutdownTime;
-
-	//
-	// Iterative Guidance Mode start time, when we stop following the pitch program and start aiming for
-	// the correct orbit.
-	//
-
-	double IGMStartTime;
-	bool IGMEnabled;
+	///
+	/// Event Timer display on panel 306.
+	/// \brief Panel 306 Event Timer display.
+	///
+	EventTimer EventTimer306Display;
+	SaturnEventTimer SaturnEventTimer306Display;	//Dummy for checklist controller
 
 	///
 	/// Flag for use of low-res meshes to reduce graphics lag.
@@ -1586,13 +1636,6 @@ protected:
 	bool UseATC;
 
 	///
-	/// Realism is a value from 0 to 10, determining how realistic the systems simulation will be.
-	/// Zero is basically 'arcade mode' whereas 10 is as realistic as we can make it.
-	/// \brief Simulation realism level.
-	///
-	int Realism;
-
-	///
 	/// Flag to indicate that we've told the user to make a course correction.
 	/// \brief Course correction flag.
 	///
@@ -1613,42 +1656,22 @@ protected:
 	bool CryoStir;
 	double TCPO;
 
+	bool VCSeatsfolded;
+
+	bool COASreticlevisible;
+
 	//
 	// Failures.
 	//
 
-	LandingFailures LandFail;
-	LaunchFailures LaunchFail;
-	SwitchFailures SwitchFail;
+	CSMMalfunctionSimulation Failures;
 
-	//
-	// Pitch table.
-	//
-
-	#define PITCH_TABLE_SIZE	16
-
-	///
-	/// Table of Mission Times for pitch changes.
-	/// \brief Pitch change times.
-	///
-	double met[PITCH_TABLE_SIZE];
-
-	///
-	/// Table of pitch values at the specified mission times. The correct pitch will be
-	/// interpolated between these values.
-	/// \brief Pitch table values.
-	///
-	double cpitch[PITCH_TABLE_SIZE];
-
-	//
-	// *** LVDC++ ITEMS ***
-	//
-	bool use_lvdc; // LVDC use flag
-	
 	//
 	// Ground Systems
 	//
-	MCC	mcc;
+	MCC *pMCC;
+	OBJHANDLE hMCC;
+	char MCCstring[64];
 
 	//
 	// ChecklistController
@@ -1667,6 +1690,49 @@ protected:
 	int hatchPanel600EnabledRight;
 	int panel382Enabled;
 
+	/// VC animations
+
+	/// Waste Disposal
+	MGROUP_ROTATE *wasteDisposalKnob;
+	UINT wasteDisposalAnim;
+	AnimState wasteDisposalState;
+
+	/// Panel 382 Cover
+	UINT panel382CoverAnim;
+	AnimState panel382CoverState;
+
+	/// Altimeter Cover
+	UINT altimeterCoverAnim;
+	AnimState altimeterCoverState;
+
+	/// Ordeal
+	UINT ordealMeshAnim;
+	AnimState ordealState;
+
+	/// DSKY_Glareshade
+	UINT DSKY_GlareshadeAnim;
+	AnimState DSKY_GlareshadeState;
+
+	/// EMSDV_Glareshade
+	UINT EMSDV_GlareshadeAnim;
+	AnimState EMSDV_GlareshadeState;
+
+	/// AccelerometerCover
+	UINT AccelerometerCoverAnim;
+	AnimState AccelerometerCoverState;
+
+	/// MissionTimer_Glareshade
+	UINT MissionTimer_GlareshadeAnim;
+	AnimState MissionTimer_GlareshadeState;
+
+	/// Sextant_Eyepiece
+	UINT Sextant_EyepieceAnim;
+	AnimState Sextant_EyepieceState;
+
+	/// Telescope_Eyepiece
+	UINT Telescope_EyepieceAnim;
+	AnimState Telescope_EyepieceState;
+
 	///
 	/// \brief Right-hand FDAI.
 	///
@@ -1679,7 +1745,10 @@ protected:
 	int fdaiDisabled;
 	int fdaiSmooth;
 
-	HBITMAP hBmpFDAIRollIndicator;
+	//Panels
+
+	PanelGroup pgPanels100;
+	PanelGroup pgPanels200;
 
 	SwitchRow MasterAlarmSwitchRow;
 	MasterAlarmSwitch MasterAlarmSwitch; 
@@ -1707,12 +1776,13 @@ protected:
 
 	SwitchRow AccelGMeterRow;
 	SaturnAccelGMeter AccelGMeter;
+	MechanicalAccelerometer mechanicalAccelerometer;
 
 	SwitchRow THCRotaryRow;
 	THCRotarySwitch THCRotary;
 
-	GuardedPushSwitch LiftoffNoAutoAbortSwitch;
-	LESMotorFireSwitch LesMotorFireSwitch;
+	SaturnLiftoffNoAutoAbortSwitch LiftoffNoAutoAbortSwitch;
+	GuardedPushSwitch LesMotorFireSwitch;
 	GuardedPushSwitch CanardDeploySwitch;
 	GuardedPushSwitch CsmLvSepSwitch;
 	GuardedPushSwitch ApexCoverJettSwitch;
@@ -1720,7 +1790,7 @@ protected:
 	GuardedPushSwitch MainDeploySwitch;
 	GuardedPushSwitch CmRcsHeDumpSwitch;
 
-	ToggleSwitch	    EDSSwitch;				
+	ToggleSwitch EDSSwitch;				
 	GuardedToggleSwitch CsmLmFinalSep1Switch;
 	GuardedToggleSwitch CsmLmFinalSep2Switch;
 	GuardedToggleSwitch CmSmSep1Switch;
@@ -1729,15 +1799,18 @@ protected:
 
 	ToggleSwitch   CabinFan1Switch;
 	ToggleSwitch   CabinFan2Switch;
+
 	ThreePosSwitch H2Heater1Switch;
 	ThreePosSwitch H2Heater2Switch;
 	ThreePosSwitch O2Heater1Switch;
-	ThreePosSwitch O2Heater2Switch;	
-	ToggleSwitch   O2PressIndSwitch;	
+	ThreePosSwitch O2Heater2Switch;
+
 	ThreePosSwitch H2Fan1Switch; 
 	ThreePosSwitch H2Fan2Switch; 
 	ThreePosSwitch O2Fan1Switch; 
-	ThreePosSwitch O2Fan2Switch; 
+	ThreePosSwitch O2Fan2Switch;
+
+	ToggleSwitch   O2PressIndSwitch;
 
 	IndicatorSwitch FuelCellPhIndicator;
 	IndicatorSwitch FuelCellRadTempIndicator;
@@ -1910,7 +1983,7 @@ protected:
 
 	SwitchRow CSMLightSwitchesRow;
 	ToggleSwitch RunEVALightSwitch;
-	ThreePosSwitch RndzLightSwitch;
+	ThreeSourceTwoDestSwitch RndzLightSwitch;
 	ToggleSwitch TunnelLightSwitch;
 
 	SwitchRow LMPowerSwitchRow;
@@ -1928,7 +2001,7 @@ protected:
 
 	SwitchRow TelecomTBRow;
 	IndicatorSwitch PwrAmplTB;
-	DSEIndicatorSwitch DseTapeTB;
+	DSETalkback DseTapeTB;
 
 	ThreePosSwitch SBandNormalXPDRSwitch;
 	ToggleSwitch SBandNormalPwrAmpl1Switch;
@@ -1984,10 +2057,10 @@ protected:
 	//
 
 	SwitchRow SPSInjectorValveIndicatorsRow;
-	IndicatorSwitch SPSInjectorValve1Indicator;
-	IndicatorSwitch SPSInjectorValve2Indicator;
-	IndicatorSwitch SPSInjectorValve3Indicator;
-	IndicatorSwitch SPSInjectorValve4Indicator;
+	SaturnSPSInjectorValveIndicator SPSInjectorValve1Indicator;
+	SaturnSPSInjectorValveIndicator SPSInjectorValve2Indicator;
+	SaturnSPSInjectorValveIndicator SPSInjectorValve3Indicator;
+	SaturnSPSInjectorValveIndicator SPSInjectorValve4Indicator;
 
 	SwitchRow SPSTestSwitchRow;
 	ThreePosSwitch SPSTestSwitch;
@@ -2062,14 +2135,13 @@ protected:
 	ACVoltMeter CSMACVoltMeter;
 
 	SwitchRow DCVoltMeterRow;
-	DCVoltMeter CSMDCVoltMeter;
+	SaturnDCVoltMeter CSMDCVoltMeter;
 
 	SwitchRow DCAmpMeterRow;
 	SaturnDCAmpMeter DCAmpMeter;
 
 	SwitchRow SystemTestMeterRow;
-	DCVoltMeter SystemTestVoltMeter;
-	SaturnSystemTestAttenuator  SystemTestAttenuator;
+	SaturnSystemTestMeter SystemTestVoltMeter;
 
 	//
 	// FDAI control switches.
@@ -2093,7 +2165,7 @@ protected:
 	//
 
 	SwitchRow LVRow;
-	GuardedToggleSwitch LVGuidanceSwitch;
+	AGCIOGuardedToggleSwitch LVGuidanceSwitch;
 	GuardedToggleSwitch SIISIVBSepSwitch;
 	XLunarSwitch TLIEnableSwitch;
 
@@ -2162,9 +2234,9 @@ protected:
 	ToggleSwitch SPSswitch;
 
 	SwitchRow SPSGimbalPitchThumbwheelRow;
-	ThumbwheelSwitch SPSGimbalPitchThumbwheel;
+	ContinuousThumbwheelSwitch SPSGimbalPitchThumbwheel;
 	SwitchRow SPSGimbalYawThumbwheelRow;
-	ThumbwheelSwitch SPSGimbalYawThumbwheel;
+	ContinuousThumbwheelSwitch SPSGimbalYawThumbwheel;
 
 	SwitchRow DirectUllageThrustOnRow;
 	PushSwitch DirectUllageButton;
@@ -2311,10 +2383,10 @@ protected:
 	ToggleSwitch GHAServoElecSwitch;
 	
 	SwitchRow HighGainAntennaPitchPositionSwitchRow;
-	RotationalSwitch HighGainAntennaPitchPositionSwitch;
+	ContinuousRotationalSwitch HighGainAntennaPitchPositionSwitch;
 
 	SwitchRow HighGainAntennaYawPositionSwitchRow;
-	RotationalSwitch HighGainAntennaYawPositionSwitch;
+	ContinuousRotationalSwitch HighGainAntennaYawPositionSwitch;
 
 	SwitchRow HighGainAntennaMetersRow;
 	SaturnHighGainAntennaPitchMeter HighGainAntennaPitchMeter;
@@ -2569,7 +2641,7 @@ protected:
 	ToggleSwitch RightUtilityPowerSwitch;
 
 	SwitchRow RightDockingTargetSwitchRow;
-	ThreePosSwitch RightDockingTargetSwitch;
+	DockingTargetSwitch RightDockingTargetSwitch;
 
 	//////////////////////
 	// Panel 5 switches //
@@ -2590,15 +2662,15 @@ protected:
 
 	SwitchRow InteriorLightsFloodSwitchesRow;
 	ToggleSwitch InteriorLightsFloodDimSwitch;
-	ToggleSwitch InteriorLightsFloodFixedSwitch;
+	TwoSourceSwitch InteriorLightsFloodFixedSwitch;
 
 	//////////////////////
 	// Panel 5 rotaries //
 	//////////////////////
 	
 	SwitchRow RightInteriorLightRotariesRow;
-	RotationalSwitch RightIntegralRotarySwitch;
-	RotationalSwitch RightFloodRotarySwitch;
+	ContinuousRotationalSwitch RightIntegralRotarySwitch;
+	ContinuousRotationalSwitch RightFloodRotarySwitch;
 
 	//////////////////////
 	// Panel 4 switches //
@@ -2643,18 +2715,18 @@ protected:
 	// G&N lower equipment bay //
 	/////////////////////////////
 
-	SwitchRow ModeSwitchRow;
-	CMCOpticsModeSwitch ModeSwitch;
+	SwitchRow ZeroSwitchRow;
+	CMCOpticsZeroSwitch OpticsZeroSwitch;
 
-	SwitchRow ControllerSpeedSwitchRow;
-	ThreePosSwitch ControllerSpeedSwitch;
+	SwitchRow TelescopeTrunnionSwitchRow;
+	ThreePosSwitch ControllerTelescopeTrunnionSwitch;
 
 	SwitchRow ControllerCouplingSwitchRow;
 	ToggleSwitch ControllerCouplingSwitch;
 
-	SwitchRow ControllerSwitchesRow;
-	ThreePosSwitch ControllerTrackerSwitch;
-	ThreePosSwitch ControllerTelescopeTrunnionSwitch;
+	SwitchRow OpticsModeSpeedSwitchesRow;
+	ToggleSwitch OpticsModeSwitch;
+	ThreePosSwitch ControllerSpeedSwitch;
 
 	SwitchRow ConditionLampsSwitchRow;
 	ThreePosSwitch ConditionLampsSwitch;
@@ -2682,15 +2754,15 @@ protected:
 	SwitchRow Panel100SwitchesRow;
 	ToggleSwitch UtilityPowerSwitch;
 	ToggleSwitch Panel100FloodDimSwitch;	
-	ToggleSwitch Panel100FloodFixedSwitch;
+	TwoSourceSwitch Panel100FloodFixedSwitch;
 	ToggleSwitch GNPowerOpticsSwitch;
 	GuardedToggleSwitch GNPowerIMUSwitch;
 	ThreePosSwitch Panel100RNDZXPDRSwitch;
 
 	SwitchRow Panel100LightingRoatariesRow;
-	RotationalSwitch Panel100NumericRotarySwitch;
-	RotationalSwitch Panel100FloodRotarySwitch;
-	RotationalSwitch Panel100IntegralRotarySwitch;
+	ContinuousRotationalSwitch Panel100NumericRotarySwitch;
+	ContinuousRotationalSwitch Panel100FloodRotarySwitch;
+	ContinuousRotationalSwitch Panel100IntegralRotarySwitch;
 	
 	///////////////
 	// Panel 101 //
@@ -2715,12 +2787,17 @@ protected:
 	SwitchRow SCIUtilPowerSwitchRow;
 	ToggleSwitch SCIUtilPowerSwitch;
 
+	/////////////////////////////////////
+	// Panel 181 (Apollo 15 and later) //
+	/////////////////////////////////////
+	SaturnPanel181 *Panel181;
+
 	///////////////////////
 	// Panel 15 switches //
 	///////////////////////
 
 	SwitchRow LeftCOASPowerSwitchRow;
-	ToggleSwitch LeftCOASPowerSwitch;
+	LeftCOASPowerSwitch LeftCOASPowerSwitch;
 
 	SwitchRow LeftUtilityPowerSwitchRow;
 	ToggleSwitch LeftUtilityPowerSwitch;
@@ -2880,8 +2957,8 @@ protected:
 
 	SwitchRow EDSCircuitBrakerRow;
 	CircuitBrakerSwitch EDS1BatACircuitBraker;
-	CircuitBrakerSwitch EDS2BatBCircuitBraker;
-	CircuitBrakerSwitch EDS3BatCCircuitBraker;
+	CircuitBrakerSwitch EDS2BatCCircuitBraker;
+	CircuitBrakerSwitch EDS3BatBCircuitBraker;
 
 	SwitchRow ELSCircuitBrakerRow;
 	CircuitBrakerSwitch ELSBatACircuitBraker;
@@ -2916,7 +2993,7 @@ protected:
 	ToggleSwitch FloodDimSwitch;
 
 	SwitchRow FloodFixedSwitchRow;
-	ThreePosSwitch FloodFixedSwitch;
+	ThreeSourceSwitch FloodFixedSwitch;
 
 	//////////////////////
 	// Panel 7 switches //
@@ -2930,7 +3007,7 @@ protected:
 	ThreePosSwitch TVCServoPower2Switch;
 
 	SwitchRow LogicPowerSwitchRow;
-	ToggleSwitch LogicPowerSwitch;
+	NSourceDestSwitch LogicPowerSwitch;
 
 	SwitchRow SIGCondDriverBiasPowerSwitchesRow;
 	ThreeSourceSwitch SIGCondDriverBiasPower1Switch;
@@ -2941,9 +3018,9 @@ protected:
 	//////////////////////
 
 	SwitchRow LeftInteriorLightRotariesRow;
-	RotationalSwitch NumericRotarySwitch;
-	RotationalSwitch FloodRotarySwitch;
-	RotationalSwitch IntegralRotarySwitch;
+	ContinuousRotationalSwitch NumericRotarySwitch;
+	ContinuousRotationalSwitch FloodRotarySwitch;
+	ContinuousRotationalSwitch IntegralRotarySwitch;
 
 	SwitchRow FDAIPowerRotaryRow;
 	FDAIPowerRotationalSwitch FDAIPowerRotarySwitch;
@@ -2993,6 +3070,9 @@ protected:
 
 	SwitchRow LMDPGaugeRow;
 	SaturnLMDPGauge LMDPGauge;
+
+	SwitchRow PressEqualValveRow;
+	RotationalSwitch PressEqualValve;
 
 	///////////////////
 	// Panel 225/226 //
@@ -3139,6 +3219,14 @@ protected:
 	CircuitBrakerSwitch UprightingSystemCompressor2CircuitBraker;
 	CircuitBrakerSwitch SIVBLMSepPyroACircuitBraker;
 	CircuitBrakerSwitch SIVBLMSepPyroBCircuitBraker;
+
+	// Panel 278 Mission-Specific Additions
+	SaturnPanel278J *Panel278J;
+
+	/////////////////////////////////////
+	// Panel 277 (Apollo 15 and later) //
+	/////////////////////////////////////
+	SaturnPanel277 *Panel277;
 	
 	///////////////////////////////
 	// Panel 300/301/302/303/305 //
@@ -3163,6 +3251,11 @@ protected:
 	SwitchRow Panel306Row;
 	EventTimerResetSwitch EventTimerUpDown306Switch;
 	EventTimerControlSwitch EventTimerControl306Switch;
+	TimerUpdateSwitch EventTimer306MinutesSwitch;
+	TimerUpdateSwitch EventTimer306SecondsSwitch;
+	TimerUpdateSwitch MissionTimer306HoursSwitch;
+	TimerUpdateSwitch MissionTimer306MinutesSwitch;
+	TimerUpdateSwitch MissionTimer306SecondsSwitch;
 
 	SwitchRow MissionTimer306SwitchRow;
 	TimerControlSwitch MissionTimer306Switch;
@@ -3176,10 +3269,10 @@ protected:
 	CircuitBrakerSwitch GlycolToRadiatorsLever;
 
 	SwitchRow CabinPressureReliefLever1Row;
-	ThumbwheelSwitch CabinPressureReliefLever1;
+	SaturnCabinPressureReliefLever CabinPressureReliefLever1;
 
 	SwitchRow CabinPressureReliefLever2Row;
-	SaturnCabinPressureReliefLever CabinPressureReliefLever2;
+	SaturnGuardedCabinPressureReliefLever CabinPressureReliefLever2;
 
 	SwitchRow GlycolReservoirRotariesRow;
 	RotationalSwitch GlycolReservoirInletRotary;
@@ -3337,7 +3430,7 @@ protected:
 	DSKYPushSwitch DskySwitchEight;
 	DSKYPushSwitch DskySwitchNine;
 	DSKYPushSwitch DskySwitchClear;
-	DSKYPushSwitch DskySwitchProg;
+	DSKYPushSwitch DskySwitchProceed;
 	DSKYPushSwitch DskySwitchKeyRel;
 	DSKYPushSwitch DskySwitchEnter;
 	DSKYPushSwitch DskySwitchReset;
@@ -3358,7 +3451,7 @@ protected:
 	DSKYPushSwitch Dsky2SwitchEight;
 	DSKYPushSwitch Dsky2SwitchNine;
 	DSKYPushSwitch Dsky2SwitchClear;
-	DSKYPushSwitch Dsky2SwitchProg;
+	DSKYPushSwitch Dsky2SwitchProceed;
 	DSKYPushSwitch Dsky2SwitchKeyRel;
 	DSKYPushSwitch Dsky2SwitchEnter;
 	DSKYPushSwitch Dsky2SwitchReset;
@@ -3366,7 +3459,8 @@ protected:
 	SaturnASCPSwitch ASCPRollSwitch;		// Dummy switch/display for checklist controller
 	SaturnASCPSwitch ASCPPitchSwitch;
 	SaturnASCPSwitch ASCPYawSwitch;
-	SaturnAbortSwitch  AbortSwitch;
+
+	SaturnAltimeter Altimeter;
 
 
 	///
@@ -3503,18 +3597,18 @@ protected:
 	/// \brief Engine indicator lights.
 	///
 	bool ENGIND[9];
-	bool LAUNCHIND[8];
 	bool LVGuidLight;
 	bool LVRateLight;
+
+	CueCardManager CueCards;
 
 	//
 	// And state that doesn't need to be saved.
 	//
 
-	double aVAcc;
-	double aVSpeed;
-	double aHAcc;
-	double aZAcc;
+	boolean StageUnloadState = 0;
+	double LastVPAccelTime = -10000.0, StageUnloadTime = -1.0;
+	double VibrationVisualizationMultiplier = 1.0;
 
 	///
 	/// Mesh offset for BPC and LET.
@@ -3527,19 +3621,6 @@ protected:
 	/// \brief SIVb mesh offset.
 	///
 	double S4Offset;
-
-	double actualVEL;
-	double actualALT;
-	double actualFUEL;
-
-	#define LASTVELOCITYCOUNT 50
-	VECTOR3 LastVelocity[LASTVELOCITYCOUNT];
-	double LastVerticalVelocity[LASTVELOCITYCOUNT];
-	double LastSimt[LASTVELOCITYCOUNT];
-	int LastVelocityFilled;
-
-	double ThrustAdjust;
-	double MixtureRatio;
 
 	bool KEY1;
 	bool KEY2;
@@ -3568,9 +3649,9 @@ protected:
 	int CurrentTimestep;
 	int LongestTimestep;
 	double LongestTimestepLength;
-	VECTOR3 normal;
 
 	PanelSwitches MainPanel;
+	PanelSwitchesVC MainPanelVC;
 	PanelSwitchScenarioHandler PSH;
 
 	SwitchRow SequencerSwitchesRow;
@@ -3595,6 +3676,8 @@ protected:
 	// Internal systems devices.						 //
 	///////////////////////////////////////////////////////
 
+	InertialData inertialData;
+
 	// SCS components
 	BMAG bmag1;
 	BMAG bmag2;
@@ -3603,14 +3686,113 @@ protected:
 	EDA  eda;
 	RJEC rjec;
 	ECA  eca;
+	TVSA tvsa;
 	ORDEAL ordeal;
+	EMS ems;
+	RHC rhc1;
+	RHC rhc2;
+
 	// Telecom equipment
 	DSE  dataRecorder;
 	PCM  pcm;
+	UDL	 udl;
 	PMP	 pmp;
 	USB  usb;
 	HGA  hga;
-	EMS  ems;
+	OMNI omnia;
+	OMNI omnib;
+	OMNI omnic;
+	OMNI omnid;
+	VHFAntenna vhfAntRight;
+	VHFAntenna vhfAntLeft;
+	VHFRangingSystem vhfranging;
+	VHFAMTransceiver vhftransceiver;
+	RNDZXPDRSystem RRTsystem;
+	CTE cte;
+
+	//Instrumentation
+	SCE sce;
+	PowerMerge ECSPressGroups1Feeder;
+	PowerMerge ECSPressGroups2Feeder;
+	PowerMerge ECSTempTransducerFeeder;
+	PowerMerge ECSWastePotTransducerFeeder;
+	PowerMerge InstrumentationPowerFeeder;
+	PowerMerge ECSSecTransducersFeeder;
+public:
+	TemperatureTransducer H2Tank1TempSensor;
+	TemperatureTransducer H2Tank2TempSensor;
+	TemperatureTransducer O2Tank1TempSensor;
+	TemperatureTransducer O2Tank2TempSensor;
+	CSMTankPressTransducer H2Tank1PressSensor;
+	CSMTankPressTransducer H2Tank2PressSensor;
+	CSMTankPressTransducer O2Tank1PressSensor;
+	CSMTankPressTransducer O2Tank2PressSensor;
+	CSMTankQuantityTransducer H2Tank1QuantitySensor;
+	CSMTankQuantityTransducer H2Tank2QuantitySensor;
+	CSMTankQuantityTransducer O2Tank1QuantitySensor;
+	CSMTankQuantityTransducer O2Tank2QuantitySensor;
+	CSMTankPressTransducer CabinPressSensor;
+	TemperatureTransducer CabinTempSensor;
+	CSMDeltaPressINH2OTransducer SuitCabinDeltaPressSensor;
+	CSMCO2PressTransducer CO2PartPressSensor;
+	CSMTankPressTransducer O2SurgeTankPressSensor;
+	TemperatureTransducer SuitTempSensor;
+	CSMTankQuantityTransducer WasteH2OQtySensor;
+	CSMTankQuantityTransducer PotH2OQtySensor;
+	CSMTankPressTransducer SuitPressSensor;
+	CSMDeltaPressPSITransducer SuitCompressorDeltaPSensor;
+	CSMTankPressTransducer GlycolPumpOutPressSensor;
+	TemperatureTransducer GlyEvapOutSteamTempSensor;
+	TemperatureTransducer GlyEvapOutTempSensor;
+	CSMTankQuantityTransducer GlycolAccumQtySensor;
+	TemperatureTransducer ECSRadOutTempSensor;
+	CSMEvaporatorPressTransducer GlyEvapBackPressSensor;
+	CSMPipeFlowTransducer ECSO2FlowO2SupplyManifoldSensor;
+	CSMTankPressTransducer O2SupplyManifPressSensor;
+	CSMTankPressTransducer SecGlyPumpOutPressSensor;
+	TemperatureTransducer SecEvapOutLiqTempSensor;
+	CSMTankQuantityTransducer SecGlycolAccumQtySensor;
+	CSMEvaporatorPressTransducer SecEvapOutSteamPressSensor;
+	//CSMTankPressTransducer H2OGlyResPressSensor;
+	//Primary glycol flow rate needs a pipe implemented with name
+	//CSMPipeFlowTransducer PriGlycolFlowRateSensor;
+	TemperatureTransducer PriEvapInletTempSensor;
+	TemperatureTransducer PriRadInTempSensor;
+	TemperatureTransducer SecRadInTempSensor;
+	TemperatureTransducer SecRadOutTempSensor;
+	CSMTankPressTransducer FCO2PressureSensor1;
+	CSMTankPressTransducer FCO2PressureSensor2;
+	CSMTankPressTransducer FCO2PressureSensor3;
+	CSMTankPressTransducer FCH2PressureSensor1;
+	CSMTankPressTransducer FCH2PressureSensor2;
+	CSMTankPressTransducer FCH2PressureSensor3;
+	TemperatureTransducer CMRCSEngine12TempSensor;
+	TemperatureTransducer CMRCSEngine14TempSensor;
+	TemperatureTransducer CMRCSEngine16TempSensor;
+	TemperatureTransducer CMRCSEngine21TempSensor;
+	TemperatureTransducer CMRCSEngine24TempSensor;
+	TemperatureTransducer CMRCSEngine25TempSensor;
+	CSMTankPressTransducer FCN2PressureSensor1;
+	CSMTankPressTransducer FCN2PressureSensor2;
+	CSMTankPressTransducer FCN2PressureSensor3;
+	FCO2FlowTransducer FCO2FlowSensor1;
+	FCO2FlowTransducer FCO2FlowSensor2;
+	FCO2FlowTransducer FCO2FlowSensor3;
+	FCH2FlowTransducer FCH2FlowSensor1;
+	FCH2FlowTransducer FCH2FlowSensor2;
+	FCH2FlowTransducer FCH2FlowSensor3;
+	TemperatureTransducer SPSFuelLineTempSensor;
+	TemperatureTransducer SPSOxidizerLineTempSensor;
+	TemperatureTransducer SPSFuelFeedTempSensor;
+	TemperatureTransducer SPSOxidizerFeedTempSensor;
+	TemperatureTransducer SPSEngVlvTempSensor;
+	CSMTankPressTransducer BatteryManifoldPressureSensor;
+	TemperatureTransducer WasteH2ODumpTempSensor;
+	TemperatureTransducer UrineDumpTempSensor;
+
+	TemperatureTransducer DockProbeTempSensor;
+
+protected:
 
 	// CM Optics
 	CMOptics optics;
@@ -3619,16 +3801,28 @@ protected:
 	FCell *FuelCells[3];
 	Boiler *FuelCellHeaters[3];
 	Cooling *FuelCellCooling[3];
+	h_Tank *FuelCellO2Manifold[3];
+	h_Tank *FuelCellH2Manifold[3];
+	h_Tank *FuelCellN2Blanket[3];
 
-	// O2 tanks.
+	
+	// Electric Lights
+	ElectricLight* SpotLight;
+	ElectricLight* RndzLight;
+	ElectricLight* EVALight;
+
+	// O2 Tanks
 	h_Tank *O2Tanks[2];
-	Boiler *O2TanksHeaters[2];
-	Boiler *O2TanksFans[2];
+	Boiler *O2TankHeaters[2];
+	Boiler *O2TankFans[2];
 
-	// H2 tanks
+	// H2 Tanks
 	h_Tank *H2Tanks[2];
-	Boiler *H2TanksHeaters[2];
-	Boiler *H2TanksFans[2];
+	Boiler *H2TankHeaters[2];
+	Boiler *H2TankFans[2];
+
+	//Tunnel Pipe
+	h_Pipe *CMTunnel;
 
 	// Main bus A and B.
 	DCbus *MainBusA;
@@ -3654,6 +3848,16 @@ protected:
 	// Fake feeder for twin LM power umbilicals
 	PowerMerge LMUmbilicalFeeder;
 
+	//SCS Logic Buses
+	DCbus SCSLogicBus1;
+	DCbus SCSLogicBus2;
+	DCbus SCSLogicBus3;
+	DCbus SCSLogicBus4;
+	PowerMerge SCSLogicBus1Feeder;
+	PowerMerge SCSLogicBus2Feeder;
+	PowerMerge SCSLogicBus3Feeder;
+	PowerMerge SCSLogicBus4Feeder;
+
 	// Inverters.
 	ACInverter *Inverter1;
 	ACInverter *Inverter2;
@@ -3674,6 +3878,10 @@ protected:
 	Battery *EntryBatteryA;
 	Battery *EntryBatteryB;
 	Battery *EntryBatteryC;
+
+	Diode *DiodeBatA;
+	Diode *DiodeBatB;
+	Diode *DiodeBatC;
 
 	Battery *PyroBatteryA;
 	Battery *PyroBatteryB;
@@ -3696,7 +3904,49 @@ protected:
 	PowerMerge SwitchPower;
 	PowerMerge GaugePower;
 
+	ThreePhasePowerMerge CryoFanMotorsTank1Feeder;
+	ThreePhasePowerMerge CryoFanMotorsTank2Feeder;
+
+	ThreePhasePowerMerge CabinFan1Feeder;
+	ThreePhasePowerMerge CabinFan2Feeder;
+
+	ThreePhasePowerMerge GlycolPump1Feeder;
+	ThreePhasePowerMerge GlycolPump2Feeder;
+
+	ThreePhasePowerMerge SuitCompressor1Feeder;
+	ThreePhasePowerMerge SuitCompressor2Feeder;
+
+	// Interior Lighting
+	FloodLights LeftFloodLights;
+	FloodLights RightFloodLights;
+	FloodLights LEBFloodLights;
+
+	TunnelLights MNATunnelLights;
+	TunnelLights MNBTunnelLights;
+
+	IntegralLights LeftIntegralLights;
+	IntegralLights RightIntegralLights;
+	IntegralLights LEBIntegralLights;
+
+	NumericLights LeftNumericLights;
+	NumericLights LEBNumericLights;
+
+	// Exterior Lighting
+	ExteriorLighting ExteriorLighting;
+	PowerMerge RunEVAFeeder;
+
+	// GSE
+	Pump* GSEGlycolPump;
+	h_Radiator* GSERadiator;
+	h_Tank *GSECryoO2Dewar;
+	h_Tank *GSECryoH2Dewar;
+
+	// EPS
+	CryoPressureSwitch H2CryoPressureSwitch;
+	CryoPressureSwitch O2CryoPressureSwitch;
+
 	// ECS
+	h_Tank *CSMCabin;
 	h_HeatExchanger *PrimCabinHeatExchanger;
 	h_HeatExchanger *PrimSuitHeatExchanger;
 	h_HeatExchanger *PrimSuitCircuitHeatExchanger;
@@ -3707,6 +3957,8 @@ protected:
 	h_HeatExchanger *PrimEcsRadiatorExchanger2;
 	h_HeatExchanger *SecEcsRadiatorExchanger1;
 	h_HeatExchanger *SecEcsRadiatorExchanger2;
+	Pump *PrimGlycolPump1;
+	Pump *PrimGlycolPump2;
 	Boiler *CabinHeater;
 	Boiler *PrimECSTestHeater;
 	Boiler *SecECSTestHeater;
@@ -3721,8 +3973,22 @@ protected:
 	O2SMSupply O2SMSupply;
 	CrewStatus CrewStatus;
 	SaturnSideHatch SideHatch;
+	BoostProtectiveCover BPC;
 	SaturnWaterController WaterController;
 	SaturnGlycolCoolingController GlycolCoolingController;
+	SaturnLMTunnelVent LMTunnelVent;
+	SaturnForwardHatch ForwardHatch;
+	SaturnPressureEqualizationValve PressureEqualizationValve;
+	SaturnWasteStowageVentValve WasteStowageVentValve;
+	SaturnBatteryVent BatteryVent;
+	SaturnSuitFlowValves SaturnSuitFlowValve300;
+	SaturnSuitFlowValves SaturnSuitFlowValve301;
+	SaturnSuitFlowValves SaturnSuitFlowValve302;
+	SaturnDumpHeater WasteH2ODumpHeater;
+	SaturnDumpHeater UrineDumpHeater;
+	Boiler *SteamDuctHeaterA;
+	Boiler *SteamDuctHeaterB;
+
 
 	// RHC/THC 
 	PowerMerge RHCNormalPower;
@@ -3733,28 +3999,44 @@ protected:
 	// both.
 	DSKY dsky;
 	DSKY dsky2;
+	PowerMerge CMCDCBusFeeder;
 	CSMcomputer agc;	
 	IMU imu;
-	IU iu;
+	CDU tcdu;
+	CDU scdu;
+	IU* iu;
+	SIVBSystems *sivb;
 	CSMCautionWarningSystem cws;
+
 	DockingProbe dockingprobe;
 	SECS secs;
 	ELS els;
 
+	QBall qball;
+	LETCanard canard;
+
 	Pyro CMSMPyros;
 	Pyro CMDockingRingPyros;
 	Pyro CSMLVPyros;
+	Pyro ApexCoverPyros;
+	Pyro DrogueChutesDeployPyros;
+	Pyro MainChutesDeployPyros;
+	Pyro MainChutesReleasePyros;
 	PowerMerge CMSMPyrosFeeder;
 	PowerMerge CMDockingRingPyrosFeeder;
 	PowerMerge CSMLVPyrosFeeder;
+	PowerMerge ApexCoverPyrosFeeder;
+	PowerMerge DrogueChutesDeployPyrosFeeder;
+	PowerMerge MainChutesDeployPyrosFeeder;
+	PowerMerge MainChutesReleasePyrosFeeder;
 
 
 	//
 	// LM PAD
 	//
 
-	int LMPadCount;
-	unsigned int *LMPad;
+	std::vector<unsigned int> LMPad;
+	std::vector<unsigned int> AEAPad;
 
 	//
 	// Do we have a crew, or is this an unmanned flight?
@@ -3771,56 +4053,6 @@ protected:
 	int SIVBPayload;
 
 	//
-	// CSM seperation info for unmanned flights.
-	//
-
-	bool CSMSepSet;
-	double CSMSepTime;
-	bool CMSepSet;
-	double CMSepTime;
-
-	//
-	// Payload deploy time for unmanned flights with no CSM.
-	//
-
-	bool PayloadDeploySet;
-	double PayloadDeployTime;
-
-	//
-	// SIVB burn info for unmanned flights.
-	//
-
-	double SIVBBurnStart;
-	double SIVBApogee;
-
-	//
-	// CSM burn information in unmanned flights.
-	//
-
-	bool CSMBurn;
-	double CSMBurnStart;
-	double CSMApogee;
-	double CSMPerigee;
-
-	//
-	// Pre-entry CSM acceleration and end time for unmanned flights.
-	//
-
-	bool CSMAccelSet;
-	double CSMAccelTime;
-	double CSMAccelEnd;
-	double CSMAccelPitch;
-
-	//
-	// Quickstart Mode settings
-	//
-
-	bool ChecklistAutoSlow;
-	bool ChecklistAutoDisabled;
-	bool OrbiterAttitudeDisabled;
-	bool SequencerSwitchLightingDisabled;
-
-	//
 	// VAGC Mode settings
 	//
 
@@ -3831,14 +4063,26 @@ protected:
 	// Misc. settings
 	//
 
-	bool TLICapableBooster;
+	bool IUSCContPermanentEnabled;
 	bool TLISoundsLoaded;
 	bool SkylabSM;
-	bool NoHGA;
+	bool CMdocktgt;
 	bool SkylabCM;
 	bool S1bPanel;
-	bool bAbort;
 	bool bRecovery;
+	bool DontDeleteIU;
+
+	// VC animations
+
+	UINT anim_fdaiR_L, anim_fdaiR_R;
+	UINT anim_fdaiP_L, anim_fdaiP_R;
+	UINT anim_fdaiY_L, anim_fdaiY_R;
+	UINT anim_fdaiRerror_L, anim_fdaiRerror_R;
+	UINT anim_fdaiPerror_L, anim_fdaiPerror_R;
+	UINT anim_fdaiYerror_L, anim_fdaiYerror_R;
+	UINT anim_fdaiRrate_L, anim_fdaiRrate_R;
+	UINT anim_fdaiPrate_L, anim_fdaiPrate_R;
+	UINT anim_fdaiYrate_L, anim_fdaiYrate_R;
 
 	#define SATVIEW_LEFTSEAT		0
 	#define SATVIEW_RIGHTSEAT		1
@@ -3846,16 +4090,20 @@ protected:
 	#define SATVIEW_LEFTDOCK		3
 	#define SATVIEW_RIGHTDOCK		4
 	#define SATVIEW_GNPANEL			5
-	#define SATVIEW_ENG1			10
-	#define SATVIEW_ENG2			11
-	#define SATVIEW_ENG3			12
-	#define SATVIEW_ENG4			13
-	#define SATVIEW_ENG5			14
-	#define SATVIEW_ENG6			15
+    #define SATVIEW_LEBLEFT			6
+    #define SATVIEW_LEBRIGHT		7
+    #define SATVIEW_TUNNEL          8
+    #define SATVIEW_LOWER_CENTER    9
+    #define SATVIEW_UPPER_CENTER    10
+	#define SATVIEW_SIDEHATCH       11
+	#define SATVIEW_OPTICS_SCT		12
+	#define SATVIEW_OPTICS_SXT		13
+	#define SATVIEW_LEFTRNDWINDOW	14
 
 	unsigned int	viewpos;
 
 	// Mesh indexes
+	int dockringidx;
 	int probeidx;
 	int probeextidx;
 	int crewidx;
@@ -3864,29 +4112,38 @@ protected:
 	int sidehatchopenidx;
 	int sidehatchburnedidx;
 	int sidehatchburnedopenidx;
+	int fwdhatchidx;
 	int opticscoveridx;
-	int nosecapidx;
-	int meshLM_1;
+	int cmdocktgtidx;
+	int cmdocktgtvcidx;
+	int simbaypanelidx;
+	UINT vcidx;
+	int seatsfoldedidx;
+	int seatsunfoldedidx;
+	int coascdridx;
+	int coascdrreticleidx;
+	int cmvccuecardsarrowsidx;
+	int hcmPointingArrowidx;
+	int hCMVCOpticsidx;
 
-	bool ASTPMission;
+	DEVMESHHANDLE vcmesh;
+	bool ViewCueCardArrows;
+	int smidx;
+
+	VCPointingArrow pointingArrow;
 
 	double DockAngle;
-	double SeparationSpeed;
-
-	double AtempP;
-	double AtempY;
-	double AtempR;
-
-	ELEMENTS elemSaturn1B;
-	double refSaturn1B;
-	ELEMENTS elemPREV;
-	double refPREV;
-	double AltitudePREV;
 
 	double 	Offset1st;
 
 	bool StopRot;
 	bool PayloadDataTransfer;
+
+	mission::Mission* pMission;
+
+	double LastFuelWeight;
+	double CurrentFuelWeight;
+	VECTOR3 currentCoG;
 
 	//
 	// Panels
@@ -3911,6 +4168,8 @@ protected:
 #define SATPANEL_LOWER_LEFT			14
 #define SATPANEL_LOWER_MAIN			15
 #define SATPANEL_RIGHT_CB			16
+#define SATPANEL_LEFT_317_WINDOW    17
+#define SATPANEL_TUNNEL             18
 
 	int  PanelId;
 	int MainPanelSplit;
@@ -3920,23 +4179,30 @@ protected:
 	bool CheckPanelIdInTimestep;
 	bool RefreshPanelIdInTimestep;
 	bool FovFixed;
-	int FovExternal;
+	bool FovExternal;
 	double FovSave;
-	double FovSaveExternal;
+	double FovSaveVCOptics;
+	bool GNPanelView = false;
 	int maxTimeAcceleration;
 	bool IsMultiThread;
 
 	//
-	// Virtual cockpit
+	// Helpers for drawing the telescope and sextant reticles.
 	//
+	int ReticleLineCnt[2], ReticleLineMaxLen;
+	int *ReticleLineLen[2]; //[SCT=0 | SXT=1]
+	double *ReticleLine[2][2]; //[SCT=0 | SXT=1][X=0 | Y=1]
+	oapi::IVECTOR2 *ReticlePoint;
 
-	bool VCRegistered;
-	VECTOR3 VCCameraOffset;
-	VECTOR3 VCMeshOffset;
+	double PanelPixelHeight;
 
 	bool KranzPlayed;
 	bool PostSplashdownPlayed;
 	bool SplashdownPlayed;
+
+	bool FireLEM;
+	bool FireTJM;
+	bool FirePCM;
 
 	OBJHANDLE hEVA;
 
@@ -3960,13 +4226,11 @@ protected:
 	// Vessel handles.
 	//
 
-	OBJHANDLE hLMV;
 	OBJHANDLE hstg1;
 	OBJHANDLE hstg2;
 	OBJHANDLE hintstg;
 	OBJHANDLE hesc1;
 	OBJHANDLE hPROBE;
-	OBJHANDLE hs4bM;
 	OBJHANDLE hs4b1;
 	OBJHANDLE hs4b2;
 	OBJHANDLE hs4b3;
@@ -3982,7 +4246,9 @@ protected:
 	OBJHANDLE hDrogueChute;
 	OBJHANDLE hMainChute;
 	OBJHANDLE hOpticsCover;
-	OBJHANDLE hNosecapVessel;
+	OBJHANDLE hLC34;
+	OBJHANDLE hLC37;
+	OBJHANDLE hLCC;
 
 	//
 	// ISP and thrust values, which vary depending on vehicle number.
@@ -3993,22 +4259,34 @@ protected:
 	double ISP_SECOND_SL;//300*G;
 	double ISP_SECOND_VAC;//421*G;
 	double ISP_THIRD_VAC;//421*G;
-	double ISP_LET_VAC;
-	double ISP_LET_SL;
+	double ISP_LEM_VAC;
+	double ISP_LEM_SL;
+	double ISP_TJM_VAC;
+	double ISP_TJM_SL;
+	double ISP_PCM_VAC;
+	double ISP_PCM_SL;
 
 	double THRUST_FIRST_VAC;
 	double THRUST_SECOND_VAC;//115200*G;
 	double THRUST_THIRD_VAC;
-	double THRUST_VAC_LET;
+	double THRUST_VAC_LEM;
+	double THRUST_VAC_TJM;
+	double THRUST_VAC_PCM;
+
+	//
+	// VISHANDLE
+	//
+
+	VISHANDLE vis;
+
 
 	//
 	// Generic functions shared between SaturnV and Saturn1B
 	//
 
 	void AddRCSJets(double TRANZ,double MaxThrust);
-	void AddRCS_S4B();
-	void SaturnTakeoverMode();
 	void SetRecovery();
+	void InitReticle();
 	void InitPanel(int panel);
 	void SetSwitches(int panel);
 	void AddLeftMainPanelAreas();
@@ -4023,15 +4301,10 @@ protected:
 	void ReleaseSurfaces();
 	void KillDist(OBJHANDLE &hvessel, double kill_dist = 5000.0);
 	void KillAlt(OBJHANDLE &hvessel,double altVS);
-	void RedrawPanel_Alt (SURFHANDLE surf);
-	void RedrawPanel_Alt2 (SURFHANDLE surf);
 	void RedrawPanel_MFDButton (SURFHANDLE surf, int mfd, int side, int xoffset, int yoffset, int ydist);
-	void CryoTankHeaterSwitchToggled(ToggleSwitch *s, int *pump);
-	void FuelCellHeaterSwitchToggled(ToggleSwitch *s, int *pump);
-	void FuelCellReactantsSwitchToggled(ToggleSwitch *s, CircuitBrakerSwitch *cb, CircuitBrakerSwitch *cbLatch, int *start);
+	void FuelCellHeaterSwitchToggled(TwoPositionSwitch *s, int *pump);
+	void FuelCellReactantsSwitchToggled(TwoPositionSwitch *s, CircuitBrakerSwitch *cb, CircuitBrakerSwitch *cbLatch, int *h2open, int *o2open);
 	void MousePanel_MFDButton(int mfd, int event, int mx, int my);
-	double SetPitchApo();
-	void SetStage(int s);
 	void initSaturn();
 	void SwitchClick();
 	void ProbeSound();
@@ -4052,51 +4325,60 @@ protected:
 	void SystemsTimestep(double simt, double simdt, double mjd);
 	void SystemsInternalTimestep(double simdt);
 	void JoystickTimestep();
-	void SetSIVBThrusters(bool active);
 	void LimitSetThrusterDir (THRUSTER_HANDLE th, const VECTOR3 &dir);
-	void AttitudeLaunchSIVB();
-	void LinearGuidance(VECTOR3 &target, double &pitch, double &yaw);
-	virtual void AutoPilot(double autoT) = 0;
+	void FireLaunchEscapeMotor();
+	void FireTowerJettisonMotor();
+	void FirePitchControlMotor();
+	void MoveTHC(bool dir);
 
-	void RenderS1bEngineLight(bool EngineOn, SURFHANDLE dest, SURFHANDLE src, int xoffs, int yoffs);
+	void RenderS1bEngineLight(bool EngineOn, SURFHANDLE dest, SURFHANDLE src, int xoffs, int yoffs, int xTexMul = 1);
+	bool AbortLightLogic();
 
 	void ClearPropellants();
 	void ClearThrusters();
-	virtual void SeparateStage (int stage) = 0;
 	virtual void ConfigureStageMeshes(int stage_state) = 0;
 	virtual void ConfigureStageEngines(int stage_state) = 0;
 	virtual void CreateStageOne() = 0;
 
-	void StageOrbitSIVB(double simt, double simdt);
 	void StageSix(double simt);
-	void JostleViewpoint(double amount);
-	double CalculateApogeeTime();
+	void JostleViewpoint(double noiselat, double noiselon, double noisefreq, double dt, double accoffsx, double accoffsy, double accoffsz);
 	void UpdatePayloadMass();
-	double GetCPitch(double t);
-	double GetJ2ISP(double ratio);
-	void StartAbort();
 	void GetPayloadName(char *s);
 	void GetApolloName(char *s);
 	void AddSM(double offet, bool showSPS);
 
+	void InitVCAnimations();
+	void DefineVCAnimations();
+
+	void InitFDAI(UINT mesh);
+
+	void VCFreeCam(VECTOR3 dir, bool slow);
+
+	gcCore* pCore;
+
+	//
+	// Integral Lights
+	//
+#ifdef _OPENORBITER
+	void SetVCLighting(UINT meshidx, DWORD *matList, MatProp EmissionMode, double state, int cnt);
+	void SetVCLighting(UINT meshidx, int material, MatProp EmissionMode, double state, int cnt);
+#else
+	void SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, double state, int cnt);
+	void SetVCLighting(UINT meshidx, int material, int EmissionMode, double state, int cnt);
+#endif
+
+	CAMERAHANDLE hOpticsCustomCam = NULL;
+	
 	//
 	// Systems functions.
 	//
 
-	bool AutopilotActive();
 	bool CabinFansActive();
 	bool CabinFan1Active();
 	bool CabinFan2Active();
-	void ActivateCSMRCS();
-	void DeactivateCSMRCS();
-	void ActivateCMRCS();
-	void DeactivateCMRCS();
 	void FuelCellCoolingBypass(int fuelcell, bool bypassed);
 	bool FuelCellCoolingBypassed(int fuelcell);
-	void SetRandomFailures();
 	void SetPipeMaxFlow(char *pipe, double flow);
-	virtual void ActivatePrelaunchVenting() = 0;
-	virtual void DeactivatePrelaunchVenting() = 0;
 
 	//
 	// Save/Load support functions.
@@ -4106,10 +4388,10 @@ protected:
 	void SetMainState(int s);
 	int GetAttachState();
 	void SetAttachState(int s);
-	int GetLaunchState();
-	void SetLaunchState(int s);
 	int GetSLAState();
 	void SetSLAState(int s);
+	int GetCrewEquipmentState();
+	void SetCrewEquipmentState(int s);
 
 	///
 	/// Get the Apollo 13 state flags as an int.
@@ -4129,8 +4411,17 @@ protected:
 	virtual void SetVehicleStats() = 0;
 	virtual void CalculateStageMass () = 0;
 	virtual void SaveVehicleStats(FILEHANDLE scn) = 0;
-	virtual void SaveLVDC(FILEHANDLE scn) = 0;
+	virtual void LoadIU(FILEHANDLE scn) = 0;
+	void SaveIU(FILEHANDLE scn);
+	void SaveLVDC(FILEHANDLE scn);
 	virtual void LoadLVDC(FILEHANDLE scn) = 0;
+	virtual void LoadSIVB(FILEHANDLE scn) = 0;
+	virtual void SaveSI(FILEHANDLE scn) = 0;
+	virtual void LoadSI(FILEHANDLE scn) = 0;
+	virtual void SaveSII(FILEHANDLE scn) {};
+	virtual void LoadSII(FILEHANDLE scn) {};
+
+	virtual void SetFailure(int failuretype, bool condition) = 0;
 
 	void GetScenarioState (FILEHANDLE scn, void *status);
 	bool ProcessConfigFileLine (FILEHANDLE scn, char *line);
@@ -4141,8 +4432,6 @@ protected:
 	// Mission stage functions.
 	//
 
-	void DoLaunch(double simt);
-	void LaunchCountdown(double simt);
 	void StageSeven(double simt);
 	void StageEight(double simt);
 	void SetChuteStage1();
@@ -4150,21 +4439,21 @@ protected:
 	void SetChuteStage3();
 	void SetChuteStage4();
 	void SetSplashStage();
-	void SetCSMStage();
+	void SetCSMStage(VECTOR3 cg_ofs);
 	void CreateSIVBStage(char *config, VESSELSTATUS &vs1, bool SaturnVStage);
-	void SetReentryStage();
+	void SetReentryStage(VECTOR3 cg_ofs);
 	void SetReentryMeshes();
 	void AddRCS_CM(double MaxThrust, double offset = 0.0, bool createThrusterGroups = true);
 	void GenericTimestepStage(double simt, double simdt);
-	bool CheckForLaunchShutdown();
 	void SetGenericStageState();
 	void DestroyStages(double simt);
-	void SIVBBoiloff();
-	void LookForSIVb();
-	void LookForLEM();
 	void FireSeperationThrusters(THRUSTER_HANDLE *pth);
 	void LoadDefaultSounds();
-	void RCSSoundTimestep();
+	void EnginesSoundTimestep();
+	void LoadVC();
+	void UpdateVC(VECTOR3 meshdir);
+	void DefineCMAttachments();
+	void ResetDynamicMeshIndizes();
 
 	//
 	// Sounds
@@ -4191,8 +4480,8 @@ protected:
 	Sound SepS;
 	Sound CrashBumpS;
 	Sound Psound;
-	Sound CabinFans;
-	Sound SuitCompressorSound;
+	FadeInOutSound CabinFans;
+	FadeInOutSound SuitCompressorSound;
 	Sound SwindowS;
 	Sound SKranz;
 	Sound SExploded;
@@ -4213,6 +4502,7 @@ protected:
 	Sound RCSSustainSound;
 	Sound HatchOpenSound;
 	Sound HatchCloseSound;
+	Sound EngineS;
 
 	///
 	/// Drogue deployment message.
@@ -4258,7 +4548,7 @@ protected:
 	// SPS and LET.
 	//
 
-	PROPELLANT_HANDLE ph_sps, ph_let;
+	PROPELLANT_HANDLE ph_sps, ph_lem, ph_pcm;//, ph_tjm;
 
 	//
 	// Ullage rockets for stage 1, 2 and 3.
@@ -4271,22 +4561,29 @@ protected:
 	///
 	PROPELLANT_HANDLE ph_o2_vent;
 
+	//S-IVB APS modules
+	PROPELLANT_HANDLE ph_aps1, ph_aps2;
+
 	//
 	// Thruster group handles. We have a lot of these :).
 	//
 
-	THGROUP_HANDLE thg_main, thg_ull, thg_ver, thg_let;
-	THGROUP_HANDLE thg_retro1, thg_retro2, thg_aps;
+	THGROUP_HANDLE thg_1st, thg_2nd, thg_3rd, thg_sps;
+	THGROUP_HANDLE thg_ull, thg_ver, thg_lem;//, thg_tjm;
+	THGROUP_HANDLE thg_retro1, thg_retro2;
 
-	THRUSTER_HANDLE th_main[5], th_ull[8], th_ver[3];                       // handles for orbiter main engines
-	THRUSTER_HANDLE th_let[4];
-	THRUSTER_HANDLE th_att_rot[24], th_att_lin[24];              
-	THRUSTER_HANDLE	th_aps[3];
+	THRUSTER_HANDLE th_1st[8], th_2nd[5], th_3rd[1], th_sps[1];
+	THRUSTER_HANDLE th_ull[8], th_ver[3];                       // handles for orbiter main engines
+	THRUSTER_HANDLE th_lem[4], th_tjm[2], th_pcm;
+	THRUSTER_HANDLE th_att_rot[24], th_att_lin[24];
+	THRUSTER_HANDLE	th_aps_rot[6];
+	THRUSTER_HANDLE	th_aps_ull[2];
 	THRUSTER_HANDLE	th_sep[8], th_sep2[8];
 	THRUSTER_HANDLE th_rcs_a[8], th_rcs_b[8], th_rcs_c[8], th_rcs_d[8];		// SM RCS quads. Entry zero is not used, to match Apollo numbering
 	THRUSTER_HANDLE th_att_cm[12], th_att_cm_sys1[6], th_att_cm_sys2[6];    // CM RCS  
 	THRUSTER_HANDLE th_o2_vent;
 	bool th_att_cm_commanded[12];
+	double rhc_keyboard_deflection[6];	// Holds deflection values (0.0 to 1.0) for each Orbiter attitude direction
 
 	PSTREAM_HANDLE dyemarker;
 	PSTREAM_HANDLE wastewaterdump;
@@ -4307,59 +4604,58 @@ protected:
 
 	SPSEngine SPSEngine;
 	SPSPropellantSource SPSPropellant;
-	Boiler *SPSPropellantLineHeaterA;
-	Boiler *SPSPropellantLineHeaterB;
+	Boiler *SPSFuelSumpTankHeaterA;
+	Boiler *SPSFuelSumpTankHeaterB;
+	Boiler *SPSFuelInterfaceFeedHeaterA;
+	Boiler *SPSFuelInterfaceFeedHeaterB;
+	Boiler *SPSFuelBallValveHeaterA;
+	Boiler *SPSFuelBallValveHeaterB;
+	Boiler *SPSOxSumpTankHeaterA;
+	Boiler *SPSOxSumpTankHeaterB;
+	Boiler *SPSOxInterfaceFeedHeaterA;
+	Boiler *SPSOxInterfaceFeedHeaterB;
+	Boiler *SPSOxBallValveHeaterA;
+	Boiler *SPSOxBallValveHeaterB;
+	h_HeatLoad *CMRCSHeat[12];
 
 	//
 	// LEM data.
 	//
 
-	double LMLandingLatitude;
-	double LMLandingLongitude;
-	double LMLandingAltitude;
-	char   LMLandingBase[256];
-	double LMLandingMJD;		// MJD of lunar landing
 	double LMDescentFuelMassKg;	///< Mass of fuel in descent stage of LEM.
 	double LMAscentFuelMassKg;	///< Mass of fuel in ascent stage of LEM.
+	double LMDescentEmptyMassKg;
+	double LMAscentEmptyMassKg;
 
 	//
-	// Earth landing data.
+	// Custom Payload data.
 	//
-
-	double SplashdownLatitude;
-	double SplashdownLongitude;
-	double EntryInterfaceMJD;			// MJD of normal return entry interface
-
-	//
-	// Mission TLI and LOI parameters
-	//
-
-	double TransLunarInjectionMJD;			// MJD of TLI burn
-	double LunarOrbitInsertionMJD;			// MJD of first LOI burn
-	double FreeReturnPericynthionMJD;		// MJD of free return pericynthion
-	double FreeReturnPericynthionAltitude;	// Altitude of free return pericynthion
-	double TransLunarInjectionOffsetLon;	// TLI target offset
-	double TransLunarInjectionOffsetLat;	// TLI target offset
-	double TransLunarInjectionOffsetRad;	// TLI target offset
+	double customPayloadMass;
+	char customPayloadClass[256];
 
 	//
 	// Random motion.
 	//
 
-	double ViewOffsetx;
-	double ViewOffsety;
-	double ViewOffsetz;
+	double ViewOffsetx, NoiseOffsetx;
+	double ViewOffsety, NoiseOffsety;
+	double ViewOffsetz, NoiseOffsetz;
+
+	//
+	// VC Free Cam
+	//
+
+	double vcFreeCamx;
+	double vcFreeCamy;
+	double vcFreeCamz;
+	double vcFreeCamSpeed;
+	double vcFreeCamMaxOffset;
 
 	//
 	// Save the last view offset.
 	//
 
 	double CurrentViewOffset;
-
-	///
-	/// Time of last timestep call.
-	///
-	double LastTimestep;
 
 	//
 	// Panel flash.
@@ -4382,7 +4678,6 @@ protected:
 	/// LEM checklist file
 	///
 	char LEMCheck[100];
-	bool LEMCheckAuto;
 
 	//
 	// Connectors.
@@ -4399,19 +4694,19 @@ protected:
 	CSMToIUConnector iuCommandConnector;
 	SaturnToIUCommandConnector sivbCommandConnector;
 
-	MultiConnector CSMToSIVBConnector;
 	MultiConnector CSMToLEMConnector;
-
-	///
-	/// \brief SIVb control connector for venting.
-	///
-	CSMToSIVBControlConnector sivbControlConnector;
-
-	PowerSourceConnectorObject SIVBToCSMPowerSource;
-	Connector SIVBToCSMPowerConnector;
 
 	PowerDrainConnectorObject CSMToLEMPowerDrain;
 	PowerDrainConnector CSMToLEMPowerConnector;
+	CSMToLEMECSConnector lemECSConnector;
+	CSMToPayloadConnector payloadCommandConnector;
+
+	// Checklist Controller to CSM connector
+	ChecklistDataInterface cdi;
+
+	//RF connectors
+	CSM_RRTto_LM_RRConnector CSM_RRTto_LM_RRConnector;
+	CSM_VHFto_LM_VHFConnector csm_vhfto_lm_vhfconnector;
 
 	//
 	// PanelSDK pointers.
@@ -4431,11 +4726,7 @@ protected:
 	double *pSuitTestFlow;
 	double *pCabinRepressFlow;
 	double *pEmergencyCabinRegulatorFlow;
-	double *pO2Tank1Press;
-	double *pO2Tank2Press;
-	double *pH2Tank1Press;
-	double *pH2Tank2Press;
-	double *pO2SurgeTankPress;
+	double *pO2FlowXducer;
 	double *pO2Tank1Quantity;
 	double *pO2Tank2Quantity;
 	double *pH2Tank1Quantity;
@@ -4459,17 +4750,13 @@ protected:
 	double *pSecECSAccumulatorQuantity;
 	double *pPotableH2oTankQuantity;
 	double *pWasteH2oTankQuantity;
+	double *pCSMTunnelPressure;
 
 	// InitSaturn is called twice, but some things must run only once
 	bool InitSaturnCalled;
 
-	int LMPadLoadCount;
-	int LMPadValueCount;
-
-	//
-	// IMFD5 communication support
-	//
-	IMFD_Client IMFD_Client; 
+#define SISYSTEMS_START_STRING		"SISYSTEMS_BEGIN"
+#define SISYSTEMS_END_STRING		"SISYSTEMS_END"
 
 	//
 	// Friend Class List for systems objects 
@@ -4484,15 +4771,17 @@ protected:
 	friend class EDA;
 	friend class RJEC;
 	friend class ECA;
+	friend class TVSA;
+	friend class ServoAmplifierModule;
 	friend class CSMcomputer; // I want this to be able to see the GDC	
 	friend class LEMcomputer; 
 	friend class PCM;         // Otherwise reading telemetry is a pain
+	friend class UDL;
 	friend class PMP;
 	friend class USB;
 	friend class HGA;
 	friend class DSE;
 	friend class EMS;
-	friend class ORDEAL;
 	friend class SPSPropellantSource;
 	friend class SPSEngine;
 	friend class SPSGimbalActuator;
@@ -4504,7 +4793,12 @@ protected:
 	friend class SaturnEMSScrollDisplay;
 	friend class SaturnEventTimer;
 	friend class SECS;
+	friend class MESC;
+	friend class RCSC;
 	friend class ELS;
+	friend class ELSC;
+	friend class PCVB;
+	friend class LDEC;
 	friend class CrewStatus;
 	friend class OpticsHandcontrollerSwitch;
 	friend class MinImpulseHandcontrollerSwitch;
@@ -4516,16 +4810,37 @@ protected:
 	friend class SaturnPanel382Cover;
 	friend class SaturnPanel600;
 	friend class SaturnASCPSwitch;
-	friend class SaturnAbortSwitch;
 	friend class SaturnPanelOrdeal;
 	friend class SaturnHighGainAntennaPitchMeter;
 	friend class SaturnHighGainAntennaYawMeter;
 	friend class SaturnHighGainAntennaStrengthMeter;
-	friend class SaturnSystemTestAttenuator;
+	friend class SaturnSystemTestMeter;
+	friend class SaturnLVSPSPcMeter;
+	friend class SaturnSPSHeliumNitrogenPressMeter;
+	friend class SaturnLMDPGauge;
+	friend class VHFAMTransceiver;
+	friend class VHFRangingSystem;
+	friend class RNDZXPDRSystem;
+	friend class DockingTargetSwitch;
+	friend class LeftCOASPowerSwitch;
+	friend class SCE;
+	friend class CSMMalfunctionSimulation;
+	friend class SaturnWaterController;
+	friend class SaturnBatteryVent;
+	friend class SaturnDumpHeater;
 	// Friend class the MFD too so it can steal our data
 	friend class ProjectApolloMFD;
+	friend class ARCore;
+	friend class AR_GCore;
 	friend class ApolloRTCCMFD;
 	friend class RTCC;
+	friend class FloodLights;
+	friend class TunnelLights;
+	friend class IntegralLights;
+	friend class NumericLights;
+	friend class ExteriorLighting;
+
+	friend void cbCSMVesim(int inputID, int eventType, int newValue, void *pdata);
 };
 
 extern void BaseInit();
@@ -4534,24 +4849,30 @@ extern void StageTransform(VESSEL *vessel, VESSELSTATUS *vs, VECTOR3 ofs, VECTOR
 
 const double STG2O = 8;
 const double SMVO = 0.0;
-const double CREWO = 0.0;
 
 extern MESHHANDLE hSM;
 extern MESHHANDLE hCM;
+extern MESHHANDLE hCMnh;
 extern MESHHANDLE hCMInt;
 extern MESHHANDLE hCMVC;
 extern MESHHANDLE hFHC;
 extern MESHHANDLE hFHO;
+extern MESHHANDLE hFHF;
 extern MESHHANDLE hCMP;
 extern MESHHANDLE hCREW;
 extern MESHHANDLE hSMhga;
+extern MESHHANDLE hdockring;
 extern MESHHANDLE hprobe;
 extern MESHHANDLE hprobeext;
 extern MESHHANDLE hsat5tower;
 extern MESHHANDLE hFHO2;
 extern MESHHANDLE hopticscover;
-
-extern void SetupgParam(HINSTANCE hModule);
-extern void DeletegParam();
+extern MESHHANDLE hcmseatsfolded;
+extern MESHHANDLE hcmseatsunfolded;
+extern MESHHANDLE hcmCOAScdr;
+extern MESHHANDLE hcmCOAScdrreticle;
+extern MESHHANDLE hcmCueCardsArrows;
+extern MESHHANDLE hcmPointingArrow;
+extern MESHHANDLE hCMVCOptics;
 
 #endif // _PA_SATURN_H

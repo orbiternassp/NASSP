@@ -23,6 +23,13 @@
 
 #if !defined(_PA_MCC_H)
 #define _PA_MCC_H
+
+#include "MCCPADForms.h"
+#include <fstream>
+#include <atomic>
+#include "thread.h"
+#include "MCC_Calculations.h"
+
 // Save file strings
 #define MCC_START_STRING	"MCC_BEGIN"
 #define MCC_END_STRING	    "MCC_END"
@@ -73,6 +80,7 @@
 #define GSTP_DOD_GROUND  3
 #define GSTP_ARIA		 4
 #define GSTP_SHIP        5
+#define GSTP_RELAY_SAT   6
 
 // Ground Station Purpose Types
 #define GSPT_PRELAUNCH	0x0001
@@ -83,9 +91,6 @@
 #define GSPT_LAUNCH		0x0020
 #define GSPT_TLI		0x0040
 #define GSPT_ENTRY		0x0080
-
-// Max number of ground stations
-#define MAX_GROUND_STATION	43
 
 // Message buffer limits
 #define MAX_MESSAGES		10
@@ -121,13 +126,71 @@
 // MISSION G is a manned CSM and LM launched to lunar orbit for landing. Apollo 11.
 #define MTP_G				7
 // MISSION H is a manned CSM and LM launched to lunar orbit for landing and up to 2-day stay. Apollo 12-14.
-#define MTP_H				8
+#define MTP_H1				8
+#define MTP_H2				9
+#define MTP_H3				10
 // MISSION J is a manned CSM and modified LM launched to lunar orbit for landing, LRV operations, and extended stay. Apollo 15-17.
-#define MTP_J				9
+#define MTP_J1				11
+#define MTP_J2				12
+#define MTP_J3				13
 // SKYLAB is a manned CSM launched with a Saturn 1B to earth orbit to dock with the SKYLAB space station.
-#define MTP_SKYLAB			10
+#define MTP_SKYLAB			14
 // ASTP is a manned CSM launched with a Saturn 1B to earth orbit to dock with Soyuz 19.
-#define MTP_ASTP			11
+#define MTP_ASTP			15
+
+//UPDATE TYPES
+#define UTP_PADONLY				0
+#define UTP_PADWITHCMCUPLINK	1
+#define UTP_CMCUPLINKONLY		2
+#define UTP_LGCUPLINKDIRECT		3
+#define UTP_LGCUPLINKONLY		4
+#define UTP_PADWITHLGCUPLINK	5
+#define UTP_NONE				99
+
+// PAD Types
+#define PT_AP7BLK			1
+#define PT_P27PAD			2
+#define PT_AP7NAV			3
+#define PT_AP7MNV			4
+#define PT_AP7TPI			5
+#define PT_AP7ENT			6
+#define PT_P37PAD			7
+#define PT_AP11MNV			8
+#define PT_AP11ENT			9
+#define PT_TLIPAD			10
+#define PT_STARCHKPAD		11
+#define PT_AP10MAPUPDATE	12
+#define PT_AP11LMARKTRKPAD	13
+#define PT_AP10DAPDATA		14
+#define PT_AP11LMMNV		15
+#define PT_AP10CSI			16
+#define PT_AP9AOTSTARPAD	17
+#define PT_TORQANG			18
+#define PT_AP9LMTPI			19
+#define PT_AP9LMCDH			20
+#define PT_S065UPDATE		21
+#define PT_AP11AGSACT		22
+#define PT_AP11PDIPAD		23
+#define PT_PDIABORTPAD		24
+#define PT_AP11LUNSURFPAD	25
+#define PT_AP11P76PAD		27
+#define PT_AP11LMASCPAD		28
+#define PT_LIFTOFFTIMES		29
+#define PT_LMACTDATA		30
+#define PT_RETROORIENTATION	31
+#define PT_AP12PDIABORTPAD  32
+#define PT_AP12LUNSURFPAD	33
+#define PT_LMP22ACQPAD      34
+#define PT_AP12LMASCPAD     35
+#define PT_AP12SEPPAD		36
+#define PT_AP7STRCNTPAD		37
+#define PT_AP7WSMRPAD		38
+#define PT_AP7P23PAD		39
+#define PT_AP7PTCPAD		40
+#define PT_SLMNV			50
+#define PT_SLTPI			51
+#define PT_NONE				99
+#define PT_GENERIC			100
 
 // MISSION STATES: GLOBAL
 // The init state is supposed to set up the MCC state engine for the mission and dispatch accordingly. Not called when reloading.
@@ -156,200 +219,6 @@
 #define MST_LAUNCH_ABORT	901
 // Abort from orbit is handled by mission-specific abort state and goes to entry.
 
-// MISSION STATES: MISSION C
-#define MST_C_INSERTION		10
-// Ends at specified time, goes to
-#define MST_C_SEPARATION	11
-// Ends at 1ST RDZ PHASING BURN, goes to
-#define MST_C_COAST1		12
-// Ends at 1ST SPS BURN (NCC BURN), goes to
-#define MST_C_COAST2		13
-// Ends at 2ND SPS BURN (NSR BURN), goes to
-#define MST_C_COAST3		14
-// Ends at TERMINAL PHASE INITIATION BURN, goes to
-#define MST_C_COAST4		15
-// Ends at MCC, goes to
-#define MST_C_COAST5		16
-// Ends at TERMINAL PHASE FINALIZE BURN, goes to
-#define MST_C_COAST6		17
-// Ends at SEPARATION MANEUVER, goes to
-#define MST_C_COAST7		18
-// Ends at 3RD SPS BURN, goes to
-#define MST_C_COAST8		19
-// Ends at 4TH SPS BURN (MIN IMP TEST), goes to
-#define MST_C_COAST9		20
-// Ends at 5TH SPS BURN, goes to
-#define MST_C_COAST10		21
-// Ends at 6TH SPS BURN (MIN IMP TEST 2), goes to
-#define MST_C_COAST11		22
-// Ends at 7TH SPS BURN (TIME ANOMALY ADJ FOR DEORBIT), goes to
-#define MST_C_COAST12		23
-// Ends at DEORBIT BURN, goes to
-#define MST_C_COAST13		24
-// Ends at entry interface, goes to entry.
-#define MST_C_COAST14		25
-#define MST_C_COAST15		26
-#define MST_C_COAST16		27
-#define MST_C_COAST17		28
-#define MST_C_COAST18		29
-#define MST_C_COAST19		30
-#define MST_C_COAST20		31
-#define MST_C_COAST21		32
-#define MST_C_COAST22		33
-#define MST_C_COAST23		34
-#define MST_C_COAST24		35
-#define MST_C_COAST25		36
-#define MST_C_COAST26		37
-#define MST_C_COAST27		38
-#define MST_C_COAST28		39
-#define MST_C_COAST29		40
-#define MST_C_COAST30		41
-#define MST_C_COAST31		42
-#define MST_C_COAST32		43
-#define MST_C_COAST33		44
-#define MST_C_COAST34		45
-#define MST_C_COAST35		46
-#define MST_C_COAST36		47
-#define MST_C_COAST37		48
-#define MST_C_COAST38		49
-#define MST_C_COAST39		50
-#define MST_C_COAST40		51
-#define MST_C_COAST41		52
-#define MST_C_COAST42		53
-#define MST_C_COAST43		54
-#define MST_C_COAST44		55
-#define MST_C_COAST45		56
-#define MST_C_COAST46		57
-#define MST_C_COAST47		58
-#define MST_C_COAST48		59
-#define MST_C_COAST49		60
-#define MST_C_COAST50		61
-#define MST_C_COAST51		62
-#define MST_C_COAST52		63
-#define MST_C_COAST53		64
-#define MST_C_COAST54		65
-#define MST_C_COAST55		66
-#define MST_C_COAST56		67
-#define MST_C_COAST57		68
-#define MST_C_COAST58		69
-#define MST_C_COAST59		70
-#define MST_C_COAST60		71
-#define MST_C_ABORT			75
-// Entered on abort from orbit, works like COAST13, goes to MST_ORBIT_ENTRY
-
-//UPDATE TYPES
-#define UTP_BLOCKDATA		0
-#define UTP_P47MANEUVER		1
-#define UTP_P30MANEUVER		2
-#define UTP_TPI				3
-#define UTP_ENTRY			4
-#define UTP_UPLINKONLY		5
-#define UTP_SVNAVCHECK		6
-#define UTP_P27PAD			7
-#define UTP_TLIPAD			8
-#define UTP_LUNARENTRY		9
-#define UTP_FINALLUNARENTRY 10
-#define UTP_NONE			99
-
-// MISSION STATES: MISSION C PRIME
-#define MST_CP_INSERTION	10
-// Ends at TLI Update
-#define MST_CP_EPO1			11
-// Ends at TLI BURN
-#define MST_CP_TRANSLUNAR1	21
-// Ends at separation
-#define MST_CP_TRANSLUNAR2	22
-//Ends at Block Data 1 Update
-#define MST_CP_TRANSLUNAR3	23
-//Ends at MCC1 Update
-#define MST_CP_TRANSLUNAR4	24
-//Ends at Block Data 2 Update
-#define MST_CP_TRANSLUNAR5	25
-//Ends at Block Data 3 Update
-#define MST_CP_TRANSLUNAR6	26
-//Ends at MCC2 Update
-#define MST_CP_TRANSLUNAR7	27
-//Ends at Block Data 4 Update
-#define MST_CP_TRANSLUNAR8	28
-//Ends at Block Data 5 Update
-#define MST_CP_TRANSLUNAR9	29
-//Ends at MCC3 Update
-#define MST_CP_TRANSLUNAR10	30
-//Ends at Block Data 6 Update
-#define MST_CP_TRANSLUNAR11	31
-//Ends at MCC4 Update
-#define MST_CP_TRANSLUNAR12	32
-//Ends at Preliminary LOI-1 Update
-#define MST_CP_TRANSLUNAR13	33
-//Ends at Block Data 7 Update
-#define MST_CP_TRANSLUNAR14	34
-//Ends at Map Update
-#define MST_CP_TRANSLUNAR15	35
-//Ends at LOI-1 Update
-#define MST_CP_TRANSLUNAR16	36
-//Ends at LOI-2 Update
-
-#define MST_CP_LUNAR_ORBIT1	101
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT2	102
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT3	103
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT4	104
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT5	105
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT6	106
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT7	107
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT8	108
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT9	109
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT10 110
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT11 111
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT12 112
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT13 113
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT14 114
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT15 115
-#define MST_CP_LUNAR_ORBIT16 116
-#define MST_CP_LUNAR_ORBIT17 117
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT18 118
-// Ends at TEI Calculation
-#define MST_CP_LUNAR_ORBIT19 119
-// Ends at TEI BURN
-
-#define MST_CP_TRANSEARTH1	201
-//Ends at Entry REFSMMAT update
-#define MST_CP_TRANSEARTH2	202
-//Ends at MCC5 Update
-#define MST_CP_TRANSEARTH3	203
-//Ends at MCC6 Update
-#define MST_CP_TRANSEARTH4	204
-//Ends at Preliminary MCC7 Update
-#define MST_CP_TRANSEARTH5	205
-//Ends at Preliminary Entry Update
-#define MST_CP_TRANSEARTH6	206
-//Ends at MCC7 Update
-#define MST_CP_TRANSEARTH7	207
-//Ends at Entry Update
-#define MST_CP_TRANSEARTH8	208
-//Ends at Final Entry Update
-
-// Ends at entry interface, goes to entry.
-#define MST_CP_ABORT_ORBIT	300
-// Abort from earth orbit, goes to MST_ORBIT_ENTRY
-#define MST_CP_ABORT		301
-// post-TLI abort, ends at abort burn (if any)
-// goes to MST_CP_TRANSEARTH with an abort flag.
-
 // Ground Station Information Structure
 struct GroundStation {
 	char Name[64];		 // Station name
@@ -367,271 +236,96 @@ struct GroundStation {
 	char UpTlmCaps;      // Command Capabilities
 	char StationType;    // Station Type
 	int  StationPurpose; // Station Purpose
-	int	 AOS;            // AOS flag
+	int	 AOS[2];            // AOS flag
 };
 
-// PAD FORMS
-// APOLLO 7 - BLOCK DATA
-struct AP7BLK{
-	char Area[8][10];	// XXX.YY where XXX is rev and YY is recovery area/supt caps
-	double Lat[8];		// Target point
-	double Lng[8];		// Target point
-	double GETI[8];		// TIG
-	double dVC[8];		// dV for EMS
-	char Wx[8][10];		// Weather cndx ("GOOD-FAIR-POOR")
-};
-
-// APOLLO 7 - P27 CMC UPDATE
-// IDENTICAL TO APOLLO 11
-
-// APOLLO 7 - NAV CHECK
-struct AP7NAV{
-	double NavChk[5];	// Time for nav check
-	double lat[5];		// Latitude for N43
-	double lng[5];		// Longitude for N43
-	double alt[5];		// Altitude for N43
-};
-
-// APOLLO 7 - MANEUVER
-struct AP7MNV{
-	char purpose[64];	// PURPOSE
-	double GETI;		// TIG
-	VECTOR3 dV;			// P30 dV
-	double HA,HP;		// Predicted apogee/perigee after maneuver
-	double Vc;			// EMS dV
-	double Weight;		// Vehicle weight
-	double pTrim,yTrim; // SPS pitch/yaw trim
-	double burntime;	// Burn time
-	int Star;			// Nav star for orientation check
-	double Shaft,Trun;  // Shaft and trunnion values for orientation check
-	VECTOR3 Att;		// Attitude at TIG
-	double NavChk;		// Time for nav check
-	double lat;			// Latitude for N43
-	double lng;			// Longitude for N43
-	double alt;			// Altitude for N43
-	char remarks[128];	// remarks
-};
-
-// APOLLO 7 - TERMINAL PHASE INITIATE
-// (The form doesn't match the field list?)
-struct AP7TPI{
-	// ON THE FORM:
-	double GETI;		// TIG
-	VECTOR3 Vg;			// P40 velocity to be gained
-	VECTOR3 Backup_dV;	// Backup "line-of-sight to Target" dV (fore/aft, left/right, up/down)
-	double dH_TPI;		// Altitude difference at TIG
-	double R;			// Range from chaser to target
-	double Rdot;		// Range rate
-	double EL;			// Target LoS elevation relative to chaser
-	double AZ;			// Target LoS azimuth relative to chaser
-	// NOT ON THE FORM?
-	double E;			// Elevation of target relative to S/C at TIG
-	double dTT;			// Time of transfer (time from TIG to intercept)
-	VECTOR3 Backup_bT;  // Burn time to get dV in backup axes
-	double dH_Max,dH_Min; // Max/Min altitude difference prior to TPI
-	double GET;			// Time that range,range-rate,azimuth, and elevation parameters are valid
-};
-
-// APOLLO 7 - ENTRY UPDATE
-struct AP7ENT{
-	// Pre-burn
-	char Area[2][10];	// XXX.YY where XXX is rev and YY is recovery area/supt caps
-	double dVTO[2];		// Tailoff dV from EMS
-	VECTOR3 Att400K[2];	// R/P/Y gimbal angle to ensure capture
-	double RTGO[2];		// Range to go from .05G
-	double VIO[2];		// Inertial velocity at .05G
-	double Ret05[2];	// Time from retro fire to .05G
-	double Lat[2];		// Target point lat
-	double Lng[2];		// Target point lng
-	double Ret2[2];		// Time from retro fire to .2G
-	double DRE[2];		// Downrange error at .2G
-	double BankAN[2];	// Backup bank angle SCS type entry (sign = roll left/right)
-	double RetRB[2];	// Ret to reverse backup bank angle
-	double RetBBO[2];	// Ret to begin blackout
-	double RetEBO[2];	// Ret to end blackout
-	double RetDrog[2];	// Ret to drogue deploy
-	// Post-burn
-	double PB_R400K[2];	// Roll entry gimbal angle to ensure capture
-	double PB_RTGO[2];	// Range to go from .05G
-	double PB_VIO[2];	// Inertial velocity at .05G
-	double PB_Ret05[2];	// Time from retro fire to .05G
-	double PB_Ret2[2];	// Time from retro fire to .2G
-	double PB_DRE[2];	// Downrange error at .2G
-	double PB_BankAN[2];// Backup bank angle SCS type entry (sign = roll left/right)
-	double PB_RetRB[2];	// Ret to reverse backup bank angle
-	double PB_RetBBO[2];// Ret to begin blackout
-	double PB_RetEBO[2];// Ret to end blackout
-	double PB_RetDrog[2];// Ret to drogue deploy
-};
-
-
-// APOLLO 11 - LUNAR ENTRY
-
-struct AP11ENT
-{
-	char Area[2][10];			// Splashdown area defined by target line
-	VECTOR3 Att05[2];			// Spacecraft IMU gimbal angles required for aerodynamic trim at 0.05G
-	double GETHorCheck[2];		// Time of Entry attitude horizon check at EI - 17 min
-	double PitchHorCheck[2];	// Pitch attitude for horizon check at EI - 17 min
-	double Lat[2];				// Latitude of target point
-	double Lng[2];				// Longitude of target point
-	double MaxG[2];				// Predicted maximum reentry acceleration
-	double V400K[2];			// Intertial velocity at entry interface
-	double Gamma400K[2];		// Inertial flight path angle at entry interface
-	double RTGO[2];				// Range to go from .05G to target for EMS initialization
-	double VIO[2];				// Inertial velocity at .05G for EMS initialization
-	double RRT[2];				// Reentry reference time based on GET of predicted 400K (GET start)
-	double RET05[2];			// Time of .05G from 400K (RRT)
-	double DLMax[2];			// Maximum acceptable value of predicted drag level (from CMC)
-	double DLMin[2];			// Minimum acceptable value of predicted drag level (from CMC)
-	double VLMax[2];			// Maximum acceptable value of exit velocity (from CMC)
-	double VLMin[2];			// Minimum acceptable value of exit velocity (from CMC)
-	double DO[2];				// Planned drag level during Constant G
-	double RETVCirc[2];			// Time from EI that S/C velocity becomes circular
-	double RETBBO[2];			// Time from EI to the beginning of blackout
-	double RETEBO[2];			// Time from EI to the end of blackout
-	double RETDRO[2];			// Time from EI to drogue deploy
-	int SXTS[2];				// Sextant star for entry attitude check
-	double SFT[2];				// Sextant shaft setting for entry attitude check
-	double TRN[2];				// Sextant trunnion setting for entry attitude check
-	int BSS[2];					// Boresight star for entry attitude check using the COAS
-	double SPA[2];				// BSS pitch angle on COAS for entry attitude check
-	double SXP[2];				// BSS X position on COAS for entry attitude check
-	char LiftVector[2][4];		// Lift vector desired at .05G's based on entry corridor
-	char remarks[2][128];		// Remarks
-};
-
-// APOLLO 11 - TRANSLUNAR INJECTION
-struct TLIPAD{
-	double TB6P;		// Predicted start of TB6	
-	VECTOR3	IgnATT;		// SC attitude at ignition
-	double BurnTime;	// Burn duration
-	double dVC;			// dV for EMS
-	double VI;			// Inertial velocity at cutoff
-	VECTOR3 SepATT;		// SC attitude after S4B sep att maneuver
-	VECTOR3 ExtATT;		// SC attitude at LM extraction
-};
-
-// APOLLO 11 - P37 RETURN-TO-EARTH
-struct P37PAD{
-	// This PAD has 7 blocks on it
-	double GETI[7];		// TIG
-	double dVT[7];		// Total dV
-	double lng[7];		// Longitude of landing point
-	double GET400K[7];	// Time of entry interface
-};
-
-// APOLLO 11 - P27 CMC/LGC UPDATE
-struct P27PAD{
-	// This PAD has 3 blocks on the top part
-	char Purpose[3][64]; // Purpose of update
-	int	Verb[3];		// Verb to use for update
-	double GET[3];		// Time data recorded
-	int Index[3];		// 304 01 Index #
-	int Data[3][19];	// Data
-	// From here out there is only one block
-	double NavChk;		// Time for nav check
-	double lat;			// Latitude for N43
-	double lng;			// Longitude for N43
-	double alt;			// Altitude for N43
-};
-
-// APOLLO 11 - MANEUVER
-struct AP11MNV {
-	char purpose[64];	// PURPOSE
-	char PropGuid[64];	// Propulsion & Guidance System
-	double Weight;		// Vehicle weight
-	double pTrim, yTrim;// SPS pitch/yaw trim
-	double GETI;		// TIG
-	VECTOR3 dV;			// P30 dV
-	VECTOR3 Att;		// Attitude at TIG
-	double HA, HP;		// Predicted apogee/perigee after maneuver
-	double Vt;			//Total dV
-	double burntime;	// Burn time
-	double Vc;			// EMS dV
-	int Star;			// Nav star for orientation check
-	double Shaft, Trun; // Shaft and trunnion values for orientation check
-	int BSSStar;		// Boresight star
-	double SPA, SXP;	// Boresight star angles
-	double lat;			// Latitude for N61
-	double lng;			// Longitude for N61
-	double RTGO;		// EMS Range
-	double VI0;			// Inertial velocity for EMS
-	double GET05G;		// GET at 0.05G
-	char SetStars[32]; // Stars for Backup GDC Alignment
-	VECTOR3 GDCangles;	// Backup GDC Align
-	char remarks[128];	// remarks
-
-	double LMWeight;	// LM weight
-};
-
-// APOLLO 11 LM - MANEUVER
-struct AP11LMMNV {
-	char purpose[64];	// PURPOSE
-	double GETI;		// TIG
-	VECTOR3 dV;			// P30 dV
-	double HA, HP;		// Predicted apogee/perigee after maneuver
-	double dVR;			// Total dV
-	double burntime;	// Burn time
-	VECTOR3 Att;		// Attitude at TIG (only Roll and Pitch)
-	VECTOR3 dV_AGS;		// AGS DV
-	int BSSStar;		// Boresight star
-	double SPA, SXP;	// Boresight star angles
-
-	char remarks[128];	// remarks
-	double LMWeight;	// Vehicle weight
-	double CSMWeight;	// CSM weight
-};
-
-// APOLLO 11 PDI PAD
-struct AP11PDIPAD {
-	double GETI;		// TIG PDI
-	double t_go;		// Time-to-go in P63
-	double CR;			// Crossrange
-	VECTOR3 Att;		// Attitude at TIG
-};
-
+class LEM;
+class Saturn;
+class SIVB;
+class RTCC;
 
 // Mission Control Center class
-class MCC {	
+class MCC {
 public:
-	MCC();													// Cons
-	void Init(Saturn *vs);									// Initialization
+	MCC(RTCC *rtc);											// Cons
+
+	char CSMName[64];
+	char LEMName[64];
+	char LVName[64];
+
+	enum TrackingVesselType { TypeCM, TypeLM, TypeSIVb };
+	enum TrackingSlot { SlotCM, SlotLM };
+	
+	void Init();											// Initialization
 	void TimeStep(double simdt);					        // Timestep
-	void keyDown(DWORD key);								// Notification of keypress	
+	void AutoUpdateXmitGroundStation(VESSEL* Ves, const TrackingVesselType Type, const TrackingSlot Slot);	// Automaticially Update the Transmitting Ground Station
+	bool UpdateGroundStationPosition(unsigned int i, VECTOR3 &LocalPos, VECTOR3 &GlobalPos);
+	void UpdateRevCounters(const TrackingSlot Slot);
+	virtual void keyDown(DWORD key);						// Notification of keypress	
 	void addMessage(char *msg);								// Add message into buffer
 	void redisplayMessages();								// Cause messages in ring buffer to be redisplayed
 	void pushCMCUplinkString(const char *str);              // Send sequence to CMC
-	void pushCMCUplinkKey(char key);                        // Send key to CMC
+	void pushAGCUplinkKey(char key, bool cm);               // Send key to AGC
 	void pushUplinkData(unsigned char data);				// Add uplink data word to queue
 	int CM_uplink(const unsigned char *data,int len);		// Uplink string to CM
 	int CM_uplink_buffer();									// Send uplink buffer to CM
+	void pushLGCUplinkString(const char *str);              // Send sequence to LM
+	int LM_uplink(const unsigned char *data, int len);		// Uplink string to LM
+	int LM_uplink_buffer();									// Send uplink buffer to LM
 	void setState(int newState);							// Set mission state
 	void setSubState(int newState);							// Set mission substate
-	void drawPad();											// Draw PAD display
+	void drawPad(bool writetofile = true);					// Draw PAD display
 	void allocPad(int Number);								// Allocate memory for PAD form
 	void freePad();											// Free memory occupied by PAD form
-	void UpdateMacro(int type, bool condition, int updatenumber, int nextupdate, bool altcriterium = false, bool altcondition = false, int altnextupdate = 0);
+	void UpdateMacro(int type, int padtype, bool condition, int updatenumber, int nextupdate, bool altcriterium = false, bool altcondition = false, int altnextupdate = 0);
 	int  subThread();										// Subthread entry point
 	int startSubthread(int fcn, int type);					// Subthread start request
 	void subThreadMacro(int type, int updatenumber);
 	void enableMissionTracking(){ MT_Enabled = true; GT_Enabled = true; }
 	void initiateAbort();
+	void SlowIfDesired();
+	void SetCSM(char *csmname);
+	void SetLM(char *lemname);
+	void SetLV(char *lvname);
+	void SetGroundStation(unsigned int i, const GroundStation &temp);
 	void SaveState(FILEHANDLE scn);							// Save state
-	void LoadState(FILEHANDLE scn);							// Load state	
-	class RTCC *rtcc;										// Pointer to RTCC
+	void LoadState(FILEHANDLE scn);							// Load state
+
+	// FOR TIME DISPLAYS
+	virtual double GetMissionTime();
+
+	// MISSION SPECIFIC FUNCTIONS
+	void MissionSequence_B();
+	void MissionSequence_C();
+	void MissionSequence_C_Prime();
+	void MissionSequence_D();
+	void MissionSequence_F();
+	void MissionSequence_G();
+	void MissionSequence_H1();
+	void MissionSequence_SL();
+
+	RTCC *rtcc;												// Pointer to RTCC
+	MCC_Calculations mcc_calcs;
 	Saturn *cm;												// Pointer to CM
-	Saturn *lm;												// Pointer to LM
+	LEM *lm;												// Pointer to LM
+	SIVB *sivb;												// Pointer to SIVB
 	OBJHANDLE Earth;										// Handle for Earth
 	OBJHANDLE Moon;											// Handle for the moon
+	double R_E, R_M;										// Radius of Earth and Moon
+	VECTOR3 EarthGlobalPos;									// Position of the Earth, global coordinates
+	VECTOR3 MoonGlobalPos;									// Position of the Moon, global coordinates
+	VECTOR3 VesselGlobalPos[2];								// Position of CM/LM, global coordinates
+	VECTOR3 Vessel_Vector[2];								// Position of CM/LM, local coordinates
 
 	// SUBTHREAD MANAGEMENT
 	int subThreadMode;										// What should the subthread do?
 	int subThreadType;										// What type of subthread?
-	int subThreadStatus;									// 0 = done/not busy, 1 = busy, negative = done with error
+	std::atomic<ThreadStatus> subThreadStatus;
 
 	// GROUND TRACKING NETWORK
-	struct GroundStation GroundStations[MAX_GROUND_STATION]; // Ground Station Array
+	std::vector<GroundStation> GroundStations;				// Ground Station Array
+	int TransmittingGroundStation[2];						//Ground Station Transmitting to the CM
+	VECTOR3 TransmittingGroundStationVector[2];
 	double LastAOSUpdate;									// Last update to AOS data
 	double CM_Position[3];                                  // CM's position and altitude
 	double CM_Prev_Position[3];                             // CM's previous position and altitude
@@ -651,6 +345,7 @@ public:
 	int AbortMode;											// Abort mode
 	double StateTime;										// Time in this state
 	double SubStateTime;									// Time in this substate
+	double MoonRevTime;										// Time in this lunar revolution
 
 	// PAD FORMS
 	int padState;											// PAD display state
@@ -659,11 +354,15 @@ public:
 	LPVOID padForm;											// Pointer to pad form buffer
 	char upString[1024 * 3];								// Uplink string buffer
 	char upDescr[1024];										// Uplink Description
+	char upMessage[1024];									// Update message
 	bool scrubbed;											// Maneuver scrubbed
+	int upType;												// Uplink type (1 = CSM, 2 = LM)
+	std::ofstream mcclog;
+	bool logfileinit;
 
 	// UPLINK DATA
 	int uplink_size;										// Size of uplink buffer
-	unsigned char uplink_data[1024];						// Uplink buffer
+	unsigned char uplink_data[2048];						// Uplink buffer
 
 	// CAPCOM INTERFACE
 	NOTEHANDLE NHmenu;										// Menu notification handle

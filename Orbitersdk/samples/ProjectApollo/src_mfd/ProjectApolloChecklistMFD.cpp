@@ -22,9 +22,9 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 
 #include "math.h"
 #include "windows.h"
@@ -32,22 +32,24 @@
 #include "soundlib.h"
 #include "tracer.h"
 #include "nasspdefs.h"
+#include "nassputils.h"
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "lemcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
+#include "CSMcomputer.h"
+#include "LEMcomputer.h"
 #include "saturn.h"
 #include "LEM.h"
 #include "Crawler.h"
+#include "mccvessel.h"
+#include "mcc.h"
 #include "papi.h"
 #include <stdio.h>
 #include <string>
 
 #include "MFDResource.h"
 #include "ProjectApolloChecklistMFD.h"
+
+using namespace nassp;
 
 #define PROG_CHKLST			0
 #define PROG_CHKLSTNAV		1
@@ -98,7 +100,7 @@ void ProjectApolloChecklistMFDopcDLLExit (HINSTANCE hDLL)
 void ProjectApolloChecklistMFDopcTimestep (double simt, double simdt, double mjd)
 {
 }
-ProjectApolloChecklistMFD::ProjectApolloChecklistMFD (DWORD w, DWORD h, VESSEL *vessel) : MFD (w,h,vessel)
+ProjectApolloChecklistMFD::ProjectApolloChecklistMFD (DWORD w, DWORD h, VESSEL *vessel) : MFD2 (w,h,vessel)
 {
 	saturn = NULL;
 	crawler = NULL;
@@ -117,22 +119,34 @@ ProjectApolloChecklistMFD::ProjectApolloChecklistMFD (DWORD w, DWORD h, VESSEL *
 
 	//We need to find out what type of vessel it is, so we check for the class name.
 	//Saturns have different functions than Crawlers.  But we have methods for both.
-	if (!stricmp(vessel->GetClassName(), "ProjectApollo\\Saturn5") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/Saturn5") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo\\Saturn1b") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/Saturn1b")) {
+	if (utils::IsVessel(vessel, utils::Saturn)) {
 		saturn = (Saturn *)vessel;
 	}
-	else if (!stricmp(vessel->GetClassName(), "ProjectApollo\\Crawler") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/Crawler"))  {
+	else if (utils::IsVessel(vessel, utils::Crawler))  {
 			crawler = (Crawler *)vessel;
 	}
-	else if (!stricmp(vessel->GetClassName(), "ProjectApollo\\LEM") ||
-		!stricmp(vessel->GetClassName(), "ProjectApollo/LEM")) {
+	else if (utils::IsVessel(vessel, utils::LEM)) {
 			lem = (LEM *)vessel;
 	}
 
-	hBmpLogo = LoadBitmap(g_hDLL, MAKEINTRESOURCE (IDB_LOGO));
+	mcc = NULL;
+	OBJHANDLE hMCC = oapiGetVesselByName("MCC");
+	if (hMCC != NULL) {
+		VESSEL* pVessel = oapiGetVesselInterface(hMCC);
+		if (pVessel) {
+			if (utils::IsVessel(pVessel, utils::MCC))
+			{
+				MCCVessel *pMCCVessel = static_cast<MCCVessel*>(pVessel);
+				if (pMCCVessel->mcc)
+				{
+					mcc = pMCCVessel->mcc;
+				}
+			}
+		}
+	}
+
+	HBITMAP hBmpLogo = LoadBitmap(g_hDLL, MAKEINTRESOURCE (IDB_LOGO));
+	hLogo = oapiCreateSurface(hBmpLogo);
 }
 
 ProjectApolloChecklistMFD::~ProjectApolloChecklistMFD ()
@@ -153,14 +167,15 @@ ProjectApolloChecklistMFD::~ProjectApolloChecklistMFD ()
 		item.index = i;
 	}
 	*/
+	oapiDestroySurface(hLogo);
 }
 char *ProjectApolloChecklistMFD::ButtonLabel (int bt)
 {
 	// 2nd was "MET", disabled for now, MET is shown by default
-	static char *labelCHKLST[12] = {"NAV","","INFO","","FLSH","AUTO","PgUP","UP","","","DN","PgDN"};
-	static char *labelCHKLSTActiveItem[12] = {"NAV","","INFO","","FLSH","AUTO","PgUP","UP","PRO","FAIL","DN","PgDN"};
-	static char *labelCHKLSTNAV[12] = {"BCK","","INFO","","FLSH","AUTO","PgUP","UP","SEL","REV","DN","PgDN"};
-	static char *labelCHKLSTREV[12] = {"NAV","","INFO","","","AUTO","PgUP","UP","","","DN","PgDN"};
+	static char *labelCHKLST[12] = {"NAV","","INFO","AUTO","EXEC","FLSH","PgUP","UP","BCK","GOTO","DN","PgDN"};
+	static char *labelCHKLSTActiveItem[12] = {"NAV","UNDO","INFO","AUTO","EXEC","FLSH","PgUP","UP","PRO","FAIL","DN","PgDN"};
+	static char *labelCHKLSTNAV[12] = {"BCK","","INFO","AUTO","EXEC","FLSH","PgUP","UP","SEL","REV","DN","PgDN"};
+	static char *labelCHKLSTREV[12] = {"NAV","","INFO","","","","PgUP","UP","","","DN","PgDN"};
 	static char *labelCHKLSTINFO[12] = {"BCK","","","","","","","","","","",""};
 
 	if (screen == PROG_CHKLST) {
@@ -189,45 +204,45 @@ int ProjectApolloChecklistMFD::ButtonMenu (const MFDBUTTONMENU **menu) const
 		// {"Toggle Display","Mission Elapsed Time",'M'},
 		{0,0,0},
 		{"More Information","About This Step",'N'},
-		{0,0,0},
+		{"Toggle AutoComplete",0,';'},
+		{"Toggle Automatic", "Checklist execution", 'E'},
 		{"Toggle Flashing",0,'L'},
-		{"Toggle AutoComplete",0,'A'},
-		{"Scroll Up","One Page",'<'},
+		{"Scroll Up","One Page",'['},
 		{"Scroll Up","One Line",'U'},
-		{0,0,0},
-		{0,0,0},
-		{"Scroll Down","One Line",'D'},
-		{"Scroll Down","One Page",'>'}
+		{"Back To", "Active Item", 'B'},
+		{"Go To","Highlighted Step",'R'},
+		{"Scroll Down","One Line",'J'},
+		{"Scroll Down","One Page",']'}
 	};
 	static const MFDBUTTONMENU mnuCHKLSTActiveItem[12] = {
 		{"Go to","Checklist Navigation",'N'},
 		// {"Toggle Display","Mission Elapsed Time",'M'},
-		{0,0,0},
+		{"Undo","Last Step",'B'},
 		{"More Information","About This Step",'N'},
-		{0,0,0},
+		{"Toggle AutoComplete",0,';'},
+		{"Toggle Automatic", "Checklist execution", 'E'},
 		{"Toggle Flashing",0,'L'},
-		{"Toggle AutoComplete",0,'A'},
-		{"Scroll Up","One Page",'<'},
+		{"Scroll Up","One Page",'['},
 		{"Scroll Up","One Line",'U'},
-		{"Step Succeeds",0,'S'},
+		{"Step Succeeds",0,'P'},
 		{"Step Fails",0,'F'},
-		{"Scroll Down","One Line",'D'},
-		{"Scroll Down","One Page",'>'}
+		{"Scroll Down","One Line",'J'},
+		{"Scroll Down","One Page",']'}
 	};
 	static const MFDBUTTONMENU mnuCHKLSTNAV[12] = {
 		{"Go back to","the Current Checklist",'C'},
 		// {"Toggle Display","Mission Elapsed Time",'M'},
 		{0,0,0},
 		{"More Information","About This Checklist",'N'},
-		{0,0,0},
+		{"Toggle AutoComplete",0,';'},
+		{"Toggle Automatic", "Checklist execution", 'E'},
 		{"Toggle Flashing",0,'L'},
-		{"Toggle AutoComplete",0,'A'},
-		{"Scroll Up","One Page",'<'},
+		{"Scroll Up","One Page",'['},
 		{"Scroll Up","One Line",'U'},
-		{"Select Checklist",0,'S'},
+		{"Select Checklist",0,'P'},
 		{"Review Checklist",0,'R'},
-		{"Scroll Down","One Line",'D'},
-		{"Scroll Down","One Page",'>'}
+		{"Scroll Down","One Line",'J'},
+		{"Scroll Down","One Page",']'}
 	};
 	static const MFDBUTTONMENU mnuCHKLSTREV[12] = {
 		{"Return to","Checklist Navigation",'C'},
@@ -237,12 +252,12 @@ int ProjectApolloChecklistMFD::ButtonMenu (const MFDBUTTONMENU **menu) const
 		{0,0,0},
 		{0,0,0},
 		{"Toggle Hints",0,'H'},
-		{"Scroll Up","One Page",'<'},
+		{"Scroll Up","One Page",'['},
 		{"Scroll Up","One Line",'U'},
 		{0,0,0},
 		{0,0,0},
-		{"Scroll Down","One Line",'D'},
-		{"Scroll Down","One Page",'>'}
+		{"Scroll Down","One Line",'J'},
+		{"Scroll Down","One Page",']'}
 	};
 	static const MFDBUTTONMENU mnuCHKLSTINFO[12] = {
 		{"Back to","Checklist",'B'},
@@ -288,15 +303,21 @@ int ProjectApolloChecklistMFD::ButtonMenu (const MFDBUTTONMENU **menu) const
 bool ProjectApolloChecklistMFD::ConsumeButton (int bt, int event)
 {
 	if (!(event & PANEL_MOUSE_LBDOWN)) return false;
-	
-	static const DWORD btkeyCHKLST[12] = { OAPI_KEY_C,OAPI_KEY_M,OAPI_KEY_N,0,OAPI_KEY_L,OAPI_KEY_A,OAPI_KEY_PRIOR,OAPI_KEY_U,OAPI_KEY_S,OAPI_KEY_F,OAPI_KEY_D,OAPI_KEY_NEXT};
-	static const DWORD btkeyCHKLSTNAV[12] = { OAPI_KEY_C,OAPI_KEY_M,OAPI_KEY_N,0,OAPI_KEY_L,OAPI_KEY_A,OAPI_KEY_PRIOR,OAPI_KEY_U,OAPI_KEY_S,OAPI_KEY_R,OAPI_KEY_D,OAPI_KEY_NEXT};
-	static const DWORD btkeyCHKLSTREV[12] = { OAPI_KEY_C,OAPI_KEY_M,OAPI_KEY_N,0,0,OAPI_KEY_A,OAPI_KEY_PRIOR,OAPI_KEY_U,0,0,OAPI_KEY_D,OAPI_KEY_NEXT};
+
+	static const DWORD btkeyCHKLST[12] = { OAPI_KEY_C,0,OAPI_KEY_N,OAPI_KEY_SEMICOLON,OAPI_KEY_E,OAPI_KEY_L,OAPI_KEY_LBRACKET,OAPI_KEY_U,OAPI_KEY_B,OAPI_KEY_R,OAPI_KEY_J,OAPI_KEY_RBRACKET };
+	static const DWORD btkeyCHKLSTActiveItem[12] = { OAPI_KEY_C,OAPI_KEY_B,OAPI_KEY_N,OAPI_KEY_SEMICOLON,OAPI_KEY_E,OAPI_KEY_L,OAPI_KEY_LBRACKET,OAPI_KEY_U,OAPI_KEY_P,OAPI_KEY_F,OAPI_KEY_J,OAPI_KEY_RBRACKET};
+	static const DWORD btkeyCHKLSTNAV[12] = { OAPI_KEY_C,OAPI_KEY_M,OAPI_KEY_N,OAPI_KEY_SEMICOLON,OAPI_KEY_E,OAPI_KEY_L,OAPI_KEY_LBRACKET,OAPI_KEY_U,OAPI_KEY_P,OAPI_KEY_R,OAPI_KEY_J,OAPI_KEY_RBRACKET};
+	static const DWORD btkeyCHKLSTREV[12] = { OAPI_KEY_C,OAPI_KEY_M,OAPI_KEY_N,0,0,0,OAPI_KEY_LBRACKET,OAPI_KEY_U,0,0,OAPI_KEY_J,OAPI_KEY_RBRACKET};
 	static const DWORD btkeyCHKLSTINFO[12] = { OAPI_KEY_B,OAPI_KEY_M,0,0,0,0,0,0,0,0,0,0};
 
 	if (screen == PROG_CHKLST)
 	{
-		if (bt < 12) return ConsumeKeyBuffered (btkeyCHKLST[bt]);
+		if (CurrentStep == 0) {
+			if (bt < 12) return ConsumeKeyBuffered(btkeyCHKLSTActiveItem[bt]);
+		}
+		else {
+			if (bt < 12) return ConsumeKeyBuffered(btkeyCHKLST[bt]);
+		}
 	}
 	else if (screen == PROG_CHKLSTNAV)
 	{
@@ -338,7 +359,13 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_A)
+		if (key == OAPI_KEY_E)
+		{
+			conn.SetAutoExecute(!conn.GetAutoExecute());
+			InvalidateDisplay();
+			return true;
+		}
+		if (key == OAPI_KEY_SEMICOLON)
 		{
 			ChkLstAutoOn = conn.ChecklistAutocomplete();
 			if (conn.ChecklistAutocomplete(!(ChkLstAutoOn)))
@@ -347,7 +374,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateDisplay();
 			return true;
 		}
-		if (key == OAPI_KEY_PRIOR)
+		if (key == OAPI_KEY_LBRACKET)
 		{
 			for (int i = 0; i < 9; i++) {
 				CurrentStep--;
@@ -370,7 +397,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_S)
+		if (key == OAPI_KEY_P)
 		{
 			if (CurrentStep == 0) {
 				item = conn.GetChecklistItem(-1, CurrentStep);
@@ -392,7 +419,38 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_D)
+		if (key == OAPI_KEY_R) {
+			item = conn.GetChecklistItem(-1, CurrentStep);
+			if (item) {
+				conn.gotoChecklistItem(item);
+				CurrentStep = 0;
+			}
+
+			InvalidateDisplay();
+			InvalidateButtons();
+			return true;
+		}
+		if (key == OAPI_KEY_B && CurrentStep == 0) {
+			// Ensure we have a current item
+			if (conn.GetChecklistItem(-1, 0)) {
+				conn.undoChecklistItem();
+				// Let's reset our cursor, just so the user knows we actually did something.
+				CurrentStep = 0;
+			}
+			
+			InvalidateDisplay();
+			InvalidateButtons();
+			return true;
+		}
+		if (key == OAPI_KEY_B && CurrentStep != 0) {
+			CurrentStep = 0;
+
+			InvalidateDisplay();
+			InvalidateButtons();
+			return true;
+		}
+		
+		if (key == OAPI_KEY_J)
 		{
 			CurrentStep++;
 			if (!conn.GetChecklistItem(-1, CurrentStep))
@@ -402,7 +460,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_NEXT)
+		if (key == OAPI_KEY_RBRACKET)
 		{
 			for (int i = 0; i < 9; i++) {
 				CurrentStep++;
@@ -452,7 +510,13 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 		{
 			return true;
 		}
-		if (key == OAPI_KEY_A)
+		if (key == OAPI_KEY_E)
+		{
+			conn.SetAutoExecute(!conn.GetAutoExecute());
+			InvalidateDisplay();
+			return true;
+		}
+		if (key == OAPI_KEY_SEMICOLON)
 		{
 			ChkLstAutoOn = conn.ChecklistAutocomplete();
 			if (conn.ChecklistAutocomplete(!(ChkLstAutoOn)))
@@ -461,7 +525,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateDisplay();
 			return true;
 		}
-		if (key == OAPI_KEY_PRIOR)
+		if (key == OAPI_KEY_LBRACKET)
 		{
 			TopStep -= NLINES/2;
 			CurrentStep -= NLINES/2;
@@ -492,7 +556,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_S)
+		if (key == OAPI_KEY_P)
 		{			
 			// This spawns the group, if possible
 			conn.GetChecklistItem(CurrentStep, 0);
@@ -517,7 +581,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_D)
+		if (key == OAPI_KEY_J)
 		{
 			if (!HiLghtdLineDown) {
 				HiLghtdLine++;
@@ -537,7 +601,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_NEXT)
+		if (key == OAPI_KEY_RBRACKET)
 		{
 			TopStep = TopStep + NLINES/2;
 			CurrentStep = CurrentStep + NLINES/2;
@@ -597,7 +661,13 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_A)
+		if (key == OAPI_KEY_E)
+		{
+			conn.SetAutoExecute(!conn.GetAutoExecute());
+			InvalidateDisplay();
+			return true;
+		}
+		if (key == OAPI_KEY_SEMICOLON)
 		{
 			ChkLstAutoOn = conn.ChecklistAutocomplete();
 			if (conn.ChecklistAutocomplete(!(ChkLstAutoOn)))
@@ -606,7 +676,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateDisplay();
 			return true;
 		}
-		if (key == OAPI_KEY_PRIOR)
+		if (key == OAPI_KEY_LBRACKET)
 		{
 			CurrentStep -= 6;
 			if (CurrentStep < 0)
@@ -624,7 +694,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_D)
+		if (key == OAPI_KEY_J)
 		{
 			CurrentStep++;
 			//TODO: Prevent overrunning max number of items
@@ -632,7 +702,7 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 			InvalidateButtons();
 			return true;
 		}
-		if (key == OAPI_KEY_NEXT)
+		if (key == OAPI_KEY_RBRACKET)
 		{
 			CurrentStep += 9;
 			//TODO: Prevent overrunning max number of items
@@ -695,17 +765,85 @@ bool ProjectApolloChecklistMFD::ConsumeKeyBuffered (DWORD key)
 
 	return false;
 }
-void ProjectApolloChecklistMFD::Update (HDC hDC)
-{
-	static RECT ShadedBox;
-	ChecklistItem *item;
-	HBRUSH hBr;
 
-	HDC hDCTemp = CreateCompatibleDC(hDC);
-	HBITMAP hBmpTemp = (HBITMAP) SelectObject(hDCTemp, hBmpLogo);
-	StretchBlt(hDC, 1, 1, width - 2, height - 2, hDCTemp, 0, 0, 256, 256, SRCCOPY);
-	DeleteObject(hBmpTemp);
-	DeleteDC(hDCTemp);
+// Find variables to replace in the given buffer
+void ProjectApolloChecklistMFD::substituteVariables(char *buffer,int buflen) {
+	if (buflen > 1000) { buflen = 1000; } // Don't overflow internal edit buffer
+	if (strstr(buffer, "$") != NULL) {
+		char expansion[32];
+		char * destination_pos = 0;
+		int destination_index = 0;
+		int expansion_length = 0;
+		int working_index = 0;
+		// Obtain location of first variable to be substituted
+		destination_pos = strchr(buffer, '$');
+		while (destination_pos != NULL) {
+			char variable_index_string[4];
+			int variable_index = 0;
+			// Ensure clobber
+			variable_index_string[0] = 0;
+			// Determine indexes
+			destination_index = (destination_pos - buffer);
+			working_index = destination_index + 1;
+			// Find parameter ID
+			while (working_index < (int)strlen(buffer) && buffer[working_index] >= '0' && buffer[working_index] <= '9' && (working_index - (destination_index + 1)) < 3) {
+				variable_index_string[working_index - (destination_index + 1)] = buffer[working_index];
+				working_index++;
+			}
+			variable_index_string[working_index - (destination_index + 1)] = 0; // Terminate
+			variable_index = atoi(variable_index_string);
+			if (variable_index > 15) { variable_index = 15; }
+			if (variable_index < 0) { variable_index = 0; }
+			// sprintf(oapiDebugString(), "VARIABLE-INDEX-STRING %s, VARIABLE-INDEX %d", variable_index_string,variable_index);
+			// Find what we are substituting for this
+			if (saturn) {
+				if (saturn->Checklist_Variable[variable_index][0] != 0) {
+					strncpy(expansion, saturn->Checklist_Variable[variable_index], 32);
+				} else {
+					expansion[0] = 0;
+				}
+			} else {
+				if (lem) {
+					if (lem->Checklist_Variable[variable_index][0] != 0) {
+						strncpy(expansion, lem->Checklist_Variable[variable_index], 32);
+					} else {
+						expansion[0] = 0;
+					}
+				} else {
+					expansion[0] = 0; // Shouldn't be able to get here, the crawler can't.
+				}
+			}
+			// If it's emptystring, replace that with an ellipsis.
+			if (expansion[0] == 0) {
+				strncpy(expansion, "...", 32);
+			}
+			// Now do the substitution
+			expansion_length = (int)strlen(expansion);
+			// if (expansion_length > 0) { expansion_length -= 1;  } // Don't count terminating null
+			// strncpy on Windows can't overwrite itself, so we have to use a temporary buffer.
+			char tmp[1000];
+			strncpy(tmp, buffer + working_index, buflen);
+			strncpy(buffer + (destination_index + expansion_length), tmp, buflen - (destination_index + expansion_length));
+			working_index = destination_index;
+			while (working_index < (destination_index + expansion_length)) {
+				buffer[working_index] = expansion[working_index - destination_index];
+				working_index++;
+			}
+			// Find next variable to be substituted
+			destination_pos = strchr((buffer + working_index), '$');
+		}
+	}
+}
+
+bool ProjectApolloChecklistMFD::Update (oapi::Sketchpad* skp)
+{
+	ChecklistItem *item;
+	oapi::Brush *hBr;
+
+	SURFHANDLE s = skp->GetSurface();
+	RECT src{ 0, 0, 255, 255 };
+	RECT dst{ 1, 1, (LONG)width - 2, (LONG)height - 2 };
+	oapiBlt(s, hLogo, &dst, &src);
 
 	// Retrieve Checklists
 	vector<ChecklistGroup> *temp = conn.GetChecklistList();
@@ -716,48 +854,36 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 
 	if (screen == PROG_CHKLST)
 	{
-		SelectDefaultFont(hDC, 0);
+		skp->SetFont(GetDefaultFont(0));
 		char *cn = conn.checklistName();
 		if (cn)
-			Title(hDC, cn);
+			Title(skp, cn);
 		
 		// Display the MET after the header
 		if (bDisplayMET)
 		{
-			SetTextColor (hDC, RGB(225, 225, 255)); // blue 
-			SetTextAlign (hDC, TA_CENTER);
+			skp->SetTextColor(RGB(225, 225, 255)); // blue 
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
 			line = DisplayMissionElapsedTime();
-			TextOut(hDC, (int) (width * .5), (int) (height * 0.05), line.c_str(), line.size());
+			skp->Text((int)(width * .5), (int)(height * 0.05), line.c_str(), line.size());
 		}
 
-		SetTextAlign (hDC, TA_LEFT);
-		SelectDefaultPen(hDC, 1);
-		MoveToEx (hDC, (int) (width * 0.02), (int) (height * 0.94), 0);
-		LineTo (hDC, (int) (width * 0.98), (int) (height * 0.94));
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->SetPen(GetDefaultPen(0));
+		skp->MoveTo((int)(width * 0.02), (int)(height * 0.94));
+		skp->LineTo((int)(width * 0.98), (int)(height * 0.94));
 
-		//display AutoToggle selection box.
-		hBr = CreateSolidBrush( RGB(0, 150, 0));
-		if (!conn.ChecklistAutocomplete()) {
-			SetRect(&ShadedBox,(int) (width * 0.34),(int) (height * 0.955),(int) (width * 0.47),(int) (height*.999));
-		} else {
-			SetRect(&ShadedBox,(int) (width * 0.24),(int) (height * 0.955),(int) (width * 0.34),(int) (height*.999));
-		}
-		FillRect(hDC, &ShadedBox, hBr);
-		SetTextColor (hDC, RGB(0, 255, 0));
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * .05), (int) (height * .95), " AUTO:  ON  OFF", 15);
-
-		//display flashing selection box. 
-		if (!conn.GetChecklistFlashing()) {
-			SetRect(&ShadedBox,(int) (width * 0.82),(int) (height * 0.955),(int) (width * 0.95),(int) (height*.999));
-		} else {
-			SetRect(&ShadedBox,(int) (width * 0.72),(int) (height * 0.955),(int) (width * 0.82),(int) (height*.999));
-		}
-		FillRect(hDC, &ShadedBox, hBr);
-		DeleteObject(hBr);
-		SetTextColor (hDC, RGB(0, 255, 0));
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * .5), (int) (height * .95), " FLASH:  ON  OFF", 16);
+		// Display bottom flag row
+		bool autocomplete = conn.ChecklistAutocomplete();
+		bool autoexec = conn.GetAutoExecute();
+		bool flash = conn.GetChecklistFlashing();
+		skp->SetTextColor(RGB(0, 255, 0));
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->Text((int)(width * 0.05), (int)(height * .95), autocomplete ? "AUTO: ON " : "AUTO: OFF", strlen("AUTO: OFF"));
+		skp->SetTextAlign(oapi::Sketchpad::CENTER);
+		skp->Text(width / 2, (int)(height * .95), autoexec ? "EXEC: ON " : "EXEC: OFF", strlen("EXEC: OFF"));
+		skp->SetTextAlign(oapi::Sketchpad::RIGHT);
+		skp->Text(width - (int)(width * 0.05), (int)(height * .95), flash ? "FLASH: ON " : "FLASH: OFF", strlen("FLASH: OFF"));
 
 		//Retrieve 15 visible checklist steps  (all are displayed on two lines)
 		//Lines 1,2,3,4,5,6,7,8,9 (index 0/1,2/3,4/5,6/7,8/9,10/11,12/13,14/15,16/17)
@@ -773,9 +899,9 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 					if (StepCnt != 0)
 						cnt++; //go to next line
 					if (cnt >= 20) break;
-					SetTextColor(hDC,RGB(225, 225, 255)); 
-					SetTextAlign (hDC, TA_CENTER);
-					TextOut(hDC, (int) (width * .5), (int) (height * (LINE0+cnt*HLINE)), item->heading1, strlen(item->heading1));
+					skp->SetTextColor(RGB(225, 225, 255));
+					skp->SetTextAlign(oapi::Sketchpad::CENTER);
+					skp->Text((int)(width * .5), (int)(height * (LINE0 + cnt * HLINE)), item->heading1, strlen(item->heading1));
 					cnt++;
 					cnt++; //go to next line to write information
 				}
@@ -786,11 +912,11 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 					if (strlen(item->heading1) == 0 && StepCnt != 0 && !linebreakpanel)
 						cnt++; //go to next line
 					if (cnt >= 20) break;
-					SetTextColor(hDC,RGB(225, 225, 255)); 
-					SetTextAlign (hDC, TA_LEFT);
+					skp->SetTextColor(RGB(225, 225, 255));
+					skp->SetTextAlign(oapi::Sketchpad::LEFT);
 					//display Current Checklist Mission Time
 					line = DisplayChecklistMissionTime(item);
-					TextOut(hDC, (int) (width * .01), (int) (height * (LINE0+cnt*HLINE)), line.c_str(), line.size());
+					skp->Text((int)(width * .01), (int)(height * (LINE0 + cnt * HLINE)), line.c_str(), line.size());
 					cnt++; //go to next line to write information
 				}
 				if (cnt >= 20) break;
@@ -800,9 +926,9 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 					if (strlen(item->heading1) == 0 && (item->relativeEvent == NO_TIME_DEF || item->relativeEvent == HIDDEN_DELAY) && StepCnt != 0 && !linebreakpanel)
 						cnt++; //go to next line
 					if (cnt >= 20) break;
-					SetTextColor(hDC,RGB(225, 225, 255)); 
-					SetTextAlign (hDC, TA_LEFT);
-					TextOut(hDC, (int) (width * .03), (int) (height * (LINE0+cnt*HLINE)), item->heading2, strlen(item->heading2));
+					skp->SetTextColor(RGB(225, 225, 255));
+					skp->SetTextAlign(oapi::Sketchpad::LEFT);
+					skp->Text((int)(width * .03), (int)(height * (LINE0 + cnt * HLINE)), item->heading2, strlen(item->heading2));
 					cnt++; //go to next line to write information
 				}
 				if (cnt >= 20) break;
@@ -815,30 +941,34 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 				//Display Highlighted box
 				if (StepCnt == 0 || StepCnt == -CurrentStep) {
 					if (StepCnt == -CurrentStep) {
-						hBr = CreateSolidBrush( RGB(0, 100, 0));
+						hBr = oapiCreateBrush(RGB(0, 100, 0));
 					} else {
-						hBr = CreateSolidBrush( RGB(0, 50, 0));
+						hBr = oapiCreateBrush(RGB(0, 50, 0));
 					}
-					SetRect(&ShadedBox,(int) (width * .01),(int) (height * (LINE0+cnt*HLINE+.008)),(int) (width * .99), (int) (height * (LINE1+cnt*HLINE+.01)));
-					FillRect(hDC, &ShadedBox, hBr);
-					DeleteObject(hBr);
+					oapi::Brush *oldBrush = skp->SetBrush(hBr);
+					oapi::Pen* oldPen = skp->SetPen(nullptr);
+					skp->Rectangle((int)(width * .01), (int)(height * (LINE0 + cnt * HLINE + .008)), (int)(width * .99), (int)(height * (LINE1 + cnt * HLINE + .01)));
+					skp->SetBrush(oldBrush);
+					skp->SetPen(oldPen);
+					oapiReleaseBrush(hBr);
 				}
 
 				//Print Step
 				if (item->callGroup == -1) {
 					if (item->automatic) {
-						SetTextColor (hDC, RGB(0, 255, 0));
+						skp->SetTextColor(RGB(0, 255, 0));
 					} else {
-						SetTextColor (hDC, RGB(255, 255, 0));
+						skp->SetTextColor(RGB(255, 255, 0));
 					}
 				} else {
-					SetTextColor (hDC, RGB(0, 255, 255));
+					skp->SetTextColor(RGB(0, 255, 255));
 				}
-				SetTextAlign (hDC, TA_LEFT);
+				skp->SetTextAlign(oapi::Sketchpad::LEFT);
 
 				// Line break
 				char buffer[1000];
 				strcpy(buffer, item->text);
+				this->substituteVariables(buffer, 1000);
 				if (strlen(buffer) > 34) {
 					while (strlen(buffer) > 34) {
 						int i, breakpos = 0;
@@ -850,7 +980,7 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 						}
 						if (breakpos == 0) breakpos = 30;
 
-						TextOut(hDC, (int) (width * .05), (int) (height * (LINE0+cnt*HLINE)), buffer, breakpos);
+						skp->Text((int)(width * .05), (int)(height * (LINE0 + cnt * HLINE)), buffer, breakpos);
 						cnt++; //go to next line
 						if (cnt >= 20) break;
 
@@ -861,10 +991,10 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 						strcpy(buffer, tmp);
 					}
 					if (cnt >= 20) break;
-					TextOut(hDC, (int) (width * .05), (int) (height * (LINE0+cnt*HLINE)), buffer, strlen(buffer));
+					skp->Text((int)(width * .05), (int)(height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
 
 				} else {
-					TextOut(hDC, (int) (width * .05), (int) (height * (LINE0+cnt*HLINE)), buffer, strlen(buffer));
+					skp->Text((int)(width * .05), (int)(height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
 				}
 
 				//Print panel
@@ -875,8 +1005,8 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 						if (cnt >= 20) break;
 						linebreakpanel = true;
 					}
-					SetTextAlign (hDC, TA_RIGHT);
-					TextOut(hDC, (int) (width * .98), (int) (height * (LINE0+cnt*HLINE)), item->panel, strlen(item->panel));
+					skp->SetTextAlign(oapi::Sketchpad::RIGHT);
+					skp->Text((int)(width * .98), (int)(height* (LINE0 + cnt * HLINE)), item->panel, strlen(item->panel));
 				}
 			} else {
 				if (StepCnt == 0 && CurrentStep != 0) {
@@ -888,53 +1018,68 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 			StepCnt++;
 		}
 		if (noChecklist) {
-			SetTextColor (hDC, RGB(0, 255, 0));
-			SetTextAlign (hDC, TA_CENTER);
-			TextOut(hDC, (int) (width * .5), (int) (height * .4), "(No active checklist)", 21);
+			skp->SetTextColor(RGB(0, 255, 0));
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * .5), (int)(height * .4), "(No active checklist)", 21);
 		}
 	}
 	else if (screen == PROG_CHKLSTNAV)
 	{
-		SelectDefaultFont(hDC, 0);				
-		Title(hDC, "Checklist Navigation");
-		
+		skp->SetFont(GetDefaultFont(0));
+		Title(skp, "Checklist Navigation");
+
 		// Display the MET after the header
 		if (bDisplayMET)
 		{
-			SetTextColor (hDC, RGB(225, 225, 255)); // blue 
-			SetTextAlign (hDC, TA_CENTER);
+			skp->SetTextColor(RGB(225, 225, 255)); // blue 
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
 			line = DisplayMissionElapsedTime();
-			TextOut(hDC, (int) (width * .5), (int) (height * 0.05), line.c_str(), line.size());
+			skp->Text((int)(width * .5), (int)(height * 0.05), line.c_str(), line.size());
 		}
 
-		SelectDefaultPen(hDC, 1);
-		MoveToEx (hDC, (int) (width * 0.02), (int) (height * 0.94), 0);
-		LineTo (hDC, (int) (width * 0.98), (int) (height * 0.94));
+		skp->SetPen(GetDefaultPen(0));
+		skp->MoveTo((int)(width * 0.02), (int)(height * 0.94));
+		skp->LineTo((int)(width * 0.98), (int)(height * 0.94));
 
 		//display AutoToggle selection box.
-		hBr = CreateSolidBrush( RGB(0, 150, 0));
+		hBr = oapiCreateBrush(RGB(0, 150, 0));
+		oapi::Brush* oldBrush = skp->SetBrush(hBr);
+		oapi::Pen* oldPen = skp->SetPen(nullptr);
 		if (!conn.ChecklistAutocomplete()) {
-			SetRect(&ShadedBox,(int) (width * 0.34),(int) (height * 0.955),(int) (width * 0.47), (int) (height - .999));
+			skp->Rectangle((int)(width * 0.34), (int)(height * 0.955), (int)(width * 0.47), (int)(height - .999));
 		} else {
-			SetRect(&ShadedBox,(int) (width * 0.24),(int) (height * 0.955),(int) (width * 0.34), (int) (height - .999));
+			skp->Rectangle((int)(width * 0.24), (int)(height * 0.955), (int)(width * 0.34), (int)(height - .999));
 		}
-		FillRect(hDC, &ShadedBox, hBr);
-		SetTextColor (hDC, RGB(0, 255, 0));
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * .05), (int) (height * .95), " AUTO:  ON  OFF", 15);
+		skp->SetBrush(oldBrush);
+		skp->SetPen(oldPen);
+		skp->SetTextColor(RGB(0, 255, 0));
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->Text((int)(width * .05), (int)(height * .95), " AUTO:  ON  OFF", 15);
 
 		//display flashing selection box.
+		oldBrush = skp->SetBrush(hBr);
+		oldPen = skp->SetPen(nullptr);
 		if (!conn.GetChecklistFlashing()) {
-			SetRect(&ShadedBox,(int) (width * 0.82),(int) (height * 0.955),(int) (width * 0.95), (int) (height - .999));
+			skp->Rectangle((int) (width * 0.82),(int) (height * 0.955),(int) (width * 0.95), (int) (height - .999));
 		} else {
-			SetRect(&ShadedBox,(int) (width * 0.72),(int) (height * 0.955),(int) (width * 0.82), (int) (height - .999));
+			skp->Rectangle((int) (width * 0.72),(int) (height * 0.955),(int) (width * 0.82), (int) (height - .999));
 		}
-		FillRect(hDC, &ShadedBox, hBr);
-		DeleteObject(hBr);
-		SetTextColor (hDC, RGB(0, 255, 0));
-		SetTextAlign (hDC, TA_LEFT);
-		TextOut(hDC, (int) (width * .5), (int) (height * .95), " FLASH:  ON  OFF", 16);
-		
+		skp->SetBrush(oldBrush);
+		skp->SetPen(oldPen);
+		oapiReleaseBrush(hBr);
+		skp->SetTextColor(RGB(0, 255, 0));
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
+		skp->Text((int)(width * .5), (int)(height * .95), " FLASH:  ON  OFF", 16);
+
+		// Check if any checklist groups are available
+		if (NumChkLsts == 0)
+		{
+			skp->SetTextColor(RGB(0, 255, 0));
+			skp->SetTextAlign(oapi::Sketchpad::CENTER);
+			skp->Text((int)(width * .5), (int)(height * .4), "(No checklists available)", 25);
+			return true;
+		}
+
 		//TODO: Handle Writing Text
 		/*
 		sprintf(buffer, "%d", groups.size());
@@ -946,7 +1091,7 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 		//sprintf(oapiDebugString(), "TopStep: %d  CurrentStep: %d  HighLightedStep: %d", TopStep,CurrentStep,HiLghtdLine);
 
 		//Set up Type for checklist display
-		SetTextAlign (hDC, TA_LEFT);
+		skp->SetTextAlign(oapi::Sketchpad::LEFT);
 		int cnt, grpcnt = 0;
 
 		// Make sure that the HiLghtdLine is shown actually
@@ -995,9 +1140,9 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 				if (grpcnt != 0)
 					cnt++; //go to next line
 				if (cnt >= NLINES) break;
-				SetTextColor(hDC, RGB(225, 225, 255)); 
-				SetTextAlign(hDC, TA_CENTER);
-				TextOut(hDC, (int) (width * .5), (int) (height * (LINE0 + cnt * HLINE)), grp->heading, strlen(grp->heading));
+				skp->SetTextColor(RGB(225, 225, 255));
+				skp->SetTextAlign(oapi::Sketchpad::CENTER);
+				skp->Text((int)(width * .5), (int)(height * (LINE0 + cnt * HLINE)), grp->heading, strlen(grp->heading));
 				cnt++;
 				cnt++; //go to next line to write information
 			}
@@ -1005,18 +1150,21 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 
 			//display Highlighted box
 			if (grpcnt == HiLghtdLine) {
-				hBr = CreateSolidBrush( RGB(0, 100, 0));
-				SetRect(&ShadedBox,(int) (width * .01),(int) (height * (LINE0 + cnt * HLINE + .01)),(int) (width * .99), (int) (height * (LINE1 + cnt * HLINE + .01)));
-				FillRect(hDC, &ShadedBox, hBr);
-				DeleteObject(hBr);
+				hBr = oapiCreateBrush(RGB(0, 100, 0));
+				oapi::Brush* oldBrush = skp->SetBrush(hBr);
+				oapi::Pen* oldPen = skp->SetPen(nullptr);
+				skp->Rectangle((int)(width * .01), (int)(height * (LINE0 + cnt * HLINE + .01)), (int)(width * .99), (int)(height * (LINE1 + cnt * HLINE + .01)));
+				skp->SetBrush(oldBrush);
+				skp->SetPen(oldPen);
+				oapiReleaseBrush(hBr);
 				HiLghtdLineDown = true;
 			} else {
 				HiLghtdLineDown = false;
 			}
 
-			SetTextColor (hDC, RGB(0, 255, 0));
-			SetTextAlign (hDC, TA_LEFT);
-			TextOut(hDC, (int) (width * .05), (int) (height * (LINE0 + (cnt * HLINE))), grp->name, strlen(grp->name));
+			skp->SetTextColor(RGB(0, 255, 0));
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
+			skp->Text((int)(width * .05), (int)(height* (LINE0 + (cnt * HLINE))), grp->name, strlen(grp->name));
 
 			grpcnt++;
 		}
@@ -1077,40 +1225,43 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 	{
 		item = conn.GetChecklistItem(-1, CurrentStep);
 		if (item) {
-			SelectDefaultFont(hDC, 0);
-			Title(hDC, "Checklist Information");
+			skp->SetFont(GetDefaultFont(0));
+			Title(skp, "Checklist Information");
 			// Display the MET after the header
-			if (bDisplayMET)
-			{
-				SetTextColor (hDC, RGB(225, 225, 255)); // blue 
-				SetTextAlign (hDC, TA_CENTER);
+			if (bDisplayMET) {
+				skp->SetTextColor(RGB(225, 225, 255)); // blue 
+				skp->SetTextAlign(oapi::Sketchpad::CENTER);
 				line = DisplayMissionElapsedTime();
-				TextOut(hDC, (int) (width * .5), (int) (height * 0.05), line.c_str(), line.size());
+				skp->Text((int)(width * .5), (int)(height * 0.05), line.c_str(), line.size());
 			}
 			cnt = 1;
-			SetTextColor(hDC,RGB(225, 225, 255)); 
-			SetTextAlign (hDC, TA_LEFT);
+			skp->SetTextColor(RGB(225, 225, 255));
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
 			//display Current Checklist Mission Time
 			if (item->relativeEvent != NO_TIME_DEF && item->relativeEvent != HIDDEN_DELAY) {
 				line = DisplayChecklistMissionTime(item);
-				TextOut(hDC, (int) (width * .02), (int) (height * (LINE0 + cnt * HLINE)), line.c_str(), line.size());
+				skp->Text((int)(width * .02), (int)(height* (LINE0 + cnt * HLINE)), line.c_str(), line.size());
 				cnt = cnt + 2;
 			}
 			//display Highlighted box
-			hBr = CreateSolidBrush( RGB(0, 100, 0));
-			SetRect(&ShadedBox,(int) (width * .01),(int) (height * (LINE0 + cnt * HLINE + .01)),(int) (width * .99), (int) (height * (LINE0 + (cnt + 1) * HLINE + .01)));
-			FillRect(hDC, &ShadedBox, hBr);
-			DeleteObject(hBr);
-			SelectDefaultPen(hDC, 1);
-			MoveToEx (hDC, (int) (width * 0.02), (int) (height * 0.94), 0);
-			LineTo (hDC, (int) (width * 0.98), (int) (height * 0.94));
-			SelectDefaultFont(hDC, 0);
-			SetTextColor (hDC, RGB(0, 255, 0));
-			SetTextAlign (hDC, TA_LEFT);
+			hBr = oapiCreateBrush(RGB(0, 100, 0));
+			oapi::Brush* oldBrush = skp->SetBrush(hBr);
+			oapi::Pen* oldPen = skp->SetPen(nullptr);
+			skp->Rectangle((int)(width * .01), (int)(height* (LINE0 + cnt * HLINE + .01)), (int)(width * .99), (int)(height* (LINE0 + (cnt + 1) * HLINE + .01)));
+			skp->SetBrush(oldBrush);
+			skp->SetPen(oldPen);
+			oapiReleaseBrush(hBr);
+			skp->SetPen(GetDefaultPen(0));
+			skp->MoveTo((int)(width * 0.02), (int)(height * 0.94));
+			skp->LineTo((int)(width * 0.98), (int)(height * 0.94));
+			skp->SetFont(GetDefaultFont(0));
+			skp->SetTextColor(RGB(0, 255, 0));
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
 
 			// Item
 			char buffer[1000];
 			strcpy(buffer, item->text);
+			this->substituteVariables(buffer, 1000);
 			if (strlen(buffer) > 34) {
 				while (strlen(buffer) > 34) {
 					int i, breakpos = 0;
@@ -1122,7 +1273,7 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 					}
 					if (breakpos == 0) breakpos = 30;
 
-					TextOut(hDC, (int) (width * .05), (int) (height * (LINE0 + cnt * HLINE)), buffer, breakpos);
+					skp->Text((int)(width * .05), (int)(height* (LINE0 + cnt * HLINE)), buffer, breakpos);
 					cnt++; //go to next line
 
 					char tmp[1000];
@@ -1131,21 +1282,33 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 					strcat(tmp, buffer + breakpos + 1);
 					strcpy(buffer, tmp);
 				}
-				TextOut(hDC, (int) (width * .05), (int) (height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
+				skp->Text((int)(width * .05), (int)(height* (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
 			} else {
-				TextOut(hDC, (int) (width * .05), (int) (height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
-			}			
+				skp->Text((int)(width * .05), (int)(height* (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
+			}
 			// Line break
 			cnt = cnt + 2;
 
 			// Info
-			SetTextColor(hDC, RGB(0, 225, 0)); 
-			SetTextAlign(hDC, TA_LEFT);
+			skp->SetTextColor(RGB(0, 225, 0));
+			skp->SetTextAlign(oapi::Sketchpad::LEFT);
 			strcpy(buffer, item->info);
-			if (strlen(buffer) > 34) {
-				while (strlen(buffer) > 34) {
+			// Variable substitution comes first, so we can include the variable expansion in line length calculations
+			this->substituteVariables(buffer,1000);
+			// Now output is
+			if (strlen(buffer) > 34 || strstr(buffer, "\n") != NULL) {
+				char * nlp = strchr(buffer, '\n');
+				while (strlen(buffer) > 34 || nlp != NULL) {
 					int i, breakpos = 0;
-					for (i = 33; i >= 0; i--) {
+					for (i = 33; i >= 0; i--) {						
+						if (i > (int)strlen(buffer)) { i = (int)strlen(buffer); } // Don't fall off end if we're just handling a newline
+						// Which mode are we in?
+						if (nlp != NULL) {
+							breakpos = (nlp - (char *)&buffer);
+							if (breakpos <= 34) { // Do we still need to wrap?
+								break; // No, we're done here.
+							}
+						}
 						if (buffer[i] == ' ') {
 							breakpos = i;
 							break;
@@ -1153,17 +1316,18 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 					}
 					if (breakpos == 0) breakpos = 30;
 
-					TextOut(hDC, (int) (width * .05), (int) (height * (LINE0 + cnt * HLINE)), buffer, breakpos);
+					skp->Text((int)(width * .05), (int)(height* (LINE0 + cnt * HLINE)), buffer, breakpos);
 					cnt++; //go to next line
 
 					char tmp[1000];
 					strcpy(tmp, buffer + breakpos + 1);
 					strcpy(buffer, tmp);
+					nlp = strchr(buffer, '\n');
 				}
-				TextOut(hDC, (int) (width * .05), (int) (height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
+				skp->Text((int)(width * .05), (int)(height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
 
 			} else {
-				TextOut(hDC, (int) (width * .05), (int) (height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
+				skp->Text((int)(width * .05), (int)(height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
 			}
 
 			// Line break
@@ -1173,13 +1337,14 @@ void ProjectApolloChecklistMFD::Update (HDC hDC)
 			if (strlen(item->panel) > 0) {
 				sprintf(buffer, "Panel: %s", item->panel);
 
-				SetTextColor(hDC, RGB(0, 225, 0)); 
-				SetTextAlign (hDC, TA_RIGHT);
-				TextOut(hDC, (int) (width * .98), (int) (height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
+				skp->SetTextColor(RGB(0, 225, 0));
+				skp->SetTextAlign(oapi::Sketchpad::RIGHT);
+				skp->Text((int)(width * .98), (int)(height * (LINE0 + cnt * HLINE)), buffer, strlen(buffer));
 				cnt = cnt + 2;
 			}
 		}
 	}
+	return true;
 }
 std::string ProjectApolloChecklistMFD::DisplayChecklistMissionTime(ChecklistItem *item)
 {
@@ -1366,10 +1531,17 @@ std::string ProjectApolloChecklistMFD::DisplayMissionElapsedTime (void)
 	char buffer[20];
 	double mt = 0;
 
-	// Take the mission time from class 
-	if (saturn){ mt = saturn->GetMissionTime(); }
-	if (crawler){ mt = crawler->GetMissionTime(); }
-	if (lem){ mt = lem->GetMissionTime(); }
+	if (mcc)
+	{
+		mt = mcc->GetMissionTime();
+	}
+
+	if (mt <= 0.0) //Mission time from MCC might be nonsense before liftoff
+	{
+		if (saturn) { mt = saturn->GetMissionTime(); }
+		if (crawler) { mt = crawler->GetMissionTime(); }
+		if (lem) { mt = lem->GetMissionTime(); }
+	}
 
 	int secs = abs((int) mt);
 	int hours = (secs / 3600);

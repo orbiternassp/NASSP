@@ -23,9 +23,9 @@
   **************************************************************************/
 
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include <stdio.h>
 
 #include "PanelSDK/PanelSDK.h"
@@ -408,8 +408,75 @@ void NWayPowerMerge::WireToBus(int bus, e_object* e)
 		sources[bus - 1] = e;
 }
 
+ThreePhasePowerMerge::ThreePhasePowerMerge(char *i_name, PanelSDK &p) : sdk(p)
+{
+	if (i_name)
+		strcpy(name, i_name);
+
+	Phase1 = 0;
+	Phase2 = 0;
+	Phase3 = 0;
+
+	//
+	// Register with the Panel SDK so it will call our update function.
+	//
+
+	sdk.AddElectrical(this, false);
+}
+
+double ThreePhasePowerMerge::Voltage()
+{
+	//Require two of the three input sources to have sufficient voltage
+
+
+	double Volts1 = Phase1->Voltage();
+	double Volts2 = Phase2->Voltage();
+	double Volts3 = Phase3->Voltage();
+
+	if (Volts1 != 0 && Volts2 != 0 && Volts3 != 0) return (Volts1 + Volts2 + Volts3) / 3.0;
+
+	if (Volts1 != 0 && Volts2 != 0) return (Volts1 + Volts2) / 2.0;
+	if (Volts1 != 0 && Volts3 != 0) return (Volts1 + Volts3) / 2.0;
+	if (Volts2 != 0 && Volts3 != 0) return (Volts2 + Volts3) / 2.0;
+
+	return 0;
+}
+
+void ThreePhasePowerMerge::DrawPower(double watts)
+
+{
+	double Volts = 0.0;
+	double VoltsA = Phase1->Voltage();
+	double VoltsB = Phase2->Voltage();
+	double VoltsC = Phase3->Voltage();
+
+	power_load += watts;
+
+	Volts = VoltsA + VoltsB + VoltsC;
+
+	if (Volts > 0.0) {
+		if (VoltsA != 0.0)
+			Phase1->DrawPower(watts * VoltsA / Volts);
+		if (VoltsB != 0.0)
+			Phase2->DrawPower(watts * VoltsB / Volts);
+		if (VoltsC != 0.0)
+			Phase3->DrawPower(watts * VoltsC / Volts);
+	}
+}
+
+double ThreePhasePowerMerge::Current()
+
+{
+	double Volts = Voltage();
+
+	if (Volts > 0.0) {
+		return power_load / Volts;
+	}
+	return 0.0;
+}
+
 DCBusController::DCBusController(char *i_name, PanelSDK &p) : 
-	sdk(p), fcPower(0, p), batPower(0, p), busPower(0, p, 4)
+	sdk(p), fcPower(0, p), batPower(0, p), busPower(0, p, 3)
 
 {
 	if (i_name)
@@ -431,7 +498,7 @@ DCBusController::DCBusController(char *i_name, PanelSDK &p) :
 	sdk.AddElectrical(this, false);
 }
 
-void DCBusController::Init(e_object *fc1, e_object *fc2, e_object *fc3, e_object *bat1, e_object *bat2, e_object *gse, e_object *vp, e_object *bc1, e_object *bc2, e_object *bc3)
+void DCBusController::Init(e_object *fc1, e_object *fc2, e_object *fc3, e_object *bat1, e_object *bat2, e_object *gse, e_object *bc1, e_object *bc2, e_object *bc3)
 
 {
 	fuelcell1 = fc1;
@@ -449,7 +516,6 @@ void DCBusController::Init(e_object *fc1, e_object *fc2, e_object *fc3, e_object
 	busPower.WireToBus(1, &fcPower);
 	busPower.WireToBus(2, &batPower);
 	busPower.WireToBus(3, NULL);		// Source 3 is for ground power.
-	busPower.WireToBus(4, vp);			// Source 4 is for docked vessel power.
 }
 
 void DCBusController::ConnectFuelCell(int fc, bool connect)
@@ -476,18 +542,20 @@ void DCBusController::ConnectFuelCell(int fc, bool connect)
 }
 
 void DCBusController::refresh(double dt)
-
 {
+	const double DisconnectCurrent = 108.0; // Spec from CSM databook is 100 Amperes minimum for disconnect 
+	// at 112 Amperes the disconnect delay is 80 seconds; 108 seems like a good compromise to prevent disconnecting exactly at 100 due to transients
+
 	// Disconnect because of to high current
-	if (fuelcell1->Current() > 75.0 && fcPower.IsBusConnected(1) && busCont1->Voltage() > SP_MIN_DCVOLTAGE) {
+	if (fuelcell1->Current() > DisconnectCurrent && fcPower.IsBusConnected(1) && busCont1->Voltage() > SP_MIN_DCVOLTAGE) {
 		fcPower.WireToBus(1, NULL);
 		fcDisconnectAlarm[1] = true;
 	}
-	if (fuelcell2->Current() > 75.0 && fcPower.IsBusConnected(2) && busCont2->Voltage() > SP_MIN_DCVOLTAGE) {
+	if (fuelcell2->Current() > DisconnectCurrent && fcPower.IsBusConnected(2) && busCont2->Voltage() > SP_MIN_DCVOLTAGE) {
 		fcPower.WireToBus(2, NULL);
 		fcDisconnectAlarm[2] = true;
 	}
-	if (fuelcell3->Current() > 75.0 && fcPower.IsBusConnected(3) && busCont3->Voltage() > SP_MIN_DCVOLTAGE) {
+	if (fuelcell3->Current() > DisconnectCurrent && fcPower.IsBusConnected(3) && busCont3->Voltage() > SP_MIN_DCVOLTAGE) {
 		fcPower.WireToBus(3, NULL);
 		fcDisconnectAlarm[3] = true;
 	}
@@ -524,15 +592,9 @@ void DCBusController::refresh(double dt)
 		batPower.WireToBuses(NULL, NULL);
 	}
 
-	// The batteries are connected via diodes, so the battery voltage needs to be higher than the 
-	// fuel cell voltage to draw power
-	if (batPower.Voltage() > fcPower.Voltage() + .7)	// diode bias
-		busPower.WireToBus(2, &batPower);
-	else if (batPower.Voltage() < fcPower.Voltage())
-		busPower.WireToBus(2, NULL);
 
-	//if (!strcmp(name, "MainBusAController"))
-	//	sprintf(oapiDebugString(), "FC %.2f, BAT %.2f", fcPower.Voltage(), batPower.Voltage());
+	/*if (!strcmp(name, "MainBusAController"))
+		sprintf(oapiDebugString(), "FC %.2f, BAT %.2f", fcPower.Voltage(), batPower.Voltage());*/
 }
 
 bool DCBusController::IsFuelCellConnected(int fc)
@@ -552,6 +614,11 @@ bool DCBusController::IsBusContPowered(int fc)
 		return (busCont3->Voltage() > SP_MIN_DCVOLTAGE);
 }
 
+//Temporary until the SM buses are properly simulated
+bool DCBusController::IsSMBusPowered()
+{
+	return (fcPower.Voltage() > SP_MIN_DCVOLTAGE);
+}
 
 bool DCBusController::IsFuelCellDisconnectAlarm()
 
@@ -621,13 +688,15 @@ BatteryCharger::BatteryCharger(char *i_name, PanelSDK &p) :
 	batSupply3 = NULL;
 	currentBattery = NULL;
 	acPower = NULL;
+	bat3Power = NULL;
 
 	sdk.AddElectrical(this, false);
 }
 
 void BatteryCharger::Init(e_object *bat1, e_object *bat2, e_object *bat3, 
 					      e_object *batSup1, e_object *batSup2, e_object *batSup3,
-			              e_object *dc1, e_object *dc2, e_object *ac)
+			              e_object *dc1, e_object *dc2, e_object *ac,
+						  e_object *bat3pwr)
 {
 	battery1 = bat1;
 	battery2 = bat2;
@@ -637,35 +706,56 @@ void BatteryCharger::Init(e_object *bat1, e_object *bat2, e_object *bat3,
 	batSupply2 = batSup2;
 	batSupply3 = batSup3;
 
+	bat3Power = bat3pwr;
+
 	dcPower.WireToBuses(dc1, dc2);
 	acPower = ac;
 }
 
 void BatteryCharger::Charge(int bat)
-
 {
 	if (bat == 0) {
 		batSupply1->WireTo(NULL);
 		batSupply2->WireTo(NULL);
-		batSupply3->WireTo(NULL);
+
+		//Battery 3 online
+		battery3->WireTo(NULL);
+		bat3Power->WireTo(battery3);
+		batSupply3->WireTo(bat3Power);
+
 		currentBattery = NULL;
 
 	} else if (bat == 1) {
 		batSupply1->WireTo(this);
 		batSupply2->WireTo(NULL);
-		batSupply3->WireTo(NULL);
+
+		//Battery 3 online
+		battery3->WireTo(NULL);
+		bat3Power->WireTo(battery3);
+		batSupply3->WireTo(bat3Power);
+
 		currentBattery = battery1;
 
 	} else if (bat == 2) {
 		batSupply1->WireTo(NULL);
 		batSupply2->WireTo(this);
-		batSupply3->WireTo(NULL);
+
+		//Battery 3 online
+		battery3->WireTo(NULL);
+		bat3Power->WireTo(battery3);
+		batSupply3->WireTo(bat3Power);
+
 		currentBattery = battery2;
 
 	} else if (bat == 3) {
 		batSupply1->WireTo(NULL);
 		batSupply2->WireTo(NULL);
+
+		//Battery 3 offline
 		batSupply3->WireTo(this);
+		bat3Power->WireTo(batSupply3);
+		battery3->WireTo(bat3Power);
+
 		currentBattery = battery3;
 	}
 }
@@ -832,87 +922,4 @@ void PowerDrainConnectorObject::Disconnected()
 
 {
 	PowerDrawn = PowerDraw = 0.0;
-}
-
-PowerDrainConnector::PowerDrainConnector()
-
-{
-	power_drain = 0;
-}
-
-PowerDrainConnector::~PowerDrainConnector()
-
-{
-}
-
-void PowerDrainConnector::SetPowerDrain(PowerDrainConnectorObject *p)
-
-{
-	power_drain = p;
-}
-
-void PowerDrainConnector::Disconnected()
-
-{
-	//
-	// If we've disconnected then stop drawing power.
-	//
-	if (power_drain)
-	{
-		power_drain->Disconnected();
-	}
-}
-
-bool PowerDrainConnector::ReceiveMessage(Connector *from, ConnectorMessage &m)
-
-{
-	//
-	// Sanity check.
-	//
-
-	if (m.destination != type)
-	{
-		return false;
-	}
-
-	PowerSourceMessageType messageType;
-
-	messageType = (PowerSourceMessageType) m.messageType;
-
-	switch (messageType)
-	{
-	case POWERCON_GET_VOLTAGE:
-		if (power_drain)
-		{
-			m.val1.dValue = power_drain->Voltage();
-			return true;
-		}
-		break;
-
-	case POWERCON_GET_CURRENT:
-		if (power_drain)
-		{
-			m.val1.dValue = power_drain->Current();
-			return true;
-		}
-		break;
-
-	case POWERCON_DRAW_POWER:
-		if (power_drain)
-		{
-			power_drain->ProcessDrawPower(m.val1.dValue);
-			return true;
-		}
-		break;
-
-	case POWERCON_UPDATE_FLOW:
-		if (power_drain)
-		{
-			power_drain->ProcessUpdateFlow(m.val1.dValue);
-			return true;
-		}
-		break;
-	}
-
-	return false;
 }

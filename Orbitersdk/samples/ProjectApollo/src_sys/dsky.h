@@ -22,6 +22,11 @@
 
   **************************************************************************/
 
+//Network code slightly modified from here
+//https://github.com/jchamet/cpp-send-udp
+
+#pragma once
+
 ///
 /// \ingroup DSKY
 /// DSKY simulation.
@@ -29,16 +34,26 @@
 ///
 
 #include "toggleswitch.h"
+#include "apolloguidance.h"
+
 class DSKY : public e_object
 
 {
 public:
 
-	DSKY(SoundLib &s, ApolloGuidance &computer, int IOChannel = 015);
+	DSKY(SoundLib &s, ApolloGuidance &computer, PanelSDK& p, int IOChannel = 015);
 	virtual ~DSKY();
 
-	void Init(e_object *powered, RotationalSwitch *dimmer);
+	void Init(
+		e_object *statuslightpower,
+		e_object *segmentlightpower,
+		ContinuousRotationalSwitch *dimmer,
+		e_object *integralsource
+	);
 	void Reset();
+
+	// Variable 0-250VAC DSKY transformer
+	RotVariableVoltageTransformer Variable_250VAC_Output;
 
 	//
 	// Light status.
@@ -57,6 +72,8 @@ public:
 	bool TrackerLit()	{ return TrackerLight; };
 	bool VelLit()		{ return VelLight; };
 	bool AltLit()		{ return AltLight; };
+	bool NoDAPLit()		{ return NoDAPLight; };
+	bool PrioDispLit()	{ return PrioDispLight; };
 
 	//
 	// Set light status.
@@ -78,6 +95,8 @@ public:
 	void SetTracker(bool val)		{ TrackerLight = val; };
 	void SetVel(bool val)			{ VelLight = val; };
 	void SetAlt(bool val)			{ AltLight = val; };
+	void SetPrioDisp(bool val)		{ PrioDispLight = val; };
+	void SetNoDAP(bool val)			{ NoDAPLight = val; };
 
 	void ClearStby()		{ StbyLight = false; };
 	void ClearRestart()		{ RestartLight = false; };
@@ -109,8 +128,8 @@ public:
 	void EnterPressed();
 	void ClearPressed();
 	void ResetPressed();
-	void ProgPressed();
-	void ProgReleased();
+	void ProceedPressed();
+	void ProceedReleased();
 	void PlusPressed();
 	void MinusPressed();
 	void NumberPressed(int n);
@@ -120,7 +139,7 @@ public:
 	void EnterCallback(PanelSwitchItem* s);
 	void ClearCallback(PanelSwitchItem* s);
 	void ResetCallback(PanelSwitchItem* s);
-	void ProgCallback(PanelSwitchItem* s);
+	void ProceedCallback(PanelSwitchItem* s);
 	void KeyRelCallback(PanelSwitchItem* s);
 	void PlusCallback(PanelSwitchItem* s);
 	void MinusCallback(PanelSwitchItem* s);
@@ -137,26 +156,37 @@ public:
 
 	void ProcessKeyPress(int mx, int my);
 	void ProcessKeyRelease(int mx, int my);
-	void RenderLights(SURFHANDLE surf, SURFHANDLE lights, int xoffset = 0, int yoffset = 0, bool hasAltVel = true);
-	void RenderData(SURFHANDLE surf, SURFHANDLE digits, SURFHANDLE disp, int xoffset = 0, int yoffset = 0);
+	void RenderLights(SURFHANDLE surf, SURFHANDLE lights, int xoffset = 0, int yoffset = 0, bool hasAltVel = true, bool hasDAPPrioDisp = false, int xTexMul = 1);
+	void RenderData(SURFHANDLE surf, SURFHANDLE digits, SURFHANDLE disp, int xoffset = 0, int yoffset = 0, int xTexMul = 1);
 	void RenderKeys(SURFHANDLE surf, SURFHANDLE keys, int xoffset = 0, int yoffset = 0);
 	void ProcessChannel10(ChannelValue val);
 	void ProcessChannel13(ChannelValue val);
 	void ProcessChannel11Bit(int bit, bool val);
 	void ProcessChannel11(ChannelValue val);
+	void ProcessChannel163(ChannelValue val);
 
-	//
-	// Helper functions.
-	//
+	bool GetStatusLtPower();
+	bool GetDSKYPower();
 
-	void LightsOff();
+	double GetSegmentOutput();
+	double GetIntegralOutput();
 
 	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
 	void LoadState(FILEHANDLE scn, char *end_str);
 
+	void SendNetworkPacketDSKY();
+
+	char *GetProg() { return Prog; };
+	char *GetVerb() { return Verb; };
+	char *GetNoun() { return Noun; };
+	char *GetR1() { return R1; };
+	char *GetR2() { return R2; };
+	char *GetR3() { return R3; };
+
 protected:
 
-	bool IsPowered();
+	bool IsStatusPowered();
+	bool IsSegmentPowered();
 	void SendKeyCode(int val);
 
 	//
@@ -190,6 +220,8 @@ protected:
 	bool TrackerLight;
 	bool VelLight;
 	bool AltLight;
+	bool PrioDispLight;
+	bool NoDAPLight;
 
 	//
 	// Keyboard state.
@@ -237,14 +269,7 @@ protected:
 
 	bool VerbFlashing;
 	bool NounFlashing;
-
-	//
-	// FlashOn tracks whether flashing displays should currently be shown or
-	// blanked out. LastFlashTime tracks when the state was updated.
-	//
-
-	bool FlashOn;
-	double LastFlashTime;
+	bool ELOff;
 
 	int	EnterPos;
 	int EnterVal;
@@ -269,8 +294,22 @@ protected:
 	Sound Sclick;
 
 	bool FirstTimeStep;
-	RotationalSwitch *DimmerRotationalSwitch;
+	e_object *StatusPower;
+	e_object *SegmentPower;
+	ContinuousRotationalSwitch *DimmerRotationalSwitch;
+	e_object *IntegralPower;
 
+	//
+	//DSKY output stuff
+	//
+
+	bool DSKYOutEnabled;
+	char DSKYOutIp[256];
+	int DSKYOutPort;
+	WSADATA wsaData;
+	struct sockaddr_in serverAddr;
+	int clientSock;
+	
 	//
 	// Local helper functions.
 	//
@@ -279,12 +318,12 @@ protected:
 	void KeyClick();
 	void ResetKeyDown();
 
-	void DSKYLightBlt(SURFHANDLE surf, SURFHANDLE lights, int dstx, int dsty, bool lit, int xOffset, int yOffset);
+	void DSKYLightBlt(SURFHANDLE surf, SURFHANDLE lights, int dstx, int dsty, bool lit, int xOffset, int yOffset, int xTexMul);
 	void DSKYKeyBlt(SURFHANDLE surf, SURFHANDLE keys, int dstx, int dsty, int srcx, int srcy, bool lit, int xOffset, int yOffset); 
-	void RenderTwoDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str, bool Flash);
-	void RenderSixDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str);
-	int TwoDigitDisplaySegmentsLit(char *Str, bool Flash);
-	int SixDigitDisplaySegmentsLit(char *Str);
+	void RenderTwoDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str, bool Flash, bool Off, int xTexMul = 1);
+	void RenderSixDigitDisplay(SURFHANDLE surf, SURFHANDLE digits, int dstx, int dsty, char *Str, bool Off, int xTexMul = 1);
+	int TwoDigitDisplaySegmentsLit(char *Str, bool Flash, bool Off);
+	int SixDigitDisplaySegmentsLit(char *Str, bool Off);
 };
 
 //
@@ -297,3 +336,7 @@ protected:
 #define DSKY2_START_STRING	"DSKY2_BEGIN"
 #define DSKY2_END_STRING	"DSKY2_END"
 
+inline const char* const B2S(bool b)
+{
+	return b ? "1" : "0";
+}

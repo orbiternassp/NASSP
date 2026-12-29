@@ -22,9 +22,9 @@
 
   **************************** Revision History ****************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 #include <stdio.h>
 
 #include "PanelSDK/PanelSDK.h"
@@ -34,13 +34,12 @@
 #include "nasspdefs.h"
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
+#include "CSMcomputer.h"
 #include "ioChannels.h"
 
 #include "saturn.h"
+
+#include "CM_VC_Resource.h"
 
 
 CabinPressureRegulator::CabinPressureRegulator() {
@@ -105,7 +104,7 @@ void CabinPressureRegulator::SystemTimestep(double simdt) {
 		if (emergencyCabinPressureTestSwitch->GetState() != 0) 
 			emergencyCabinPressureRegulator->P_max = 1000. / PSI; // i.e. disabled
 		else
-			emergencyCabinPressureRegulator->P_max = 4.6 / PSI;
+			emergencyCabinPressureRegulator->P_max = 4.6 / PSI;	
 		emergencyCabinPressureRegulator->flowMax = 40.2 / LBH; // 0.67 lb/min max, see AOH
 	}
 }
@@ -208,7 +207,7 @@ void O2DemandRegulator::SystemTimestep(double simdt) {
 		} else {
 			// one/both regulators
 			double count = 1.;
-			if (o2DemandSwitch->GetState() == 3) {
+			if (o2DemandSwitch->GetState() == 2) {
 				count = 2.;
 			}
 			pipe->in->Open();
@@ -395,10 +394,10 @@ void CabinPressureReliefValve::SystemTimestep(double simdt) {
 		}
 		if (postLandingVent->IsUp()) {
 			postLandingPower->DrawPower(25.5);	// systems handbook
-			postLandingVentSound.play(LOOP, 255); 
+			postLandingVentSound.play(LOOP); 
 		} else {
 			postLandingPower->DrawPower(22.1);	// systems handbook
-			postLandingVentSound.play(LOOP, 170); 
+			postLandingVentSound.play(LOOP, 170.0 / 255.0); 
 		}
 		return;
 	}
@@ -555,7 +554,7 @@ O2SMSupply::~O2SMSupply() {
 void O2SMSupply::Init(h_Tank *o2sm, h_Tank *o2mr, h_Tank *o2st, h_Tank *o2rp, h_Tank *o2rpo, h_Pipe *o2rpop,
 					  RotationalSwitch *smv, RotationalSwitch *stv, RotationalSwitch *rpv,
 					  CircuitBrakerSwitch *mra, CircuitBrakerSwitch *mrb, PanelSwitchItem *eo2v,
-					  PanelSwitchItem *ro2v) {
+					  PanelSwitchItem *ro2v, RotationalSwitch *strv) {
 
 	o2SMSupply = o2sm;	
 	o2MainRegulator = o2mr;
@@ -570,6 +569,7 @@ void O2SMSupply::Init(h_Tank *o2sm, h_Tank *o2mr, h_Tank *o2st, h_Tank *o2rp, h_
 	mainRegulatorBSwitch = mrb;
 	emergencyO2Valve = eo2v;
 	repressO2Valve = ro2v;
+	surgeTankReliefValve = strv;
 }
 
 void O2SMSupply::SystemTimestep(double simdt) {
@@ -590,18 +590,20 @@ void O2SMSupply::SystemTimestep(double simdt) {
 	}
 
 	// Surge tank
+	o2SurgeTank->BoilAllAndSetTemp(285);	//Needs to be done later by a heat exchanger
+
 	if (surgeTankValve->GetState() == 0) {
-		o2SurgeTank->OUT_valve.Close();
 		o2SurgeTank->IN_valve.Close();
 	} else {
-		// SM supply open? 
-		if (o2SMSupply->IN_valve.open) {
 			o2SurgeTank->IN_valve.Open();
-		} else {
-			o2SurgeTank->IN_valve.Close();
 		}
+
+	//Surge tank relief
+	if (surgeTankReliefValve->GetState() == 0) {
+		o2SurgeTank->OUT_valve.Close();
+	}
+	else {
 		o2SurgeTank->OUT_valve.Open();
-		allClosed = false;
 	}
 
 	// Repress package
@@ -641,8 +643,9 @@ void O2SMSupply::SystemTimestep(double simdt) {
 			*o2SMSupply += o2SMSupplyO2;
 			o2SMSupplyVoid = false;
 		}
-		o2SMSupply->BoilAllAndSetTemp(285);
-		// O2 main regulator
+		o2SMSupply->BoilAllAndSetTemp(285);	//Needs to be done later by a heat exchanger
+	
+	// O2 main regulator
 		if (mainRegulatorASwitch->GetState() && mainRegulatorBSwitch->GetState()) {
 			o2MainRegulator->IN_valve.Close();
 			mainregvoid = true;
@@ -665,7 +668,8 @@ void O2SMSupply::SystemTimestep(double simdt) {
 	}
 
 	// Repress package outlet
-	o2RepressPackageOutlet->BoilAllAndSetTemp(285);
+	o2RepressPackage->BoilAllAndSetTemp(285);	//Needs to be done later by a heat exchanger
+	o2RepressPackageOutlet->BoilAllAndSetTemp(285);	//Needs to be done later by a heat exchanger
 	if (repressO2Valve->GetState() == THREEPOSSWITCH_UP) {
 		o2RepressPackageOutlet->OUT_valve.Open();
 		o2RepressPackageOutletPipe->flowMax = 300. / LBH;	// cabin pressure 0 to 3 psi in about one minute
@@ -743,18 +747,58 @@ void CrewStatus::Timestep(double simdt) {
 
 	// Already dead?
 	if (status == ECS_CREWSTATUS_DEAD) return;
+
 	// No crew?
 	if (!saturn->Crewed || saturn->Crew->number == 0) return;
 
+	status = ECS_CREWSTATUS_OK;
+
+	// Acceleration exceeds 12 g for 10 seconds
+	VECTOR3 f, w;
+	saturn->GetForceVector(f);
+	saturn->GetWeightVector(w);
+	if (length(f - w) / saturn->GetMass() > 12. * G) {
+		if (accelerationTime <= 0) {
+			status = ECS_CREWSTATUS_DEAD;
+			crewDeadSound.play();
+			return;
+
+		}
+		else {
+			status = ECS_CREWSTATUS_CRITICAL;
+			accelerationTime -= simdt;
+		}
+	}
+	else {
+		accelerationTime = 10;
+	}
+
+	// Touchdown speed exceeds 15 m/s (= about 50 ft/s)
+	if (saturn->GroundContact()) {
+		if (fabs(lastVerticalVelocity) > 15) {
+			status = ECS_CREWSTATUS_DEAD;
+			crewDeadSound.play();
+			return;
+		}
+	}
+	else {
+		VECTOR3 v;
+		saturn->GetAirspeedVector(FRAME_HORIZON, v);
+		lastVerticalVelocity = v.y;
+	}
+
+	// In atmosphere with hatch open?
+	if ((saturn->GetAtmPressure() > 572 * 100) && (saturn->SideHatch.IsOpen() || saturn->ForwardHatch.IsOpen())) return;
+
 	AtmosStatus atm;
 	saturn->GetAtmosStatus(atm);
-	status = ECS_CREWSTATUS_OK;
 
 	// Pressure in suit lower than 2.8 psi for 10 minutes
 	if (atm.SuitPressurePSI < 2.8) {
 		if (suitPressureLowTime <= 0) {
 			status = ECS_CREWSTATUS_DEAD;
 			crewDeadSound.play(); 
+			return;
 
 		} else {
 			status = ECS_CREWSTATUS_CRITICAL;
@@ -769,6 +813,7 @@ void CrewStatus::Timestep(double simdt) {
 		if (suitPressureHighTime <= 0) {
 			status = ECS_CREWSTATUS_DEAD;
 			crewDeadSound.play(); 
+			return;
 
 		} else {
 			status = ECS_CREWSTATUS_CRITICAL;
@@ -783,6 +828,7 @@ void CrewStatus::Timestep(double simdt) {
 		if (suitTemperatureTime <= 0) {
 			status = ECS_CREWSTATUS_DEAD;
 			crewDeadSound.play(); 
+			return;
 
 		} else {
 			status = ECS_CREWSTATUS_CRITICAL;
@@ -797,42 +843,14 @@ void CrewStatus::Timestep(double simdt) {
 		if (suitCO2Time <= 0) {
 			status = ECS_CREWSTATUS_DEAD;
 			crewDeadSound.play(); 
+			return;
 
 		} else {
-			status = ECS_CREWSTATUS_CRITICAL;
+			status = ECS_CREWSTATUS_CRITICAL_CO2;
 			suitCO2Time -= simdt;
 		}
 	} else {
-		suitPressureHighTime = 1800;
-	}
-
-	// Acceleration exceeds 12 g for 10 seconds
-	VECTOR3 f, w;
-	saturn->GetForceVector(f);
-	saturn->GetWeightVector(w);
-	if (length(f - w) / saturn->GetMass() > 12. * G) {
-		if (accelerationTime <= 0) {
-			status = ECS_CREWSTATUS_DEAD;
-			crewDeadSound.play(); 
-
-		} else {
-			status = ECS_CREWSTATUS_CRITICAL;
-			accelerationTime -= simdt;
-		}
-	} else {
-		accelerationTime = 10;
-	}
-
-	// Touchdown speed exceeds 15 m/s (= about 50 ft/s)
-	if (saturn->GroundContact()) {
-		if (fabs(lastVerticalVelocity) > 15) {
-			status = ECS_CREWSTATUS_DEAD;
-			crewDeadSound.play(); 
-		}
-	} else {
-		VECTOR3 v;
-		saturn->GetHorizonAirspeedVector(v);
-		lastVerticalVelocity = v.y;
+		suitCO2Time = 1800;
 	}
 }
 
@@ -856,6 +874,13 @@ SaturnSideHatch::SaturnSideHatch(Sound &opensound, Sound &closesound) :
 	OpenSound(opensound), CloseSound(closesound) {
 	open = true;	// Hatch open at prelaunch
 	toggle = 0;
+
+	sidehatch_state.SetState(1.0, 0.0);
+	sidehatch_state.SetOperatingSpeed(0.2);
+	anim_SideHatchVC = -1;
+	anim_gearboxsel = -1;
+	anim_actuatorsel = -1;
+	anim_ventvalve = -1;
 }
 
 SaturnSideHatch::~SaturnSideHatch() {
@@ -877,6 +902,7 @@ void SaturnSideHatch::Toggle(bool enforce) {
 				open = true;
 				toggle = 2;	// Orbiter 2006P1 is crashing sometimes if this is set to a smaller value
 				saturn->SetSideHatchMesh();
+				sidehatch_state.Open();
 				// Set switches on the open panel
 				actuatorHandleSelectorOpen->SetState(0);
 				OpenSound.play();
@@ -886,6 +912,7 @@ void SaturnSideHatch::Toggle(bool enforce) {
 				open = false;
 				toggle = 2;	// Orbiter 2006P1 is crashing sometimes if this is set to a smaller value
 				saturn->SetSideHatchMesh();
+				sidehatch_state.Close();
 				// Set switches on the open panel
 				actuatorHandleSelector->SetState(2);
 				gearBoxSelector->SetState(2);
@@ -900,9 +927,44 @@ void SaturnSideHatch::Timestep(double simdt) {
 	if (toggle > 0) {
 		toggle--;
 		if (toggle == 0) {
-			saturn->PanelRefreshHatch();
+			saturn->PanelRefreshSideHatch();
 		}
 	}
+
+	if (sidehatch_state.Process(simdt)) {
+		saturn->SetAnimation(anim_SideHatchVC, sidehatch_state.State());
+	}
+
+	int act_state = 0;
+	double vent_state = (double)ventValveRotary->GetState();
+
+	if (!open) {
+		act_state = actuatorHandleSelector->GetState();
+	} else {
+		act_state = actuatorHandleSelectorOpen->GetState();
+	}
+
+	if (gearBoxSelector->GetState() == 2) {
+		saturn->SetAnimation(anim_gearboxsel, 1.0);
+
+	} else if (gearBoxSelector->GetState() == 1) {
+		saturn->SetAnimation(anim_gearboxsel, 0.5);
+
+	} else {
+		saturn->SetAnimation(anim_gearboxsel, 0.0);
+	}
+
+	if (act_state == 2) {
+		saturn->SetAnimation(anim_actuatorsel, 1.0);
+
+	} else if (act_state == 1) {
+		saturn->SetAnimation(anim_actuatorsel, 0.5);
+
+	} else {
+		saturn->SetAnimation(anim_actuatorsel, 0.0);
+	}
+
+	saturn->SetAnimation(anim_ventvalve, vent_state / 7);
 }
 
 void SaturnSideHatch::SwitchToggled(PanelSwitchItem *s) {
@@ -912,19 +974,101 @@ void SaturnSideHatch::SwitchToggled(PanelSwitchItem *s) {
 void SaturnSideHatch::LoadState(char *line) {
 
 	int i1;
+	double a, b;
 
-	sscanf(line + 9, "%d %d", &i1, &toggle);
+	sscanf(line + 9, "%d %d %lf %lf", &i1, &toggle, &a, &b);
 	open = (i1 != 0);
+	sidehatch_state.SetState(a, b);
 }
 
 void SaturnSideHatch::SaveState(FILEHANDLE scn) {
 
 	char buffer[100];
 
-	sprintf(buffer, "%i %i", (open ? 1 : 0), toggle); 
+	sprintf(buffer, "%i %i %lf %lf", (open ? 1 : 0), toggle, sidehatch_state.State(), sidehatch_state.Speed());
 	oapiWriteScenario_string(scn, "SIDEHATCH", buffer);
 }
 
+double SaturnSideHatch::GetAnimState()
+{
+	return sidehatch_state.State();
+}
+
+void SaturnSideHatch::DefineAnimationsVC(UINT idx)
+{
+	// Side Hatch Animations
+	ANIMATIONCOMPONENT_HANDLE ach_SideHatchVC, ach_gearboxsel, ach_actuatorsel, ach_ventvalve;
+
+	const VECTOR3 SideHatch_HandleRot1Location = { 0.306458, 1.27405, -0.138274 };
+	const VECTOR3 SideHatch_HandleRot2Location = { 0.235498, 1.14957, 0.030519 };
+	const VECTOR3 SideHatch_VentValveLocation = { -0.265141, 1.20124, 0.146229 };
+
+	const VECTOR3 sidehatch_gearbox_axis = { -0.175839, -0.819104, -0.54603 };
+	const VECTOR3 sidehatch_actuator_axis = { -0.166602, -0.699166, -0.695278 };
+	const VECTOR3 sidehatch_ventvalve_axis = { 0.188955, -0.812085, -0.5521 };	
+
+	static UINT	meshgroup_SideHatchVC[7] = { VC_GRP_SideHatch_1, VC_GRP_SideHatch_2, VC_GRP_SideHatch_3, VC_GRP_SideHatch_4, VC_GRP_SideHatch_5, VC_GRP_SideHatch_6,
+		VC_GRP_SideHatch_7};
+	static UINT	meshgroup_gearboxsel = { VC_GRP_SideHatch_HandleRot1 };
+	static UINT	meshgroup_actuatorsel = { VC_GRP_SideHatch_HandleRot2 };
+	static UINT	meshgroup_ventvalve = { VC_GRP_SideHatch_VentValve };
+
+	static MGROUP_ROTATE mgt_SideHatchVC(idx, meshgroup_SideHatchVC, 7, _V(-0.499843, 1.27804, 0.180651), _V(-0.187108, 0.50544, -0.842331), (float)(-90.0*RAD));
+	static MGROUP_ROTATE mgt_gearboxsel(idx, &meshgroup_gearboxsel, 1, SideHatch_HandleRot1Location, sidehatch_gearbox_axis, (float)(RAD * 60));
+	static MGROUP_ROTATE mgt_actuatorsel(idx, &meshgroup_actuatorsel, 1, SideHatch_HandleRot2Location, sidehatch_actuator_axis, (float)(RAD * 60));
+	static MGROUP_ROTATE mgt_ventvalve(idx, &meshgroup_ventvalve, 1, SideHatch_VentValveLocation, sidehatch_ventvalve_axis, (float)(RAD * 180));
+
+	anim_SideHatchVC = saturn->CreateAnimation(0.0);
+	anim_gearboxsel = saturn->CreateAnimation(0.5);
+	anim_actuatorsel = saturn->CreateAnimation(0.5);
+	anim_ventvalve = saturn->CreateAnimation(1.0);
+
+	ach_SideHatchVC = saturn->AddAnimationComponent(anim_SideHatchVC, 0.0f, 1.0f, &mgt_SideHatchVC);
+	ach_gearboxsel = saturn->AddAnimationComponent(anim_gearboxsel, 0.0f, 1.0f, &mgt_gearboxsel, ach_SideHatchVC);
+	ach_actuatorsel = saturn->AddAnimationComponent(anim_actuatorsel, 0.0f, 1.0f, &mgt_actuatorsel, ach_SideHatchVC);
+	ach_ventvalve = saturn->AddAnimationComponent(anim_ventvalve, 0.0f, 1.0f, &mgt_ventvalve, ach_SideHatchVC);
+
+	saturn->SetAnimation(anim_SideHatchVC, sidehatch_state.State());
+	saturn->SetAnimation(anim_gearboxsel, 0.5);
+	saturn->SetAnimation(anim_actuatorsel, 0.5);
+	saturn->SetAnimation(anim_ventvalve, 0.5);
+}
+
+BoostProtectiveCover::BoostProtectiveCover()
+{
+	saturn = NULL;
+	SideHatch = NULL;
+	BPC_CoverAnim = -1;
+	BPC_CoverRotation = NULL;
+}
+
+BoostProtectiveCover::~BoostProtectiveCover()
+{
+	if (BPC_CoverRotation) delete BPC_CoverRotation;
+}
+
+void BoostProtectiveCover::Init(Saturn *s, SaturnSideHatch *hatch)
+{
+	saturn = s;
+	SideHatch = hatch;
+}
+
+void BoostProtectiveCover::Timestep(double simdt)
+{
+	if (!saturn->LETAttached()) return;
+	saturn->SetAnimation(BPC_CoverAnim, SideHatch->GetAnimState());
+}
+
+void BoostProtectiveCover::DefineAnimations(UINT idx)
+{
+	static UINT BPC_Cover[2] = { 2,8 }; // LES_HatchWindow, LES_WindowGlas
+	if (BPC_CoverRotation) delete BPC_CoverRotation;
+	BPC_CoverRotation = new MGROUP_ROTATE(idx, BPC_Cover, 2, _V(-0.549913, 1.32721, -4.70315), _V(-0.195347, 0.471609, -0.859898), (float)(-140.0*RAD));
+	BPC_CoverAnim = saturn->CreateAnimation(0.0);
+	saturn->AddAnimationComponent(BPC_CoverAnim, 0.0, 1.0, BPC_CoverRotation); // Rotation
+
+	saturn->SetAnimation(BPC_CoverAnim, SideHatch->GetAnimState());
+}
 
 SaturnWaterController::SaturnWaterController() {
 }
@@ -932,10 +1076,11 @@ SaturnWaterController::SaturnWaterController() {
 SaturnWaterController::~SaturnWaterController() {
 }
 
-void SaturnWaterController::Init(Saturn *s, h_Tank *pt, h_Tank *wt, h_Tank *pit, h_Tank *wit, 
-								 h_Pipe *wvp, h_Pipe *wivp) {
+void SaturnWaterController::Init(Saturn *s, h_Tank *pt, h_Tank *wt, h_Tank *pit, h_Tank *wit,
+	h_Pipe *wvp, h_Pipe *wivp, h_Tank *ucdt, h_Pipe *odp, h_Pipe *hdp) {
 	wasteWaterDumpLevel = 0;
 	urineDumpLevel = 0;
+	hatchUrineDumpLevel = 0;
 
 	saturn = s;
 	potableTank = pt;
@@ -944,20 +1089,25 @@ void SaturnWaterController::Init(Saturn *s, h_Tank *pt, h_Tank *wt, h_Tank *pit,
 	wasteInletTank = wit;
 	wasteVentPipe = wvp;
 	wasteInletVentPipe = wivp;
+	UCDTank = ucdt;
+	OVBDDumpPipe = odp;
+	hatchDumpPipe = hdp;
 }
 
 void SaturnWaterController::SystemTimestep(double simdt) {
 
 	// Is something moving?
-	if (potableInletTank->OUT_valve.pz || potableInletTank->OUT2_valve.pz || 
+	if (potableInletTank->OUT_valve.pz || potableInletTank->OUT2_valve.pz ||
 		wasteInletTank->OUT_valve.pz || potableTank->OUT_valve.pz ||
-		wasteTank->OUT_valve.pz || wasteInletTank->OUT2_valve.pz) return;
+		wasteTank->OUT_valve.pz || wasteInletTank->OUT2_valve.pz ||
+		UCDTank->OUT_valve.pz || UCDTank->OUT2_valve.pz) return;
 
 	// Potable tank inlet
 	if (saturn->PotableTankInletRotary.GetState() == 0) {	// open
 		potableInletTank->OUT_valve.Open();
 		potableInletTank->OUT2_valve.Close();
-	} else {										// close
+	}
+	else {										// close
 		potableInletTank->OUT_valve.Close();
 		potableInletTank->OUT2_valve.Open();
 	}
@@ -967,83 +1117,90 @@ void SaturnWaterController::SystemTimestep(double simdt) {
 		wasteInletTank->OUT_valve.Open();
 		if (potableTank->space.Press - wasteTank->space.Press < 4.5 / PSI) {
 			potableTank->OUT_valve.Close();
-		} else if (potableTank->space.Press - wasteTank->space.Press > 6.5 / PSI) {
+		}
+		else if (potableTank->space.Press - wasteTank->space.Press > 6.5 / PSI) {
 			potableTank->OUT_valve.Open();
 		}
-	} else {										// closed
-		wasteInletTank->OUT_valve.Close();			
+	}
+	else {										// closed
+		wasteInletTank->OUT_valve.Close();
 		potableTank->OUT_valve.Open();
 	}
 
-	// dump heaters
-	bool heaters = false;
-	if (saturn->WasteH2ODumpSwitch.IsUp() && saturn->ECSWasteH2OUrineDumpHTRMnACircuitBraker.IsPowered()) {
-		heaters = true;
-		saturn->ECSWasteH2OUrineDumpHTRMnACircuitBraker.DrawPower(5.7);
+	// OVBD dump valve
+	if (saturn->WasteMGMTOvbdDrainDumpRotary.GetState() == 3 && saturn->UrineDumpHeater.IsFrozen() == false)
+	{
+		UCDTank->OUT_valve.Open();
 	}
-	if (saturn->WasteH2ODumpSwitch.IsDown() && saturn->ECSWasteH2OUrineDumpHTRMnBCircuitBraker.IsPowered()) {
-		heaters = true;
-		saturn->ECSWasteH2OUrineDumpHTRMnBCircuitBraker.DrawPower(5.7);
+	else
+	{
+		UCDTank->OUT_valve.Close();
 	}
 
+	// Hatch dump valve
+	//TBD//
+
 	// Pressure relief
-	if ((saturn->PressureReliefRotary.GetState() == 0 || saturn->PressureReliefRotary.GetState() == 3) && heaters) {	// dump a/b
+	if ((saturn->PressureReliefRotary.GetState() == 0 || saturn->PressureReliefRotary.GetState() == 3) && saturn->WasteH2ODumpHeater.IsFrozen() == false) {	// dump a/b
 		wasteTank->OUT_valve.Open();
 		if (wasteInletTank->OUT_valve.open) {
 			wasteInletTank->OUT2_valve.Close();
-		} else {
+		}
+		else {
 			wasteInletTank->OUT2_valve.Open();
 		}
-	} else if (saturn->PressureReliefRotary.GetState() == 1 && heaters) {	// "2"
+	}
+	else if (saturn->PressureReliefRotary.GetState() == 1 && saturn->WasteH2ODumpHeater.IsFrozen() == false) {	// "2"
 		if (wasteTank->space.Press < 40.0 / PSI) {
 			wasteTank->OUT_valve.Close();
-		} else if (wasteTank->space.Press > 48.0 / PSI) {
+		}
+		else if (wasteTank->space.Press > 48.0 / PSI) {
 			wasteTank->OUT_valve.Open();
 		}
 		if (wasteInletTank->OUT_valve.open) {
 			wasteInletTank->OUT2_valve.Close();
-		} else {
+		}
+		else {
 			if (wasteInletTank->space.Press < 40.0 / PSI) {
 				wasteInletTank->OUT2_valve.Close();
-			} else if (wasteInletTank->space.Press > 48.0 / PSI) {
+			}
+			else if (wasteInletTank->space.Press > 48.0 / PSI) {
 				wasteInletTank->OUT2_valve.Open();
 			}
-		}		
-	} else {	// off or heaters off (assuming instant freezing)
+		}
+	}
+	else {	// off
 		wasteTank->OUT_valve.Close();
 		wasteInletTank->OUT2_valve.Close();
 	}
 
-	// water dump
+	// Waste water dump
 	wasteWaterDumpLevel = wasteVentPipe->flow / wasteVentPipe->flowMax;
-	if (wasteInletTank->OUT2_valve.open) {
+	if (wasteInletTank->OUT2_valve.open)
+	{
 		wasteWaterDumpLevel = 0.5 * (wasteWaterDumpLevel + (wasteInletVentPipe->flow / wasteInletVentPipe->flowMax));
 	}
 
-	// Urine dump
-	urineDumpLevel = 0;
-	if (saturn->UrineDumpSwitch.IsUp() && saturn->ECSWasteH2OUrineDumpHTRMnACircuitBraker.IsPowered()) {
-		saturn->ECSWasteH2OUrineDumpHTRMnACircuitBraker.DrawPower(5.7);
-		if (saturn->WasteMGMTOvbdDrainDumpRotary.GetState() == 3) {
-			urineDumpLevel = 1;
-		}
-	}
-	if (saturn->UrineDumpSwitch.IsDown() && saturn->ECSWasteH2OUrineDumpHTRMnBCircuitBraker.IsPowered()) {
-		saturn->ECSWasteH2OUrineDumpHTRMnBCircuitBraker.DrawPower(5.7);
-		if (saturn->WasteMGMTOvbdDrainDumpRotary.GetState() == 3) {
-			urineDumpLevel = 1;
-		}
+	// Overboard urine dump
+	urineDumpLevel = OVBDDumpPipe->flow / OVBDDumpPipe->flowMax;
+	if (UCDTank->OUT_valve.open)
+	{
+		urineDumpLevel = 0.5 * (urineDumpLevel + (OVBDDumpPipe->flow / OVBDDumpPipe->flowMax));
 	}
 
-	// potable h2o heaters
+	// Hatch urine dump
+	//TBD//
+
+	// Potable H2O heaters
 	if (saturn->PotH2oHtrSwitch.IsUp() && saturn->ECSPOTH2OHTRMnACircuitBraker.IsPowered()) {
 		saturn->ECSPOTH2OHTRMnACircuitBraker.DrawPower(45.0);
 	}
 	if (saturn->PotH2oHtrSwitch.IsDown() && saturn->ECSPOTH2OHTRMnBCircuitBraker.IsPowered()) {
 		saturn->ECSPOTH2OHTRMnBCircuitBraker.DrawPower(45.0);
 	}
-	
+
 	//sprintf(oapiDebugString(), "wasteWaterDumpLevel %f", wasteWaterDumpLevel);
+	//sprintf(oapiDebugString(), "urineDumpLevel %f", urineDumpLevel);
 }
 
 void SaturnWaterController::FoodPreparationWaterSwitchToggled(PanelSwitchItem *s) {
@@ -1218,4 +1375,407 @@ void SaturnGlycolCoolingController::CabinTempSwitchToggled(PanelSwitchItem *s) {
 
 	saturn->CabinHeater->valueMin = targetTemp - 1.0;
 	saturn->CabinHeater->valueMax = targetTemp;		
+}
+
+SaturnLMTunnelVent::SaturnLMTunnelVent()
+{
+	LMTunnelVentSwitch = NULL;
+	TunnelVentValve = NULL;
+	TunnelPressValve = NULL;
+}
+
+void SaturnLMTunnelVent::Init(h_Valve *tvv, h_Valve *tpv, RotationalSwitch *lmtvs)
+{
+	TunnelVentValve = tvv;
+	TunnelPressValve = tpv;
+	LMTunnelVentSwitch = lmtvs;
+}
+
+void SaturnLMTunnelVent::SystemTimestep(double simdt)
+{
+	if (!TunnelVentValve || !TunnelPressValve) return;
+
+	// Valve in motion
+	if (TunnelVentValve->pz) return;
+	if (TunnelPressValve->pz) return;
+
+	//OFF
+	if (LMTunnelVentSwitch->GetState() == 0)
+	{
+		TunnelVentValve->Close();
+		TunnelPressValve->Close();
+	}
+	//LM PRESS
+	else if (LMTunnelVentSwitch->GetState() == 1)
+	{
+		TunnelVentValve->Close();
+		TunnelPressValve->Open();
+	}
+	//LM/CM DELTA P
+	else if (LMTunnelVentSwitch->GetState() == 2)
+	{
+		TunnelVentValve->Close();
+		TunnelPressValve->Close();
+	}
+	//LM TUNNEL VENT
+	else if (LMTunnelVentSwitch->GetState() == 3)
+	{
+		TunnelVentValve->Open();
+		TunnelPressValve->Close();
+	}
+}
+
+SaturnForwardHatch::SaturnForwardHatch(Sound &opensound, Sound &closesound) :
+	OpenSound(opensound), CloseSound(closesound)
+{
+	open = false;
+	toggle = 0;
+	isHoseConnected = false;
+	FirstTimeStepDone = false;
+	pipe = NULL;
+	saturn = NULL;
+
+	anim_FwdHatchVC = -1;
+	anim_pressequalvlv = -1;
+}
+
+SaturnForwardHatch::~SaturnForwardHatch()
+{
+
+}
+
+void SaturnForwardHatch::Init(Saturn *s, h_Pipe *p, RotationalSwitch *pev)
+{
+	saturn = s;
+	pipe = p;
+	pressureequalvalve = pev;
+}
+
+void SaturnForwardHatch::Toggle()
+{
+	if (!pipe) return;
+
+	if (toggle == 0)
+	{
+		if (open == false)
+		{
+			if (pipe->in->parent->space.Press - pipe->out->parent->space.Press < 0.08 / PSI)
+			{
+				open = true;
+				toggle = 2;
+				OpenSound.play();
+				saturn->SetAnimation(anim_FwdHatchVC, 1.0);
+				saturn->SetFwdHatchMesh();
+				saturn->SetDockingProbeMesh(); // Hide docking probe mesh when CM forward hatch is open
+			}
+		}
+		else
+		{
+			//Is hose connected? If yes prevent hatch from being closed
+			if (saturn->GetCSMO2Hose()->out != NULL) return;
+
+			open = false;
+			toggle = 2;
+			CloseSound.play();
+			saturn->SetAnimation(anim_FwdHatchVC, 0.0);
+			saturn->SetFwdHatchMesh();
+			saturn->SetDockingProbeMesh(); // Show docking probe mesh when CM forward hatch is closed
+		}
+	}
+}
+
+void SaturnForwardHatch::Timestep(double simdt) {
+
+	if (!FirstTimeStepDone) {
+		DoFirstTimeStep();
+		FirstTimeStepDone = true;
+	}
+
+	if (toggle > 0) {
+		toggle--;
+		if (toggle == 0) {
+			saturn->PanelRefreshForwardHatch();
+		}
+	}
+
+	double equalvalve_state = (double)pressureequalvalve->GetState();
+	saturn->SetAnimation(anim_pressequalvlv, equalvalve_state / 3);
+}
+
+void SaturnForwardHatch::DoFirstTimeStep()
+{
+	if (isHoseConnected)
+	{
+		saturn->ConnectCSMO2Hose();
+	}
+}
+
+void SaturnForwardHatch::LoadState(char *line) {
+
+	int i1, i2;
+
+	i2 = 0;
+
+	sscanf(line + 12, "%d %d %d", &i1, &toggle, &i2);
+	open = (i1 != 0);
+	isHoseConnected = (i2 != 0);
+}
+
+void SaturnForwardHatch::SaveState(FILEHANDLE scn) {
+
+	char buffer[100];
+	bool hose;
+
+	if (saturn->GetCSMO2Hose()->out != NULL)
+	{
+		hose = true;
+	}
+	else
+	{
+		hose = false;
+	}
+
+	sprintf(buffer, "%i %i %i", (open ? 1 : 0), toggle, (hose ? 1 : 0));
+	oapiWriteScenario_string(scn, "FORWARDHATCH", buffer);
+}
+
+void SaturnForwardHatch::DefineAnimationsVC(UINT idx)
+{
+	// Forward Hatch Animations
+	ANIMATIONCOMPONENT_HANDLE ach_FwdHatchVC, ach_pressequalvlv;
+	const VECTOR3 FwdHatch_Equal_ValveLocation = { 0.0011, -0.0000, 1.0773 };
+
+	static UINT	meshgroup_FwdHatchVC[2] = { VC_GRP_FwdHatch_01, VC_GRP_FwdHatch_02 };
+	static UINT	meshgroup_pressequalvalve = { VC_GRP_FwdHatch_Equal_Valve };
+
+	static MGROUP_TRANSLATE mgt_fwdhatch(idx, meshgroup_FwdHatchVC, 2, _V(1, 0, 0));
+	static MGROUP_ROTATE mgt_pressequalvalve(idx, &meshgroup_pressequalvalve, 1, FwdHatch_Equal_ValveLocation, _V(0, 0, -1), (float)(RAD * 90));
+
+	anim_FwdHatchVC = saturn->CreateAnimation(0.0);
+	anim_pressequalvlv = saturn->CreateAnimation(0.5);
+
+	ach_FwdHatchVC = saturn->AddAnimationComponent(anim_FwdHatchVC, 0.0f, 1.0f, &mgt_fwdhatch);
+	ach_pressequalvlv = saturn->AddAnimationComponent(anim_pressequalvlv, 0.0f, 1.0f, &mgt_pressequalvalve, ach_FwdHatchVC);
+
+	saturn->SetAnimation(anim_FwdHatchVC, open);
+	saturn->SetAnimation(anim_pressequalvlv, 0.5);
+}
+
+SaturnPressureEqualizationValve::SaturnPressureEqualizationValve()
+{
+	PressureEqualizationSwitch = NULL;
+	PressureEqualizationValve = NULL;
+	ForwardHatch = NULL;
+}
+
+void SaturnPressureEqualizationValve::Init(h_Pipe *pev, RotationalSwitch *pes, SaturnForwardHatch *h)
+{
+	PressureEqualizationSwitch = pes;
+	PressureEqualizationValve = pev;
+	ForwardHatch = h;
+}
+
+void SaturnPressureEqualizationValve::SystemTimestep(double simdt)
+{
+	if (!PressureEqualizationValve) return;
+
+	// Valve in motion
+	if (PressureEqualizationValve->in->pz) return;
+
+	if (ForwardHatch->IsOpen())
+	{
+		//FORWARD HATCH
+
+		PressureEqualizationValve->in->Open();
+		PressureEqualizationValve->in->size = (float) 1000.0;
+		PressureEqualizationValve->flowMax = 2000.0 / LBH;
+	}
+	else
+	{
+		//PRESSURE EQUALIZATION VALVE
+
+		//CLOSED
+		if (PressureEqualizationSwitch->GetState() == 3)
+		{
+			PressureEqualizationValve->in->Close();
+		}
+		else
+		{
+			double f = (double)(3 - PressureEqualizationSwitch->GetState());
+
+			PressureEqualizationValve->in->Open();
+			//PressureEqualizationValve->in->size = (float)(0.15*f); //position * 0.15 need to increase for faster LM Press
+			PressureEqualizationValve->in->size = (float)(0.20 * f);
+			PressureEqualizationValve->flowMax = 220.0 / LBH * f;
+		}
+	}
+}
+
+SaturnWasteStowageVentValve::SaturnWasteStowageVentValve()
+{
+	WasteStowageValve = NULL;
+	WasteStowageSwitch = NULL;
+}
+
+void SaturnWasteStowageVentValve::Init(h_Valve* wsv, RotationalSwitch* wss)
+{
+	WasteStowageValve = wsv;
+	WasteStowageSwitch = wss;
+}
+
+void SaturnWasteStowageVentValve::SystemTimestep(double simdt)
+{
+	if (!WasteStowageValve) return;
+
+	// Valve in motion
+	if (WasteStowageValve->pz) return;
+
+	if (WasteStowageSwitch->GetState() == 1)
+	{
+		WasteStowageValve->Close();
+	}
+
+	else
+		WasteStowageValve->Open();
+
+}
+
+SaturnBatteryVent::SaturnBatteryVent()
+{
+	BatteryVentSwitch = NULL;
+	BatteryManifold = NULL;
+}
+
+void SaturnBatteryVent::Init(Saturn* s, RotationalSwitch* bvs, h_Tank* bmt)
+{
+	saturn = s;
+	BatteryVentSwitch = bvs;
+	BatteryManifold = bmt;
+}
+
+void SaturnBatteryVent::SystemTimestep(double simdt)
+{
+	if (!BatteryManifold) return;
+
+	// Valve in motion
+	if (BatteryManifold->OUT_valve.pz) return;
+
+	if (BatteryVentSwitch->GetState() == 1 && saturn->WasteH2ODumpHeater.IsFrozen() == false)
+	{
+		BatteryManifold->OUT_valve.Open();
+	}
+
+	else
+		BatteryManifold->OUT_valve.Close();
+}
+
+SaturnSuitFlowValves::SaturnSuitFlowValves()
+{
+	SuitFlowValve = NULL;
+	SuitFlowSwitch = NULL;
+}
+
+void SaturnSuitFlowValves::Init(h_Valve* flowvlv, ThreePosSwitch* flowsw)
+{
+	SuitFlowValve = flowvlv;
+	SuitFlowSwitch = flowsw; //0=Full Flow 1=Cabin Flow 2=Close
+}
+
+void SaturnSuitFlowValves::SystemTimestep(double simdt)
+{
+	if (!SuitFlowValve) return;
+
+	// Valve in motion
+	if (SuitFlowValve->pz) return;
+
+	if (SuitFlowSwitch->GetState() == 2)
+	{
+		SuitFlowValve->Close();
+	}
+
+	else
+		SuitFlowValve->Open();
+
+}
+
+SaturnDumpHeater::SaturnDumpHeater()
+{
+
+}
+
+void SaturnDumpHeater::Init(Saturn* s, h_Radiator* noz, Boiler* ha, Boiler* sha, Boiler* hb, Boiler* shb, CircuitBrakerSwitch* cba, CircuitBrakerSwitch* cbb, ThreePosSwitch* sw)
+{
+	saturn = s;
+	nozzle = noz;
+	heaterA = ha;
+	stripheaterA = sha;
+	heaterB = hb;
+	stripheaterB = shb;
+	circuitbreakerA = cba;
+	circuitbreakerB = cbb;
+	powerswitch = sw;
+
+	temp = 0.0;
+}
+
+double SaturnDumpHeater::GetTemperatureF()
+{
+	return KelvinToFahrenheit(nozzle->GetTemp());
+}
+
+bool SaturnDumpHeater::IsFrozen()
+{
+	if (GetTemperatureF() < 32.0)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+void SaturnDumpHeater::SystemTimestep(double simdt)
+{
+	//System A
+	if (circuitbreakerA->IsPowered())
+	{
+		stripheaterA->SetPumpOn();
+
+		if (powerswitch->IsUp())
+		{
+			heaterA->SetPumpOn();
+		}
+
+		else
+		{
+			heaterA->SetPumpOff();
+		}
+	}
+
+	else
+	{
+		stripheaterA->SetPumpOff();
+		heaterA->SetPumpOff();
+	}
+
+	//System B
+	if (circuitbreakerB->IsPowered())
+	{
+		stripheaterB->SetPumpOn();
+
+		if (powerswitch->IsDown())
+		{
+			heaterB->SetPumpOn();
+		}
+
+		else
+		{
+			heaterB->SetPumpOff();
+		}
+	}
+
+	else
+	{
+		stripheaterB->SetPumpOff();
+		heaterB->SetPumpOff();
+	}
 }

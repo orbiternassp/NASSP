@@ -2,47 +2,9 @@
 #define _ORBMECH_H
 
 #include "Orbitersdk.h"
+#include <vector>
 
-const VECTOR3 navstars[37] = { _V(0.87325707, 0.222717753, 0.433380771),
-_V(0.933983515, 0.0421048982, -0.354826677),
-_V(0.474230235, 0.456854026, 0.75258892),
-_V(0.492731712, -0.129171941, -0.860540568),
-_V(0.010128911, 0.40497893, 0.914269912),
-_V(0.543321089, 0.233682862, -0.806346398),
-_V(0.698256178, 0.681882483, -0.217886645),
-_V(0.404981298, 0.764255442, 0.501900156),
-_V(0.343908924, 0.93415959, -0.0952497353),
-_V(0.195051858, 0.833544498, -0.516873623),
-_V(0.130502244, 0.912114029, 0.388609268),
-_V(-0.0632195158, 0.236597063, -0.969548928),
-_V(-0.187545554, 0.747401122, -0.637352514),
-_V(-0.418201486, 0.865470289, -0.27580554),
-_V(-0.362955763, 0.232568134, -0.902316561),
-_V(-0.471158209, 0.73100027, 0.493607686),
-_V(-0.777933252, 0.49981843, -0.380790484),
-_V(-0.864519888, 0.502532948, 0.00812396612),
-_V(-0.96672924, 0.142390103, 0.212507964),
-_V(-0.951226902, -0.180199054, -0.250391056),
-_V(-0.449404749, -0.402805961, -0.797359849),
-_V(-0.914079394, -0.403947962, -0.0358455889),
-_V(-0.581451821, 0.0311390298, 0.812984712),
-_V(-0.685292494, -0.623812256, -0.375809082),
-_V(-0.783614901, -0.352762709, 0.511376728),
-_V(-0.529185544, -0.481419898, 0.698711344),
-_V(-0.344817825, -0.935282024, -0.0796756118),
-_V(-0.109619054, -0.684031025, -0.721169342),
-_V(-0.106559622, -0.803652501, 0.585480746),
-_V(0.125067322, -0.456806946, 0.88073014),
-_V(0.214089696, -0.974959511, -0.0601627197),
-_V(0.459149324, -0.741396708, 0.489400469),
-_V(0.558073669, -0.825925685, 0.0800033956),
-_V(0.325589471, -0.737606353, -0.591547432),
-_V(0.455646022, -0.209297007, 0.865206025),
-_V(0.817196194, -0.436629484, 0.376224766),
-_V(0.837327731, -0.410968743, -0.360537048)
-};
-
-#define NUMBEROFGROUNDSTATIONS 18
+#define NUMBEROFGROUNDSTATIONS 19
 
 static const char* gsnames[NUMBEROFGROUNDSTATIONS] = {
 	{ "BERMUDA" },
@@ -62,7 +24,30 @@ static const char* gsnames[NUMBEROFGROUNDSTATIONS] = {
 	{ "USNS MERCURY" },
 	{ "USNS HUNTSVILLE" },
 	{ "USNS REDSTONE" },
-	{ "GOLDSTONE" }
+	{ "GOLDSTONE" },
+	{ "MADRID" }
+};
+
+static const char* gsabbreviations[NUMBEROFGROUNDSTATIONS] = {
+	{ "BDA" },
+	{ "CYI" },
+	{ "CRO" },
+	{ "HSK" },
+	{ "GYM" },
+	{ "HAW" },
+	{ "VAN" },
+	{ "ASC" },
+	{ "GWM" },
+	{ "MIL" },
+	{ "TEX" },
+	{ "GBM" },
+	{ "ANG" },
+	{ "TAN" },
+	{ "MER" },
+	{ "HTV" },
+	{ "RED" },
+	{ "GDS" },
+	{ "MAD" }
 };
 
 const double groundstations[NUMBEROFGROUNDSTATIONS][2] = {
@@ -78,156 +63,304 @@ const double groundstations[NUMBEROFGROUNDSTATIONS][2] = {
 	{ 28.40433*RAD, -80.60192*RAD },
 	{ 27.65273*RAD, -97.37588*RAD },
 	{ 26.62022*RAD, -78.35825*RAD },
-	{ 28.40433*RAD, -80.60192*RAD },
+	{ 17.137222*RAD, -61.775833*RAD },
 	{ -19.00000*RAD, 47.27556*RAD },
 	{ 25.0*RAD, 125.0*RAD },
 	{ 25.0*RAD, -136.0*RAD },
 	{ -24.0*RAD, -118.0*RAD },
-	{ 35.33820*RAD, -116.87421*RAD }
+	{ 35.33820*RAD, -116.87421*RAD },
+	{ 40.45443*RAD, -4.16990*RAD }
+};
+
+#define BODY_EARTH 0
+#define BODY_MOON 1
+
+struct SV
+{
+	VECTOR3 R = _V(0, 0, 0);
+	VECTOR3 V = _V(0, 0, 0);
+	double MJD = 0.0;
+	OBJHANDLE gravref = NULL;
+	double mass = 0.0;
+};
+
+struct ITERSTATE
+{
+	int s_F = 0;
+	double p_H = 0.0;
+	double c_I = 0.0;
+	double dv = 0.0;
+	double dvo = 0.0;
+	double err = 0.0;
+	double erro = 0.0;
+	bool converged = false;
 };
 
 struct OELEMENTS
 {
-	double h;
-	double e;
-	double i;
-	double RA;
-	double w;
-	double TA;
+	double h = 0.0;
+	double e = 0.0;
+	double i = 0.0;
+	double RA = 0.0;
+	double w = 0.0;
+	double TA = 0.0;
 };
 
+//Classical elements
+typedef union
+{
+	double data[6];
+	//a: Semi-major axis
+	//e: Eccentricity
+	//i: Inclination
+	//h: Longitude of the ascending node
+	//g: Argument of pericenter
+	//l: Mean Anomaly
+	struct { 
+		double a, e, i, h, g, l;
+	};
+} CELEMENTS;
 
+struct LGCIgnitionConstants
+{
+	double v_IGG = 5545.46*0.3048;
+	double r_IGXG = -130519.86*0.3048;
+	double r_IGZG = -1432597.3*0.3048;
+	double K_X = 0.617631;
+	double K_Y = 0.755e-6 / 0.3048;
+	double K_V = 410.0;
+};
 
 class CoastIntegrator
 {
 public:
-	CoastIntegrator(VECTOR3 R0, VECTOR3 V0, double mjd0, double dt, OBJHANDLE planet, OBJHANDLE outplanet);
-	bool iteration();
+	CoastIntegrator(int Epoch, VECTOR3 R0, VECTOR3 V0, double mjd0, double dt, int planet, int outplanet);
+	~CoastIntegrator();
+	bool iteration(bool allow_stop = true);
+
+	void AdjustTF(double t_f) { t_F = t_f; }
+
+	double GetTime();
+	VECTOR3 GetPosition();
+	VECTOR3 GetVelocity();
+	double GetMJD();
+	int GetGravRef();
 
 	VECTOR3 R2, V2;
-	OBJHANDLE outplanet;
+	int outplanet;
+	bool soichange;
 private:
 	VECTOR3 f(VECTOR3 alpha, VECTOR3 R, VECTOR3 a_d);
 	double fq(double q);
 	VECTOR3 adfunc(VECTOR3 R);
 	void SolarEphemeris(double t, VECTOR3 &R_ES, VECTOR3 &V_ES);
+
 	double R_E, mu;
 	double K, dt_lim;
-	int jcount;
-	double *JCoeff;
 	VECTOR3 R00, V00, R0, V0, R_CON, V_CON, R_QC, R_PQ;
 	double t_0, t, tau, t_F, x;
 	VECTOR3 delta, nu;
+	//0 = earth or lunar orbit, 1 = cislunar-midcourse flight
 	int M;
-	double r_MP, r_dP, r_SPH;
-	OBJHANDLE hEarth, hMoon, hSun, planet;
-	double mu_Q, mu_S;
+	double r_MP, r_dP;
+	double mu_Q;
 	double mjd0;
 	double rect1, rect2;
-	CELBODY *cMoon, *cEarth, *cSun;
-	VECTOR3 U_Z_E, U_Z_M;
-	int B, P;
+	CELBODY *cMoon, *cEarth;
+	MATRIX3 Rot; //Rotation matrix from J2000 to BRCS
+	VECTOR3 U_Z_E, U_Z_M; //Polar unit vectors in BRCS
+	int B;
+	//Primary Body, 0 = Earth, 1 = Moon
+	int P;
 	VECTOR3 R_ES0, V_ES0;
 	double W_ES;
+	static const double r_SPH;
+	bool SunEphemerisInit;
 };
 
 namespace OrbMech {
 
-	//public:
-		//OrbMech(VESSEL *v, OBJHANDLE gravref);
+	//Constants
+	const double mu_Earth = 0.3986032e15;
+	const double R_Earth = 6.373338e6;//6378165.0; We use LC-39 launchpad radius, because Orbiter Earth is spherical
+	const double w_Earth = 7.29211514667e-5;
+	const double mu_Moon = 0.4902778e13;
+	const double R_Moon = 1738090.0;
+	const double w_Moon = 2.66169948e-6;
+	const double mu_Sun = 0.13271244e21; //Different from GSOP. Guess they hadn't properly figured this out yet.
+	const double R_Sun = 6.96e8;
+	const double J2_Earth = 1082.6269e-6;
+	const double J3_Earth = -2.51e-6;
+	const double J4_Earth = -1.60e-6;
+	const double J5_Earth = -0.15e-6;
+	const double J2_Moon = 207.108e-6;
+	const double J3_Moon = -2.1e-5;
 
-	void rv_from_r0v0_obla(VECTOR3 R1, VECTOR3 V1, double MJD, double dt, VECTOR3 &R2, VECTOR3 &V2, OBJHANDLE gravref);
-	double kepler_E(double e, double M);
+	//Earth and Moon rotational parameters
+	const double LAN_MJD = 51544.5;				//MJD of the LAN in the "beginning", J2000
+
+	const double L_ref_Earth = 0.0;
+	const double e_ref_Earth = 0.0;
+	const double e_rel_Earth = 0.4090928023;
+	const double T_s_Earth = 86164.098904 / 24.0 / 60.0 / 60.0;		//Sidereal Rotational Period
+	const double T_p_Earth = -9413040.4;							//Precession Period
+	const double L_0_Earth = 0.00001553343;							//LAN in the "beginning"
+	const double phi_0_Earth = 4.894942829;							//Sidereal Rotational Offset
+
+	const MATRIX3 R_ref_Earth = mul(_M(cos(L_ref_Earth), 0, -sin(L_ref_Earth), 0, 1, 0, sin(L_ref_Earth), 0, cos(L_ref_Earth)), _M(1, 0, 0, 0, cos(e_ref_Earth), -sin(e_ref_Earth), 0, sin(e_ref_Earth), cos(e_ref_Earth)));
+	const MATRIX3 R_obl_Earth = _M(1, 0, 0, 0, cos(e_rel_Earth), -sin(e_rel_Earth), 0, sin(e_rel_Earth), cos(e_rel_Earth));
+
+	const double L_ref_Moon = 0.4643456618;
+	const double e_ref_Moon = 7.259562816e-5;
+	const double e_rel_Moon  = 0.026699886264850;
+	const double T_s_Moon = 2360588.15 / 24.0 / 60.0 / 60.0;	//Sidereal Rotational Period
+	const double T_p_Moon = -6793.468728092782;					//Precession Period
+	const double L_0_Moon = 1.71817749;							//LAN in the "beginning"
+	const double phi_0_Moon = 4.769465382;						//Sidereal Rotational Offset
+
+	const MATRIX3 R_ref_Moon = mul(_M(cos(L_ref_Moon), 0, -sin(L_ref_Moon), 0, 1, 0, sin(L_ref_Moon), 0, cos(L_ref_Moon)), _M(1, 0, 0, 0, cos(e_ref_Moon), -sin(e_ref_Moon), 0, sin(e_ref_Moon), cos(e_ref_Moon)));
+	const MATRIX3 R_obl_Moon = _M(1, 0, 0, 0, cos(e_rel_Moon), -sin(e_rel_Moon), 0, sin(e_rel_Moon), cos(e_rel_Moon));
+
+	//Additional conversion factors
+	const double RASEC_TO_RADIANS = PI / 43200.0;	//Seconds of right ascension to radians
+	const double ARCSEC_TO_RADIANS = PI / 648000.0; //Arc seconds to radians
+
+	void rv_from_r0v0_obla(VECTOR3 R1, VECTOR3 V1, double MJD, double dt, VECTOR3 &R2, VECTOR3 &V2);
+	double kepler_E(double e, double M, double error2 = 1.e-8);
 	double kepler_H(double e, double M);
 	double power(double b, double e);
 	void sv_from_coe(OELEMENTS el, double mu, VECTOR3 &R, VECTOR3 &V);
 	OELEMENTS coe_from_sv(VECTOR3 R, VECTOR3 V, double mu);
 	VECTOR3 elegant_lambert(VECTOR3 R1, VECTOR3 V1, VECTOR3 R2, double dt, int N, bool prog, double mu);
-	VECTOR3 ThreeBodyLambert(double t_I, double t_E, VECTOR3 R_I, VECTOR3 V_init, VECTOR3 R_E, VECTOR3 R_m, VECTOR3 V_m, double r_s, double mu_E, double mu_M, VECTOR3 &R_I_star, VECTOR3 &delta_I_star, VECTOR3 &delta_I_star_dot);
-	void INRFV(VECTOR3 R_1, VECTOR3 V_2, double r_2, bool direct, double mu, VECTOR3 &V_1, VECTOR3 &R_2, double &dt_2);
 	void SolveQuartic(double *A, double *R, int &N);
-	VECTOR3 Vinti(VECTOR3 R1, VECTOR3 V1, VECTOR3 R2, double mjd0, double dt, int N, bool prog, OBJHANDLE gravref, OBJHANDLE gravin, OBJHANDLE gravout, VECTOR3 V_guess);
-	double NSRsecant(VECTOR3 RA, VECTOR3 VA, VECTOR3 RP, VECTOR3 VP, double mjd0, double x, double DH, OBJHANDLE gravref);
+	void ra_and_dec_from_r(VECTOR3 R, double &ra, double &dec);
 	void rv_from_r0v0_ta(VECTOR3 R0, VECTOR3 V0, double dt, VECTOR3 &R1, VECTOR3 &V1, double mu);
-	double time_theta(VECTOR3 R, VECTOR3 V, double dtheta, double mu);
+	int time_theta(VECTOR3 R1, VECTOR3 V1, double dtheta, double mu, double &dt);
+	int time_theta(VECTOR3 R1, VECTOR3 V1, double dtheta, double mu, VECTOR3 &R2, VECTOR3 &V2, double &dt);
 	void f_and_g_ta(VECTOR3 R0, VECTOR3 V0, double dt, double &f, double &g, double mu);
 	void fDot_and_gDot_ta(VECTOR3 R0, VECTOR3 V0, double dt, double &fdot, double &gdot, double mu);
 	void local_to_equ(VECTOR3 R, double &r, double &phi, double &lambda);
 	double period(VECTOR3 R, VECTOR3 V, double mu);
+	double MeanToTrueAnomaly(double meanAnom, double eccdp, double error2 = 1e-12);
+	double TrueToMeanAnomaly(double ta, double eccdp);
+	double TrueToEccentricAnomaly(double ta, double ecc);
 	void perifocal(double h, double mu, double e, double theta, double inc, double lambda, double w, VECTOR3 &RX, VECTOR3 &VX);
 	double fischer_ellipsoid(VECTOR3 R);
+	VECTOR3 VectorToHorizon(VECTOR3 r_ZC, VECTOR3 u_S, int body, bool far_horizon);
 	double timetoperi(VECTOR3 R, VECTOR3 V, double mu);
+	double timetoperi_integ(int Epoch, VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE gravref, OBJHANDLE ref_peri);
+	double timetoperi_integ(int Epoch, VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE gravref, OBJHANDLE ref_peri, VECTOR3 &R2, VECTOR3 &V2);
+	double timetoapo(VECTOR3 R, VECTOR3 V, double mu, int s = 0);
 	double time_radius(VECTOR3 R, VECTOR3 V, double r, double s, double mu);
-	double time_radius_integ(VECTOR3 R, VECTOR3 V, double mjd0, double r, double s, OBJHANDLE gravref, OBJHANDLE gravout, VECTOR3 &RPRE, VECTOR3 &VPRE);
-	MATRIX3 GetRotationMatrix(OBJHANDLE plan, double t);
-	//MATRIX3 GetRotationMatrix2(OBJHANDLE plan, double t);
+	double time_radius_integ(int Epoch, VECTOR3 R, VECTOR3 V, double mjd0, double r, double s, OBJHANDLE gravref, OBJHANDLE gravout);
+	double time_radius_integ(int Epoch, VECTOR3 R, VECTOR3 V, double mjd0, double r, double s, OBJHANDLE gravref, OBJHANDLE gravout, VECTOR3 &RPRE, VECTOR3 &VPRE);
+	void ReturnPerigee(int Epoch, VECTOR3 R, VECTOR3 V, double mjd0, OBJHANDLE hMoon, OBJHANDLE hEarth, double phi, double &MJD_peri, VECTOR3 &R_peri, VECTOR3 &V_peri);
+	MATRIX3 GetRotationMatrix(int plan, double t);
 	MATRIX3 Orbiter2PACSS13(double mjd, double lat, double lng, double azi);
-	void PACSS4_from_coe(OELEMENTS coe, double mu, VECTOR3 &R, VECTOR3 &V);
-	OELEMENTS coe_from_PACSS4(VECTOR3 R, VECTOR3 V, double mu);
-	double GetPlanetCurrentRotation(OBJHANDLE plan, double t);
-	double findelev(VECTOR3 R_A0, VECTOR3 V_A0, VECTOR3 R_P0, VECTOR3 V_P0, double mjd0, double E, OBJHANDLE gravref);
-	double findelev_gs(VECTOR3 R_A0, VECTOR3 V_A0, VECTOR3 R_gs, double mjd0, double E, OBJHANDLE gravref, double &range);
+	void PACSS13_from_coe(OELEMENTS coe, double lat, double A_Z, double mu, VECTOR3 &R_S, VECTOR3 &V_S);
+	MATRIX3 MSGMatrix(double phi_L, double A_Z);
+	MATRIX3 MEGMatrix(double theta_E);
+	double GetPlanetCurrentRotation(int plan, double t);
+	double findelev(int Epoch, VECTOR3 R_A0, VECTOR3 V_A0, VECTOR3 R_P0, VECTOR3 V_P0, double mjd0, double E, OBJHANDLE gravref);
+	double findelev_conic(VECTOR3 R_A0, VECTOR3 V_A0, VECTOR3 R_P0, VECTOR3 V_P0, double E, double mu);
+	double findelev_gs(int Epoch, MATRIX3 Rot_J_B, VECTOR3 R_A0, VECTOR3 V_A0, VECTOR3 R_gs, double mjd0, double E, OBJHANDLE gravref, double &range);
 	VECTOR3 ULOS(MATRIX3 REFSMMAT, MATRIX3 SMNB, double TA, double SA);
-	int FindNearestStar(VECTOR3 U_LOS, VECTOR3 R_C, double R_E, double ang_max);
-	bool isnotocculted(VECTOR3 S_SM, VECTOR3 R_C, double R_E);
+	int FindNearestStar(const VECTOR3 *navstars, VECTOR3 U_LOS, VECTOR3 R_C, double R_E, double ang_max);
+	VECTOR3 AOTNavigationBase(double AZ, double EL);
+	VECTOR3 AOTULOS(MATRIX3 REFSMMAT, MATRIX3 SMNB, double AZ, double EL);
+	bool isnotocculted(VECTOR3 S_SM, VECTOR3 R_C, double R_E, double dist = 5.0*RAD);
+	MATRIX3 SBNBMatrix();
+	MATRIX3 NBSBMatrix();
+	VECTOR3 SXTNB(double TA, double SA);
 	VECTOR3 CALCGAR(MATRIX3 REFSM, MATRIX3 SMNB);
 	MATRIX3 CALCSMSC(VECTOR3 GA);
 	VECTOR3 CALCGTA(MATRIX3 des);
 	void CALCCOASA(MATRIX3 SMNB, VECTOR3 S_SM, double &SPA, double &SXP);
 	void CALCSXA(MATRIX3 SMNB, VECTOR3 S_SM, double &TA, double &SA);
+
+	VECTOR3 GetCSMCOASVector(double SPA, double SXP);
+	VECTOR3 GetLMCOASVector(double EL, double SXP, bool IsZAxis);
+
+	void CSMCOASAngles(VECTOR3 u_NB, double& SPA, double& SXP);
+	void LMCOASAngles(bool Axis, VECTOR3 u_NB, double& EL, double& SXP);
+
 	MATRIX3 AXISGEN(VECTOR3 s_NBA, VECTOR3 s_NBB, VECTOR3 s_SMA, VECTOR3 s_SMB);
-	VECTOR3 backupgdcalignment(MATRIX3 REFS, VECTOR3 R_C, double R_E, int &set);
-	//void rungeinteg(VECTOR3 R0, VECTOR3 V0, double dt, VECTOR3 &R1, VECTOR3 &V1, double mu);
-	//void adfunc(double* dfdt, double t, double* f);
-	//int rkf45(double*, double**, double*, double*, int, double tol = 1e-15);
-	void oneclickcoast(VECTOR3 R0, VECTOR3 V0, double mjd0, double dt, VECTOR3 &R1, VECTOR3 &V1, OBJHANDLE gravref, OBJHANDLE &gravout);
+	MATRIX3 ROTCOMP(VECTOR3 U_R, double A);
+	MATRIX3 HeadsUpAttitude(VECTOR3 R, VECTOR3 V, VECTOR3 SCAXIS, VECTOR3 TLOS);
+	MATRIX3 THREEAXISPOINTING(VECTOR3 R, VECTOR3 V ,VECTOR3 SCAXIS, VECTOR3 TLOS, double OMICRON);
+	VECTOR3 backupgdcalignment(const VECTOR3 *navstars, MATRIX3 REFS, VECTOR3 R_C, double R_E, int prefset, int &set);
+	MATRIX3 AGSStarAlignment(const VECTOR3 *navstars, VECTOR3 Att1, VECTOR3 Att2, int star1, int star2, int axis, int detent, double AOTCounter);
+	bool oneclickcoast(int Epoch, VECTOR3 R0, VECTOR3 V0, double mjd0, double dt, VECTOR3 &R1, VECTOR3 &V1, OBJHANDLE gravref, OBJHANDLE &gravout);
+	bool oneclickcoast(int Epoch, VECTOR3 R0, VECTOR3 V0, double mjd0, double dt, VECTOR3 &R1, VECTOR3 &V1, int gravref, int &gravout);
+	SV coast(int Epoch, SV sv0, double dt);
 	void periapo(VECTOR3 R, VECTOR3 V, double mu, double &apo, double &peri);
 	void umbra(VECTOR3 R, VECTOR3 V, VECTOR3 sun, OBJHANDLE planet, bool rise, double &v1);
-	double sunrise(VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE planet, OBJHANDLE planet2, bool rise, bool midnight, bool future);
+	double sunrise(MATRIX3 Rot_J_B, VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE planet, OBJHANDLE planet2, bool rise, bool midnight, bool future = false);
 	void orbitmidnight(VECTOR3 R, VECTOR3 V, VECTOR3 sun, OBJHANDLE planet, bool night, double &v1);
 	bool sight(VECTOR3 R1, VECTOR3 R2, double R_E);
-	double P29TimeOfLongitude(VECTOR3 R0, VECTOR3 V0, double MJD, OBJHANDLE gravref, double phi_d);
-	void latlong_from_J2000(VECTOR3 R, double MJD, OBJHANDLE gravref, double &lat, double &lng);
+	VECTOR3 AdjustApoapsis(VECTOR3 R, VECTOR3 V, double mu, double r_apo_des);
+	VECTOR3 AdjustPeriapsis(VECTOR3 R, VECTOR3 V, double mu, double r_peri_des);
+	VECTOR3 CircularOrbitDV(VECTOR3 R, VECTOR3 V, double mu);
+	VECTOR3 RotateVelocityVector(VECTOR3 R, VECTOR3 V, double ang);
+	double P29TimeOfLongitude(MATRIX3 Rot_J_B, VECTOR3 R0, VECTOR3 V0, double MJD, OBJHANDLE gravref, double phi_d);
+	void latlong_from_BRCS(MATRIX3 Rot_J_B, VECTOR3 R, double MJD, OBJHANDLE gravref, double &lat, double &lng);
+	void latlong_from_BRCS(MATRIX3 Rot_J_B, VECTOR3 R, double MJD, int RefBody, double &lat, double &lng);
 	void latlong_from_r(VECTOR3 R, double &lat, double &lng);
-	double findlatitude(VECTOR3 R, VECTOR3 V, double mjd, OBJHANDLE gravref, double lat, bool up, VECTOR3 &Rlat, VECTOR3 &Vlat);
-	bool groundstation(VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE planet, double lat, double lng, bool rise, double &dt);
+	VECTOR3 r_from_latlong(double lat, double lng);
+	VECTOR3 r_from_latlong(double lat, double lng, double r);
+	double GETfromMJD(double MJD, double GETBase);
+	double MJDfromGET(double GET, double GETBase);
+	bool groundstation(MATRIX3 Rot_J_B, VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE planet, double lat, double lng, bool rise, double &dt);
 	bool gslineofsight(VECTOR3 R, VECTOR3 V, VECTOR3 sun, OBJHANDLE planet, bool rise, double &v1);
-	int findNextAOS(VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE planet);
-	bool vesselinLOS(VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE planet);
-	MATRIX3 LaunchREFSMMAT(double lat, double lng, double mjd, double A_Z);
-	VECTOR3 DOI_calc(VECTOR3 R, VECTOR3 V, double r_LS, double h_p, double mu);
-	void LunarLandingPrediction(VECTOR3 R_D, VECTOR3 V_D, double t_D, double t_E, VECTOR3 R_LSA, double h_DP, double theta_F, double t_F, OBJHANDLE plan, double GETbase, double mu, double &t_DOI, double &t_PDI, double &t_L, VECTOR3 &DV_DOI, double &CR);
-	void xaxislambert(VECTOR3 RA1, VECTOR3 VA1, VECTOR3 RP2off, double dt2, int N, bool tgtprograde, double mu, VECTOR3 &VAP2, double &zoff);
+	int findNextAOS(MATRIX3 Rot_J_B, VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE planet);
 	void poweredflight(VECTOR3 R, VECTOR3 V, double mjd0, OBJHANDLE gravref, double f_T, double v_ex, double m, VECTOR3 V_G, VECTOR3 &R_cutoff, VECTOR3 &V_cutoff, double &m_cutoff, double &t_go);
-	//void poweredflight2(VESSEL* vessel, VECTOR3 R, VECTOR3 V, OBJHANDLE gravref, THRUSTER_HANDLE thruster, double m, VECTOR3 V_G, VECTOR3 &R_cutoff, VECTOR3 &V_cutoff, double &t_go);
 	VECTOR3 gravityroutine(VECTOR3 R, OBJHANDLE gravref, double mjd0);
-	void impulsive(VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE gravref, double f_T, double isp, double m, VECTOR3 DV, VECTOR3 &Llambda, double &t_slip, VECTOR3 &R_cutoff, VECTOR3 &V_cutoff, double &MJD_cutoff, double &m_cutoff);
-	void checkstar(MATRIX3 REFSMMAT, VECTOR3 IMU, VECTOR3 R_C, double R_E, int &staroct, double &trunnion, double &shaft);
-	void coascheckstar(MATRIX3 REFSMMAT, VECTOR3 IMU, VECTOR3 R_C, double R_E, int &staroct, double &spa, double &sxp);
-	//private:
-		//VESSEL* vessel;
-		//double mu;
-		//int JCoeffCount;
-		//double* JCoeff;
-		//CoastIntegrator* coast;
-		//OBJHANDLE gravref;
-		//double R_b;
-
-
-	//typedef void (OrbMech::*adfuncptr)(double* dfdt, double t, double* f);
+	void impulsive(int Epoch, VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE gravref, double f_av, double isp, double m, VECTOR3 DV, VECTOR3 &Llambda, double &t_slip, VECTOR3 &R_cutoff, VECTOR3 &V_cutoff, double &MJD_cutoff, double &m_cutoff);
+	void impulsive(int Epoch, VECTOR3 R, VECTOR3 V, double MJD, OBJHANDLE gravref, double f_av, double isp, double m, VECTOR3 R_ref, VECTOR3 V_ref, VECTOR3 &Llambda, double &t_slip, VECTOR3 &R_cutoff, VECTOR3 &V_cutoff, double &MJD_cutoff, double &m_cutoff);
+	void checkstar(const VECTOR3 *navstars, MATRIX3 REFSMMAT, VECTOR3 IMU, VECTOR3 R_C, double R_E, int &staroct, double &trunnion, double &shaft);
+	void coascheckstar(const VECTOR3 *navstars, MATRIX3 REFSMMAT, VECTOR3 IMU, VECTOR3 R_C, double R_E, int &staroct, double &spa, double &sxp);
+	bool AOTcheckstar(VECTOR3 navstar, MATRIX3 REFSMMAT, VECTOR3 IMU, double AZ, double EL);
+	void AOTStarAcquisition(VECTOR3 navstar, MATRIX3 REFSMMAT, VECTOR3 IMU, double AZ, double EL, double &YROT, double &SROT);
+	bool LMCOASCheckStar(VECTOR3 SI, MATRIX3 RMAT, VECTOR3 IMU, int Axis, double &EL, double &SPX);
+	void REVUP(VECTOR3 R, VECTOR3 V, double n, double mu, VECTOR3 &R1, VECTOR3 &V1, double &t);
+	void RADUP(VECTOR3 R_W, VECTOR3 V_W, VECTOR3 R_C, double mu, VECTOR3 &R_W1, VECTOR3 &V_W1);
+	void COE(VECTOR3 R, VECTOR3 V, double h, double mu, VECTOR3 &R_C, VECTOR3 &V_C);
+	void ITER(double &c, int &s, double e, double &p, double &x, double &eo, double &xo, double dx0 = 1.0);
+	bool QDRTPI(int Epoch, VECTOR3 R, VECTOR3 V, double MJD, int gravref, double mu, double dh, double E_L, int s, VECTOR3 &R_J, VECTOR3 &V_J);
+	bool CSIToDH(VECTOR3 R_A1, VECTOR3 V_A1, VECTOR3 R_P2, VECTOR3 V_P2, double DH, double mu, double &dv);
+	VECTOR3 CoellipticDV(VECTOR3 R_A2, VECTOR3 R_PC, VECTOR3 V_PC, double mu);
+	VECTOR3 ApplyHorizontalDV(VECTOR3 R, VECTOR3 V, double dv);
+	double QuadraticIterator(int &c, int &s, double &varguess, double *var, double *obj, double obj0, double initstep, double maxstep);
+	bool SolveSystem(int n, double *A, double *b, double *x, double *det);
+	bool SolveSeries(double *x, double *y, int ndata, double *out, int m);
 
 	MATRIX3 inverse(MATRIX3 a);
 	double determinant(MATRIX3 a);
-	MATRIX3 transpose_matrix(MATRIX3 a);
+	MATRIX3 tmat(MATRIX3 a);
 	template <typename T> int sign(T val);
 	int DoubleToBuffer(double x, double q, int m);
+	void AGCSignedValue(int &val);
+	void DoubleToAGCTriple(double val, int* oct);
+	int AEAToSigned(int val);
+	double AEAToDouble(int val, int SF);
+	int AEAToDEDA(int val);
+	int DoubleToAEA(double x, int q);
+	int DoubleToDEDA(double x, int q);
+	int DecimalToOctal(int x);
+
 	double cot(double a);
+	double sec(double a);
 	void fabs_vektor(double* vektor, int n);
 	double vektor_max(double* vektor, int n);
 	double power(double b, double e);
+	double calculateDifferenceBetweenAngles(double firstAngle, double secondAngle);
 	void local_to_equ(VECTOR3 R, double &r, double &phi, double &lambda);
-	MATRIX3 GetObliquityMatrix(OBJHANDLE plan, double t);
-	MATRIX3 J2000EclToBRCS(double mjd);
+	MATRIX3 GetObliquityMatrix(int plan, double t);
+	//Year, month, day to Julian Date
+	double TJUDAT(int Y, int M, int D);
+	double MJDOfNBYEpoch(int epoch);
+	MATRIX3 J2000EclToBRCSMJD(double mjd);
+	MATRIX3 J2000EclToBRCS(int epoch);
 	MATRIX3 _MRx(double a);
 	MATRIX3 _MRy(double a);
 	MATRIX3 _MRz(double a);
@@ -236,24 +369,65 @@ namespace OrbMech {
 	int decimal_octal(int n);
 	void rv_from_r0v0(VECTOR3 R0, VECTOR3 V0, double t, VECTOR3 &R1, VECTOR3 &V1, double mu, double x = 0.0);
 	double kepler_U(double dt, double ro, double vro, double a, double mu, double x0);
+	double kepler_U_equation(double x, double ro, double vro, double a, double mu);
 	double stumpC(double z);
 	double stumpS(double z);
 	void f_and_g(double x, double t, double ro, double a, double &f, double &g, double mu);
 	void fDot_and_gDot(double x, double r, double ro, double a, double &fdot, double &gdot, double mu);
 	double atan3(double x, double y);
+	VECTOR3 imulimit(VECTOR3 a);
 	double imulimit(double a);
+	MATRIX3 tensorp(VECTOR3 u, VECTOR3 v);
 	MATRIX3 skew(VECTOR3 u);
 	VECTOR3 RotateVector(VECTOR3 yaxis, double angle, VECTOR3 pos);
 	double OctToDouble(int oct1, int oct2);
 	unsigned long long octal_binary(int oct);
 	unsigned long long BinToDec(unsigned long long num);
 	double DecToDouble(int dec1, int dec2);
+	int SingleToBuffer(double x, int SF, bool TwosComplement = false);
+	void DoubleToBuffer(double x, int SF, int &c1, int &c2);
+	void TripleToBuffer(double x, int SF, int &c1, int &c2, int &c3);
 	double round(double number);
 	double trunc(double d);
+	void normalizeAngle(double &a, bool positive = true);
 	double quadratic(double *T, double *DV);
-	double HHMMSSToSS(int H, int M, int S);
-	double HHMMSSToSS(double H, double M, double S);
 	void adbar_from_rv(double rmag, double vmag, double rtasc, double decl, double fpav, double az, VECTOR3 &R, VECTOR3 &V);
+	void rv_from_adbar(VECTOR3 R, VECTOR3 V, double &rmag, double &vmag, double &rtasc, double &decl, double &fpav, double &az);
+	VECTOR3 LMDockedCoarseAlignment(VECTOR3 csmang, bool samerefs);
+	VECTOR3 LMIMU_from_CSMIMU(MATRIX3 CSM_REFSMMAT, MATRIX3 LM_REFSMMAT, VECTOR3 csmang);
+	MATRIX3 CSMBodyToLMBody(double da);
+	VECTOR3 LMDockedFineAlignment(VECTOR3 lmang, VECTOR3 csmang, bool samerefs = true);
+	VECTOR3 finealignLMtoCSM(VECTOR3 lmn20, VECTOR3 csmn20, MATRIX3 LM_REFSMMAT, MATRIX3 CSM_REFSMMAT);
+	VECTOR3 GimbalAngleConversion(MATRIX3 REFSMMAT1, VECTOR3 GimbalAngles, MATRIX3 REFSMMAT2, bool isCSM);
+	//Rotation matrix from inertial to LVLH
+	MATRIX3 LVLH_Matrix(VECTOR3 R, VECTOR3 V);
+	MATRIX3 GetVesselToLocalRotMatrix(VESSEL *v);
+	double GetSemiMajorAxis(VECTOR3 R, VECTOR3 V, double mu);
+	double GetMeanMotion(VECTOR3 R, VECTOR3 V, double mu);
+	double GetTrueMotion(VECTOR3 R, VECTOR3 V, double mu);
+	double CMCEMSRangeToGo(MATRIX3 Rot_J_B, VECTOR3 R05G, double MJD05G, double lat, double lng);
+	//RTCC EMXING support routine, calculate direction vectors and sine of elevation angle
+	void EMXINGElev(VECTOR3 R, VECTOR3 R_S, VECTOR3 &N, VECTOR3 &rho, double &sinang);
+	//RTCC EMXING support routine, calculates elevation slope function
+	double EMXINGElevSlope(VECTOR3 R, VECTOR3 V, VECTOR3 R_S, int body);
+	//Calculates station vector in ECT coordinates
+	VECTOR3 EMXING_Station_ECT(double GMT, double R_E_sin_lat, double R_E_cos_lat, double stat_lng);
+	double LongitudeConversion(double lng, double T, double w_E, double lng_0, bool inertial_to_geographic);
+
+	//AEG
+	CELEMENTS LyddaneMeanToOsculating(CELEMENTS arr, int body);
+	CELEMENTS LyddaneOsculatingToMean(CELEMENTS arr_osc, int body);
+	CELEMENTS KeplerToEquinoctial(CELEMENTS kep);
+	CELEMENTS EquinoctialToKepler(CELEMENTS aeq);
+	void BrouwerSecularRates(CELEMENTS coe_osc, CELEMENTS coe_mean, int body, double &l_dot, double &g_dot, double &h_dot);
+	//Inertial to Keplerian Conversion Subroutine
+	CELEMENTS GIMIKC(VECTOR3 R, VECTOR3 V, double mu);
+	//Keplerian to Inertial Conversion Subroutine
+	void GIMKIC(CELEMENTS elem, double mu, VECTOR3 &R, VECTOR3 &V);
+	//Phase angle determination
+	double THETR(double u1, double u2, double i1, double i2, double h1, double h2);
+	double PHSANG(VECTOR3 R, VECTOR3 V, VECTOR3 R_D);
+	VECTOR3 PROJCT(VECTOR3 U1, VECTOR3 U2, VECTOR3 X);
 
 	double fraction_an(int n);
 	double fraction_ad(int n);
@@ -263,12 +437,86 @@ namespace OrbMech {
 	double fraction_u(int n, double x);
 	double fraction_pq(double x);
 	double fraction_xi(double x);
-	void planeinter(VECTOR3 n1, double h1, VECTOR3 n2, double h2, VECTOR3 &m1, VECTOR3 &m2);
+	double LinearInterpolation(double x0, double y0, double x1, double y1, double x);
+	int LUPDecompose(double **A, int N, double Tol, int *P);
+	void LUPSolve(double **A, int *P, double *b, int N, std::vector<double> &x);
+	void LUPInvert(double **A, int *P, int N, double **IA);
+	//Linear function only
+	void LinearLeastSquares(std::vector<double> &x, std::vector<double> &y, double &b1, double &b2);
+	//General polynomial
+	void LinearLeastSquares(std::vector<double> &x, std::vector<double> &y, int M, std::vector<double> &b);
+	double Sum(double *x, int N);
+	double SumProd(double *x, double *y, int N);
+	double SumQuad(double *x, int N);
+	double QuadSum(double *x, int N);
+	void DROOTS(double A, double B, double C, double D, double E, int N, double *x, int &M, int &I);
+
+	//Time formatting functions
+	//To seconds
+	double HHMMSSToSS(int H, int M, int S);
+	double HHMMSSToSS(double H, double M, double S);
+	//Round to given precision
+	VECTOR3 round_to(VECTOR3 value, double precision = 1.0);
+	double round_to(double value, double precision = 1.0);
+	//Split up seconds in minutes etc.
+	void SStoMMSS(double time, int &minutes, double &seconds, double precision = 1.0);
+	void SStoHHMMSS(double time, int &hours, int &minutes, double &seconds, double precision = 1.0);
+	void SStoDDHHMMSS(double time, int &days, int &hours, int &minutes, double &seconds, double precision = 1.0);
+	//Formatting time into a character array
+	//Time format XM:SS (no leading zeros)
+	void format_time_XMSS(char *buf, double time);
+	//Time format MM:SS.C
+	void format_time_MMSSC(char *buf, double time);
+	//Time format HH:MM
+	void format_time_HHMM(char *buf, double time);
+	//Time format HHH:MM
+	void format_time_HHHMM(char *buf, double time);
+	//Time format HH:MM:SS
+	void format_time_HHMMSS(char *buf, double time);
+	//Time format HHH:MM:SS
+	void format_time_HHHMMSS(char *buf, double time);
+	//Time format XXH:MM:SS (no leading zeros)
+	void format_time_XXHMMSS(char *buf, double time);
+	//Time format HHH:MM:SS.C
+	void format_time_HHHMMSSC(char *buf, double time);
+	//Time format HHH:MM:SS.CS
+	void format_time_HHHMMSSCS(char *buf, double time);
+	void format_time_prec(char *buf, double time);
+	//Declination format +HH:MM
+	void format_declination_HHMM(char *buf, double decl);
+}
+
+inline CELEMENTS operator+(const CELEMENTS &a, const CELEMENTS &b)
+{
+	CELEMENTS c;
+	c.a = a.a + b.a;
+	c.e = a.e + b.e;
+	c.i = a.i + b.i;
+	c.h = a.h + b.h;
+	c.g = a.g + b.g;
+	c.l = a.l + b.l;
+	return c;
+}
+
+inline CELEMENTS operator-(const CELEMENTS &a, const CELEMENTS &b)
+{
+	CELEMENTS c;
+	c.a = a.a - b.a;
+	c.e = a.e - b.e;
+	c.i = a.i - b.i;
+	c.h = a.h - b.h;
+	c.g = a.g - b.g;
+	c.l = a.l - b.l;
+	return c;
 }
 
 MATRIX3 operator+(MATRIX3 a, MATRIX3 b);
 VECTOR3 rhmul(const MATRIX3 &A, const VECTOR3 &b);
 VECTOR3 rhtmul(const MATRIX3 &A, const VECTOR3 &b);
+MATRIX3 MatrixRH_LH(MATRIX3 A);
+double acos2(double _X);
+double asin2(double _X);
+double factorial(unsigned n);
 
 //void(*)(double*, double, double*)
 #endif

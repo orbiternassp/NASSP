@@ -26,26 +26,39 @@
 #define _PA_LEM_H
 
 #include "FDAI.h"
+#include "ORDEAL.h"
 
 // DS20060413 Include DirectInput
 #define DIRECTINPUT_VERSION 0x0800
 #include "dinput.h"
-// DS20060730 Include LM SCS
+#include "vesim.h"
+#include "dsky.h"
+#include "IMU.h"
+#include "cdu.h"
 #include "lmscs.h"
-// DS20090905 Include LM AGS and telecom
 #include "lm_ags.h"
 #include "lm_telecom.h"
+#include "pyro.h"
+#include "lm_eds.h"
+#include "lm_aps.h"
+#include "lm_dps.h"
+#include "lm_programer.h"
+#include "lm_aca.h"
+#include "lm_ttca.h"
+#include "lm_scea.h"
+#include "lm_rcs.h"
+#include "lm_ecs.h"
+#include "lemconnector.h"
+#include "lm_cwea.h"
+#include "lm_eps.h"
+#include "LEMcomputer.h"
+#include "lm_rr.h"
+#include "lm_lr.h"
+#include "lm_aeaa.h"
+#include "inertial.h"
 
 // Cosmic background temperature in degrees F
 #define CMBG_TEMP -459.584392
-
-//
-// Valves.
-//
-#define N_LEM_VALVES	32
-
-#define LEM_RCS_MAIN_SOV_A				1
-#define LEM_RCS_MAIN_SOV_B				2
 
 //
 // Lem state settings from scenario file, passed from CSM.
@@ -53,386 +66,287 @@
 
 #include "lemswitches.h"
 #include "missiontimer.h"
-
+#include "MechanicalAccelerometer.h"
 #include "connector.h"
 #include "checklistController.h"
 #include "payload.h"
+#include "LMMalfunctionSimulation.h"
+#include "CueCardManager.h"
+
+#ifdef _OPENORBITER
+#include <gcCoreAPI.h>
+#else
+#include <gcConst.h>
+#endif // _OPENORBITER
+
+
+enum LMRCSThrusters
+{
+	LMRCS_A1U = 0,
+	LMRCS_A1F,
+	LMRCS_B1L,
+	LMRCS_B1D,
+	LMRCS_B2U,
+	LMRCS_B2L,
+	LMRCS_A2A,
+	LMRCS_A2D,
+	LMRCS_A3U,
+	LMRCS_A3R,
+	LMRCS_B3A,
+	LMRCS_B3D,
+	LMRCS_B4U,
+	LMRCS_B4F,
+	LMRCS_A4R,
+	LMRCS_A4D
+};
+
+#define LM_RCS_QUAD_1		0
+#define LM_RCS_QUAD_2		1
+#define LM_RCS_QUAD_3		2
+#define LM_RCS_QUAD_4		3
+
+// LM ECS status
+
+typedef struct {
+	int crewNumber;
+	int crewStatus;
+	int cdrStatus;	//0 = cabin, 1 = suit with helmet/gloves, 2 = EVA, 3 = PLSS, 4 = suit without helmet/gloves
+	int lmpStatus;	//0 = cabin, 1 = suit with helmet/gloves, 2 = EVA, 3 = PLSS, 4 = suit without helmet/gloves
+	double UCTAStatus;
+} LEMECSStatus;
 
 // Systems things
-// ELECTRICAL
-// LEM to CSM Power Connector
-class LEMPowerConnector : public Connector
+
+class Panel1RelayBox
 {
 public:
-	LEMPowerConnector();
-	int csm_power_latch;
-	bool ReceiveMessage(Connector *from, ConnectorMessage &m);
+	Panel1RelayBox();
+	virtual ~Panel1RelayBox();
+	void Init(LEM *l, e_object *thrust_src, e_object *cdr_xptr_src, ToggleSwitch *thrust, ToggleSwitch *rateErrMonCDR);
+	void SaveState(FILEHANDLE scn);
+	void LoadState(char *line);
+	void Timestep(double simdt);
+
+	bool *Get9K28() { return &K28; }; //Thrust Control Relay
+	bool *Get9K32A() { return &K32A; }; //CDR Rate Error Relay A
+	bool *Get9K32B() { return &K32B; }; //CDR Rate Error Relay B (Lighting)
+
+protected:
+	LEM *lem;
+	e_object *thrust_cb;
+	e_object *cdr_xptr_cb;
+	ToggleSwitch *thrustSw;
+	ToggleSwitch *CDRRateErrMonSw;
+
+	bool K28; //9K28 - Thrust Control Relay
+	bool K32A; //9K32A - CDR Rate Error Relay A
+	bool K32B; //9K32B - CDR Rate Error Relay B
 };
 
-// XLunar Bus Controller Voltage Source
-class LEM_XLBSource : public e_object {
+class Panel2RelayBox
+{
 public:
-	LEM_XLBSource();							// Cons
-	void SetVoltage(double v);
-	void DrawPower(double watts);
+	Panel2RelayBox();
+	virtual ~Panel2RelayBox();
+	void Init(LEM *l, e_object *cdr_xptr_src, e_object *lmp_xptr_src, e_object *lmp_fdai_src, ToggleSwitch *rateErrMonLMP, ThreePosSwitch *ModeSel);
+	void SaveState(FILEHANDLE scn);
+	void LoadState(char *line);
+	void Timestep(double simdt);
+
+	bool *Get9K29A() { return &K29A; }; //Mode Select Landing Radar Relay A
+	bool *Get9K29B() { return &K29B; }; //Mode Select Landing Radar Relay B
+	bool *Get9K30A() { return &K30A; }; //LMP Rate Error Relay A
+	bool *Get9K30B() { return &K30B; }; //LMP Rate Error Relay B (Lighting)
+	bool *Get9K31A() { return &K31A; }; //LMP FDAI Rate Error Relay A 
+	bool *Get9K31B() { return &K31B; }; //LMP FDAI Rate Error Relay B
+	bool *Get9K34A() { return &K34A; }; //Mode Select AGS Relay A (Lighting)
+	bool *Get9K34B() { return &K34B; }; //Mode Select AGS Relay B
+
+protected:
+	LEM *lem;
+	e_object *cdr_xptr_cb;
+	e_object *lmp_xptr_cb;
+	e_object *lmp_fdai_cb;
+	ToggleSwitch *LMPRateErrMonSw;
+	ThreePosSwitch *ModeSelSw;
+
+	bool K29A; //9K29A - Mode Select Landing Radar Relay A
+	bool K29B; //9K29B - Mode Select Landing Radar Relay B
+	bool K30A; //9K30A - LMP Rate Error Relay A
+	bool K30B; //9K30B - LMP Rate Error Relay B
+	bool K31A; //9K31A - LMP FDAI Rate Error Relay A
+	bool K31B; //9K31B - LMP FDAI Rate Error Relay B
+	bool K34A; //9K34A - Mode Select AGS Relay A
+	bool K34B; //9K34B - Mode Select AGS Relay B
 };
-
-
-// XLunar Bus Controller
-class LEM_XLBControl : public e_object {
-public:
-	LEM_XLBControl();	// Cons
-	void Init(LEM *s);
-	void UpdateFlow(double dt);
-	void DrawPower(double watts);
-
-	LEM *lem;					// Pointer at LEM
-	LEM_XLBSource dc_output;	// DC output
-};
-
-// Electrical Control Assembly Subchannel
-class LEM_ECAch : public e_object {
-public:
-	LEM_ECAch();								 // Cons
-	void Init(LEM *s,e_object *src, int inp); // Init
-	void UpdateFlow(double dt);
-	void DrawPower(double watts);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-
-	IndicatorSwitch *dc_source_tb;    // Pointer at TB
-	LEM *lem;					// Pointer at LEM
-	e_object *dc_source;		// Associated battery
-	int input;                  // Channel input selector
-};
-
-// Bus feed controller object
-class LEM_BusFeed : public e_object {
-public:
-	LEM_BusFeed();							// Cons
-	void Init(LEM *s,e_object *sra,e_object *srb); // Init
-	void UpdateFlow(double dt);
-	void DrawPower(double watts);
-
-	LEM *lem;					// Pointer at LEM
-	e_object *dc_source_a;		// This has two inputs.
-	e_object *dc_source_b;
-};
-
-// Voltage source item for cross-tie balancer
-class LEM_BCTSource : public e_object {
-public:
-	LEM_BCTSource();							// Cons
-	void SetVoltage(double v);
-};
-
-// Bus cross-tie balancer object
-class LEM_BusCrossTie : public e_object {
-public:
-	LEM_BusCrossTie();	// Cons
-	void LEM_BusCrossTie::Init(LEM *s,DCbus *sra,DCbus *srb,CircuitBrakerSwitch *cb1,CircuitBrakerSwitch *cb2,CircuitBrakerSwitch *cb3,CircuitBrakerSwitch *cb4);
-	void UpdateFlow(double dt);
-	void DrawPower(double watts);
-
-	LEM *lem;					// Pointer at LEM
-	DCbus *dc_bus_cdr;
-	DCbus *dc_bus_lmp;
-	LEM_BCTSource dc_output_cdr;
-	LEM_BCTSource dc_output_lmp;
-	CircuitBrakerSwitch *lmp_bus_cb,*lmp_bal_cb;
-	CircuitBrakerSwitch *cdr_bus_cb,*cdr_bal_cb;
-	double last_cdr_ld;
-	double last_lmp_ld;
-};
-
-// Inverter
-class LEM_INV : public e_object {
-public:
-	LEM_INV();							// Cons
-	void Init(LEM *s);
-	void UpdateFlow(double dt);
-	void DrawPower(double watts);
-	int active;
-	LEM *lem;					// Pointer at LM
-	e_object *dc_input;
-};
-
-// ENVIRONMENTAL CONTROL SYSTEM
-class LEM_ECS{
-public:
-	LEM_ECS();
-	void Init(LEM *s);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simdt);
-	double AscentOxyTankPressure(int tank);
-	double DescentOxyTankPressure(int tank);
-
-	LEM *lem;					// Pointer at LEM
-	double Cabin_Press,Cabin_Temp,Cabin_CO2;	// Cabin Atmosphere
-	double Suit_Press,Suit_Temp,Suit_CO2;		// Suit Circuit Atmosphere
-	double Asc_Water[2],Des_Water[2];			// Water tanks
-	double Asc_Oxygen[2],Des_Oxygen[2];			// Oxygen tanks
-	double Primary_CL_Glycol_Press[2];			// Pressure before and after pumps
-	double Secondary_CL_Glycol_Press[2];		// Pressure before and after pumps
-	double Primary_CL_Glycol_Temp[2];			// Teperature before and after pumps
-	double Secondary_CL_Glycol_Temp[2];			// Teperature before and after pumps
-	double Primary_Glycol_Accu;					// Glycol Accumulator
-	double Secondary_Glycol_Accu;				// Glycol Accumulator
-	double Primary_Glycol;						// Glycol in system
-	double Secondary_Glycol;					// Glycol in system
-	int Asc_H2O_To_PLSS,Des_H2O_To_PLSS;		// PLSS Water Fill valves
-	int Water_Tank_Selector;					// WT selection valve
-	int Pri_Evap_Flow_1,Pri_Evap_Flow_2;		// Primary evaporator flow valves
-	int Sec_Evap_Flow;							// Secondary evaporator flow valve
-	int Water_Sep_Selector;						// WS Select Valve
-	int Asc_O2_To_PLSS,Des_O2_To_PLSS;			// PLSS Oxygen Fill Valves
-	int Des_O2;									// Descent O2 Valve
-	int Asc_O2[2];								// Ascent O2 Valves
-	int Cabin_Repress;							// Cabin Repress Valve
-	int CO2_Can_Select;
-	int Suit_Gas_Diverter;
-	int Suit_Circuit_Relief;
-	int Suit_Isolation[2];						// CDR and LMP suit isolation valves
-};
-
-// EXPLOSIVE DEVICES SYSTEM
-class LEM_EDS{
-public:
-	LEM_EDS();							// Cons
-	void Init(LEM *s); // Init
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep();
-	LEM *lem;					// Pointer at LEM
-	bool LG_Deployed;           // Landing Gear Deployed Flag	
-};
-
-
-// Landing Radar
-class LEM_LR : public e_object{
-public:
-	LEM_LR();
-	void Init(LEM *s,e_object *dc_src, h_Radiator *ant, Boiler *anheat);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simdt);
-	double GetAntennaTempF();
-	bool IsRangeDataGood() { return rangeGood == 1; };
-	bool IsVelocityDataGood() { return velocityGood == 1; };
-	double GetAltitude() { return range*0.3048; };
-	double GetAltitudeRate() { return rate[0]*0.3048; };
-	double lastTemp;
-
-	bool IsPowered(); 
-
-	LEM *lem;					// Pointer at LEM
-	h_Radiator *antenna;		// Antenna (loses heat into space)
-	Boiler *antheater;			// Antenna Heater (puts heat back into antenna)
-    e_object *dc_source;		// Source of DC power
-	double range;				// Range in feet
-	double rate[3];				// Velocity X/Y/Z in feet/second
-	double antennaAngle;		// Antenna angle
-	int ruptSent;				// Rupt sent
-	int rangeGood;				// RDG flag
-	int velocityGood;			// VDG flag
-};
-
-// Rendezvous Radar
-class LEM_RR : public e_object {
-public:
-	LEM_RR();
-	void Init(LEM *s,e_object *dc_src, e_object *ac_src, h_Radiator *ant, Boiler *anheat);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simdt);
-	void SystemTimeStep(double simdt);
-	double GetAntennaTempF();
-	void RRTrunionDrive(int val,ChannelValue ch12);
-	void RRShaftDrive(int val, ChannelValue ch12);
-	double GetRadarTrunnionVel() { return trunnionVel ; } ;
-	double GetRadarShaftVel() { return shaftVel ; } ;
-	double GetRadarTrunnionPos() { return trunnionAngle ; } ;
-	double GetRadarShaftPos() { return shaftAngle ; } ;
-	double GetRadarRange() { return range; } ;
-	double GetRadarRate() { return rate ; };
-	
-	bool IsPowered(); 
-	bool IsDCPowered(); 
-	bool IsRadarDataGood() { return radarDataGood;};
-
-private:
-	void CalculateRadarData(double &pitch, double &yaw);
-	VECTOR3 GetPYR(VECTOR3 Pitch, VECTOR3 YawRoll);
-	VECTOR3 GetPYR2(VECTOR3 Pitch, VECTOR3 YawRoll);
-
-	LEM *lem;					// Pointer at LEM
-	h_Radiator *antenna;			// Antenna (loses heat into space)
-	Boiler *antheater;			// Antenna Heater (puts heat back into antenna)
-    e_object *dc_source;
-	e_object *ac_source;
-	double tstime;
-	int	   tstate[2];
-	double tsangle[2];
-	int    isTracking;
-	bool   radarDataGood;
-	double trunnionAngle;
-	double trunnionMoved;
-	double shaftAngle;
-	double shaftMoved;
-	double lastTrunnionAngle;
-	double lastShaftAngle;
-	double trunnionVel;
-	double shaftVel;
-	double range;
-	double rate;
-	int ruptSent;				// Rupt sent
-	int scratch[2];             // Scratch data
-
-};
-
 
 class LEM_RadarTape : public e_object {
 public:
 	LEM_RadarTape();
-	void Init(LEM *s, e_object * dc_src, e_object *ac_src);
+	void Init(LEM *s, e_object * dc_src, e_object *ac_src, SURFHANDLE surf1, SURFHANDLE surf2);
 	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
 	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simdt);
-	void SystemTimeStep(double simdt);
+	void Timestep(double simdt);
+	void SystemTimestep(double simdt);
 	void setRange(double range) { reqRange = range; };
-	void setRate(double rate) { reqRate = rate ; }; 
-	void RenderRange(SURFHANDLE surf, SURFHANDLE tape);
-	void RenderRate(SURFHANDLE surf, SURFHANDLE tape);
+	void setRate(double rate) { reqRate = rate; };
+	void RenderRange(SURFHANDLE surf);
+	void RenderRate(SURFHANDLE surf);
+	void RenderRangeVC(SURFHANDLE surf, SURFHANDLE surf1a, SURFHANDLE surf1b, SURFHANDLE surf2, int xTexMul = 1);
+	void RenderRateVC(SURFHANDLE surf, SURFHANDLE surf1a, SURFHANDLE surf1b, int xTexMul = 1);
 	void SetLGCAltitude(int val);
 	void SetLGCAltitudeRate(int val);
+	void AGSAltitudeAltitudeRate(int Data);
 
+	double GetTapeAltitude() { return reqRange * 3.2808399; };
+	double GetTapeAltitudeRate() { return reqRate * 3.2808399; };
+
+	bool PowerSignalMonOn();
+	bool PowerFailure();
+	bool SignalFailure();
+	bool TimingFailure();
 	bool IsPowered();
+
 private:
+	void TapeDrive(double &Angle, double AngleCmd, double RateLimit, double simdt);
 	LEM *lem;					// Pointer at LEM
 	e_object *dc_source;
 	e_object *ac_source;
 	double reqRange;
 	double reqRate;
-	int  dispRange;
-	int  dispRate;
+	double dispRange;
+	double dispRate;
 	double lgc_alt, lgc_altrate;
+	double ags_alt, ags_altrate;
+	SURFHANDLE tape1, tape2;
+	double desRange, desRate;
+	double LGCaltUpdateTime, LGCaltRateUpdateTime;
+	double AGSaltUpdateTime, AGSaltRateUpdateTime;
+	double GetLRAltitude();
+	double GetLRAltitudeRate();
+	double GetRRRange();
+	double GetRRRate();
+
+	const double ALTSCALEFACTOR = 0.3048 * 2.345 * pow(2.0, -3.0);
+	const double ALTRATESCALEFACTOR = 0.3048 * pow(2.0, -4.0);
 };
 
 class CrossPointer
 {
 public:
 	CrossPointer();
-	void Init(LEM *s, e_object *dc_src, ToggleSwitch *scaleSw, ToggleSwitch *rateErrMon);
-	void TimeStep(double simdt);
-	void SystemTimeStep(double simdt);
+	virtual ~CrossPointer();
+	void Init(LEM *s, e_object *dc_src, e_object *ltg, ToggleSwitch *scaleSw, bool *ltgRly, bool *dispRly);
+	void SaveState(FILEHANDLE scn, char *start_str);
+	void LoadState(char *line);
+	void Timestep(double simdt);
+	void SystemTimestep(double simdt);
 	void GetVelocities(double &vx, double &vy);
-	void SetForwardVelocity(int val, ChannelValue ch12);
-	void SetLateralVelocity(int val, ChannelValue ch12);
+	double GetFwdVel() { return callout_x * 10.0; };
+	double GetLatVel() { return callout_y * 10.0; };
+	void UpdateDisplayValues(double simdt);
+	void MeterMovement(double simdt, double &val, double &dis_val);
+
+	void DrawSwitchVC(int id, int event, SURFHANDLE surf);
+	void SetDirection(const VECTOR3 &xvec, const VECTOR3 &yvec);
+	void DefineVCAnimations(UINT vc_idx, bool left);
+	void DefineMeshGroup(UINT _grpX, UINT _grpY);
 
 	bool IsPowered();
+
+	bool GetElevRtLt() { return ElevRt; };
+	bool GetAzRtLt() { return AzRt; };
+	bool GetLatVelLt() { return LatVel; };
+	bool GetFwdVelLt() { return FwdVel; };
+	bool GetX01Lt() { return X01; };
+	bool GetX10Lt() { return X10; };
+
 protected:
 	LEM *lem;
 	e_object *dc_source;
+	e_object *ltg_source;
 	ToggleSwitch *scaleSwitch;
-	ToggleSwitch *rateErrMonSw;
 
 	double vel_x, vel_y;
+	double display_vel_x, display_vel_y;
 	double lgc_forward, lgc_lateral;
+	double callout_x, callout_y;
+
+	bool *RateErrorLtRelay; //9K32B (CDR) 9K30B (LMP)
+	bool *ModeSelAGSLtRelay; //9K34A
+
+	bool *RateErrorDispRelay; //9K32A (CDR) 9K30A (LMP)
+	bool *ModeSelLRDispRelay; //9K29B
+	bool *ModeSelAGSDispRelay; //9K34B
+
+	bool ElevRt;
+	bool AzRt;
+	bool LatVel;
+	bool FwdVel;
+	bool X01;
+	bool X10;
+
+	double GetDimmableLightsLit();
+
+	UINT anim_xpointerx, anim_xpointery;
+	UINT grpX, grpY;
+
+	VECTOR3 xvector, yvector;
+	MGROUP_ROTATE *xtrans, *ytrans;
 };
 
+#define CROSSPOINTER_LEFT_STRING "CROSSPOINTER_LEFT"
+#define CROSSPOINTER_RIGHT_STRING "CROSSPOINTER_RIGHT"
 
-// Caution and Warning Electronics Assembly
-class LEM_CWEA{
-public:
-	LEM_CWEA();
-	void Init(LEM *s);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simdt);
-	void RedrawLeft(SURFHANDLE sf, SURFHANDLE ssf);
-	void RedrawRight(SURFHANDLE sf, SURFHANDLE ssf);
-
-	int LightStatus[5][8];		// 1 = lit, 2 = not
-	int CabinLowPressLt;		// FF for this
-	int WaterWarningDisabled;   // FF for this
-	LEM *lem;					// Pointer at LEM
+namespace mission
+{
+	class Mission;
 };
 
-class DPSGimbalActuator {
+// Vesim input IDs
+#define LM_AXIS_INPUT_ACAR           1
+#define LM_AXIS_INPUT_ACAP           2
+#define LM_AXIS_INPUT_ACAY           3
+#define LM_AXIS_INPUT_TTCAX          4
+#define LM_AXIS_INPUT_TTCAY          5
+#define LM_AXIS_INPUT_TTCAZ          6
+#define LM_BUTTON_ROT_LIN            7
+#define LM_AXIS_INPUT_THROTTLE       8
+#define LM_BUTTON_ENG_START          9
+#define LM_BUTTON_ENG_STOP          10
+#define LM_BUTTON_DES_RATE_PLUS     11
+#define LM_BUTTON_DES_RATE_MINUS    12
+#define LM_BUTTON_ABORT             13
+#define LM_BUTTON_ABORT_STAGE       14
+#define LM_BUTTON_ABORT_STAGE_GRD   15
+#define LM_BUTTON_DSKY_PRO          16
+#define LM_BUTTON_DSKY_KEY_REL      17
+#define LM_BUTTON_DSKY_VERB         18
+#define LM_BUTTON_DSKY_NOUN         19
+#define LM_BUTTON_DSKY_ENTR         20
+#define LM_BUTTON_DSKY_CLR          21
+#define LM_BUTTON_DSKY_PLUS         22
+#define LM_BUTTON_DSKY_MINUS        23
+#define LM_BUTTON_DSKY_RSET         24
+#define LM_BUTTON_DSKY_NUM_0        25
+#define LM_BUTTON_DSKY_NUM_1        26
+#define LM_BUTTON_DSKY_NUM_2        27
+#define LM_BUTTON_DSKY_NUM_3        28
+#define LM_BUTTON_DSKY_NUM_4        29
+#define LM_BUTTON_DSKY_NUM_5        30
+#define LM_BUTTON_DSKY_NUM_6        31
+#define LM_BUTTON_DSKY_NUM_7        32
+#define LM_BUTTON_DSKY_NUM_8        33
+#define LM_BUTTON_DSKY_NUM_9        34
+#define LM_BUTTON_MDCTRL_PGNS       35
+#define LM_BUTTON_MDCTRL_PGNS_AUT   36
+#define LM_BUTTON_MDCTRL_PGNS_ATH   37
+#define LM_BUTTON_MDCTRL_PGNS_OFF   38
+#define LM_AXIS_THR_JET_LEVER       39
 
-public:
-	DPSGimbalActuator();
-	virtual ~DPSGimbalActuator();
 
-	void Init(LEM *s, AGCIOSwitch *m1Switch, e_object *m1Source);
-	void Timestep(double simt, double simdt);
-	void SystemTimestep(double simdt);
-	void SaveState(FILEHANDLE scn);
-	void LoadState(FILEHANDLE scn);
-	double GetPosition() { return position; }
-	void ChangeLGCPosition(int pos);
-	void ZeroLGCPosition() { lgcPosition = 0; }
-	int GetLGCPosition() { return lgcPosition; }
-	bool GimbalFail() { return gimbalfail; }
-
-	void GimbalTimestep(double simdt);
-
-protected:
-	bool IsSystemPowered();
-	void DrawSystemPower();
-
-	double position;
-	int commandedPosition;
-	int lgcPosition;
-	int atcaPosition;
-	bool motorRunning;
-	bool gimbalfail;
-
-	LEM *lem;
-	AGCIOSwitch *gimbalMotorSwitch;
-	e_object *motorSource;
-};
-
-// Descent Engine
-class LEM_DPS{
-public:
-	LEM_DPS(THRUSTER_HANDLE *dps);
-	void Init(LEM *s);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simt, double simdt);
-	void SystemTimestep(double simdt);
-	
-	LEM *lem;					// Pointer at LEM
-	double HePress[2];			// Helium pressure above and below the regulator
-	bool thrustOn;				// Engine "On" Command
-	bool thrustOff;				// Engine "Off" Command
-	bool engArm;				// Engine Arm Command
-	double thrustcommand;		// DPS Thrust Command
-
-	DPSGimbalActuator pitchGimbalActuator;
-	DPSGimbalActuator rollGimbalActuator;
-
-protected:
-
-	THRUSTER_HANDLE *dpsThruster;
-	
-};
-
-// Ascent Engine
-class LEM_APS{
-public:
-	LEM_APS();
-	void Init(LEM *s);
-	void SaveState(FILEHANDLE scn, char *start_str, char *end_str);
-	void LoadState(FILEHANDLE scn, char *end_str);
-	void TimeStep(double simdt);
-	
-	LEM *lem;					// Pointer at LEM
-	double HePress[2];			// Helium pressure above and below the regulator
-	bool thrustOn;				// Engine "On" Command
-};
+// Callback for Vesim events
+void cbLMVesim(int inputID, int eventType, int newValue, void *pdata);
 
 ///
 /// \ingroup LEM
@@ -456,7 +370,7 @@ public:
 		// First value in the enum must be set to one. Entry zero is not
 		// used.
 		//
-		SRF_INDICATOR							=	 1,
+		SRF_INDICATOR = 1,
 		SRF_NEEDLE,
 		SRF_DIGITAL,
 		SRF_SWITCHUP,
@@ -534,6 +448,7 @@ public:
 		SRF_BORDER_34x33,
 		SRF_BORDER_29x29,
 		SRF_BORDER_34x31,
+		SRF_BORDER_47x43,
 		SRF_BORDER_50x158,
 		SRF_BORDER_38x52,
 		SRF_BORDER_34x34,
@@ -547,6 +462,28 @@ public:
 		SRF_BORDER_75x64,
 		SRF_BORDER_34x39,
 		SRF_BORDER_38x38,
+		SRF_BORDER_40x40,
+		SRF_BORDER_126x131,
+		SRF_BORDER_115x115,
+		SRF_BORDER_68x68,
+		SRF_BORDER_169x168,
+		SRF_BORDER_67x64,
+		SRF_BORDER_201x205,
+		SRF_BORDER_122x265,
+		SRF_BORDER_225x224,
+		SRF_BORDER_51x54,
+		SRF_BORDER_205x205,
+		SRF_BORDER_30x144,
+		SRF_BORDER_400x400,
+		SRF_BORDER_1001x240,
+		SRF_BORDER_360x316,
+		SRF_BORDER_178x187,
+		SRF_BORDER_55x55,
+		SRF_BORDER_109x119,
+		SRF_BORDER_68x69,
+		SRF_BORDER_210x200,
+		SRF_BORDER_104x106,
+		SRF_BORDER_286x197,
 		SRF_THUMBWHEEL_SMALL,
 		SRF_THUMBWHEEL_LARGEFONTSINV,
 		SRF_SWLEVERTHREEPOS,
@@ -559,6 +496,7 @@ public:
 		SRF_THREEPOSSWITCHSMALL,
 		SRF_AOTRETICLEKNOB,
 		SRF_AOTSHAFTKNOB,
+		SRF_AOT_FONT,
 		SRF_FIVE_POS_SWITCH,
 		SRF_DEDA_KEY,
 		SRF_DEDA_LIGHTS,
@@ -566,10 +504,66 @@ public:
 		SRF_DIGITALDISP2,
 		SRF_RR_NOTRACK,
 		SRF_RADAR_TAPE,
+		SRF_RADAR_TAPE2,
+		SRF_ORDEAL_PANEL,
+		SRF_ORDEAL_ROTARY,
+		SRF_TW_NEEDLE,
+		SRF_SEQ_LIGHT,
+		SRF_LMENGINE_START_STOP_BUTTONS,
+		SRF_LMTRANSLBUTTON,
+		SRF_LEMVENT,
+		SRF_LEM_ACT_OVRD,
+		SRF_LEM_CAN_SEL,
+		SRF_LEM_ECS_ROTARY,
+		SRF_LEM_H20_SEL,
+		SRF_LEM_H20_SEP,
+		SRF_LEM_ISOL_ROTARY,
+		SRF_LEM_PRIM_C02,
+		SRF_LEM_SEC_C02,
+		SRF_LEM_SGD_LEVER,
+		SRF_LEM_U_HATCH_REL_VLV,
+		SRF_LEM_U_HATCH_HNDL,
+		SRF_LEM_F_HATCH_HNDL,
+		SRF_LEM_F_HATCH_REL_VLV,
+		SRF_LEM_INTLK_OVRD,
+		SRF_RED_INDICATOR,
+		SRF_LEM_MASTERALARM,
+		SRF_PWRFAIL_LIGHT,
+
 		//
 		// NSURF MUST BE THE LAST ENTRY HERE. PUT ANY NEW SURFACE IDS ABOVE THIS LINE
 		//
 		nsurf	///< nsurf gives the count of surfaces for the array size calculation.
+	};
+
+	enum SurfaceID_VC
+	{
+		//
+		// First value in the enum must be set to one. Entry zero is not
+		// used.
+		//
+
+		// VC Surfaces
+		SRF_VC_DSKYDISP,
+		SRF_VC_DSKY_LIGHTS,
+		SRF_VC_DIGITALDISP,
+		SRF_VC_DIGITALDISP2,
+		SRF_VC_RADAR_TAPEA,
+		SRF_VC_RADAR_TAPEB,
+		SRF_VC_RADAR_TAPE2,
+		SFR_VC_CW_LIGHTS,
+		SRF_INDICATORVC,
+		SRF_INDICATORREDVC,
+		SRF_LEM_MASTERALARMVC,
+		SRF_DEDA_LIGHTSVC,
+		SRF_AOTFONT_VC,
+		SRF_ENGSTARTSTOP_VC,
+		SRF_LMVC2_TEXTURE,
+
+		//
+		// NSURF MUST BE THE LAST ENTRY HERE. PUT ANY NEW SURFACE IDS ABOVE THIS LINE
+		//
+		nsurfvc	///< nsurfvc gives the count of surfaces for the array size calculation.
 	};
 
 	LEM(OBJHANDLE hObj, int fmodel);
@@ -580,16 +574,41 @@ public:
 	void SetLmVesselDockStage();
 	void SetLmVesselHoverStage();
 	void SetLmAscentHoverStage();
+	void SetLmDockingPort(double offs);
 	void SetLmLandedMesh();
-	void SetGimbal(bool setting);
+	void SetLMMeshVis();
+	void SetLMMeshVisAsc();
+	void SetLMMeshVisVC();
+	void SetLMMeshVisDsc();
+	void SetCrewMesh();
+	void DrogueVis();
+	void HideProbes();
+	void HideDeflectors();
+	void HideCask();
+	void ShowXPointerShades();
+	void SetTrackLight();
+	void SetDockingLights();
+	void SetCOAS();
+	void SetVCCueCardsArrows();
+	void SetWindowShades();
 	double GetMissionTime() { return MissionTime; }; // This must be here for the MFD can't use it.
-	void AbortStage();
-	void StartAscent();
+	int GetApolloNo() { return ApolloNo; }
+	UINT GetStage() { return stage; }
+	virtual double GetAscentStageMass();
+
+	virtual void PlayCountSound(bool StartStop) {};
+	virtual void PlaySepsSound(bool StartStop) {};
+	virtual void LMSLASeparationFire() {};
 
 	bool clbkLoadPanel (int id);
 	bool clbkLoadVC(int id);
 	bool clbkPanelMouseEvent (int id, int event, int mx, int my);
 	bool clbkPanelRedrawEvent (int id, int event, SURFHANDLE surf);
+
+	bool clbkVCMouseEvent(int id, int event, VECTOR3 &p);
+	bool clbkVCRedrawEvent(int id, int event, SURFHANDLE surf);
+
+	int clbkConsumeDirectKey(char* keystate);
 	int  clbkConsumeBufferedKey(DWORD key, bool down, char *kstate);
 	void clbkPreStep (double simt, double simdt, double mjd);
 	void clbkPostStep(double simt, double simdt, double mjd);
@@ -598,23 +617,101 @@ public:
 	void clbkSaveState (FILEHANDLE scn);
 	bool clbkLoadGenericCockpit ();
 	void clbkMFDMode (int mfd, int mode);
+	void clbkPostCreation();
+	void clbkVisualCreated(VISHANDLE vis, int refcount);
+	void clbkVisualDestroyed(VISHANDLE vis, int refcount);
+	void clbkDockEvent(int dock, OBJHANDLE connected);
+	void clbkFocusChanged(bool getfocus, OBJHANDLE hNewVessel, OBJHANDLE hOldVessel);
+	void clbkGetRadiationForce(const VECTOR3& mflux, VECTOR3& F, VECTOR3& pos);
 
-	void PanelSwitchToggled(ToggleSwitch *s);
+	void GetScenarioState(FILEHANDLE scn, void *vs);
+	void SetGenericStageState(int stat);
+	void PostLoadSetup(bool define_anims = true);
+	void DefineAnimations();
+	void SetMeshes();
+	void RegisterActiveAreas();
+
+	void RCSHeaterSwitchToggled(TwoPositionSwitch *s, int *pump);
+	void PanelSwitchToggled(TwoPositionSwitch *s);
 	void PanelIndicatorSwitchStateRequested(IndicatorSwitch *s); 
 	void PanelRotationalSwitchChanged(RotationalSwitch *s);
 	void PanelThumbwheelSwitchChanged(ThumbwheelSwitch *s);
 
+	void PanelRefreshForwardHatch();
+	void PanelRefreshOverheadHatch();
+
 	// Panel SDK
-	bool GetValveState(int valve);
-	void SetValveState(int valve, bool open);
+	void SetPipeMaxFlow(char *pipe, double flow);
+	h_Pipe* GetLMTunnelPipe();
+	h_Valve* GetCSMO2HoseOutlet();
+	void ConnectTunnelToCabinVent();
+	double GetRCSQuadTempF(int index);
+	virtual void GetECSStatus(LEMECSStatus &ecs);
+	virtual void SetCrewNumber(int number);
+	virtual void SetCDRInSuit();
+	virtual void SetLMPInSuit();
+	virtual void CDRHelmetGloves();
+	virtual void LMPHelmetGloves();
+	virtual void StartEVA();
+	void StartSeparationPyros();
+	void StopSeparationPyros();
+
+	void SetAnimations(double);
+	void UpdatePointingArrow();
+
+	//
+	// VISHANDLE
+	//
+
+	VISHANDLE vis;
+
+	h_Tank *DesO2Tank;
+	h_Tank *AscO2Tank1;
+	h_Tank *AscO2Tank2;
+	h_Tank *DesO2Manifold;
+	h_Tank *O2Manifold;
+	h_Tank *PressRegA;
+	h_Tank *PressRegB;
+	h_Tank *DesH2OTank;
+	h_Tank *DesBatCooling;
+	h_crew *CrewInCabin;
+	h_crew *CDRSuited;
+	h_crew *LMPSuited;
+	Pump *CabinFan1;
+	Pump *SuitFan1;
+	Pump *SuitFan2;
+	Pump *PrimGlyPump1;
+	Pump *PrimGlyPump2;
+	Pump *SecGlyPump;
+	Pump *LCGPump;
+
+	h_HeatLoad *CabinHeat;
+	h_HeatLoad *SuitFan1Heat;
+	h_HeatLoad *SuitFan2Heat;
+	h_HeatLoad *SecGlyPumpHeat;
+
+	Boiler *RCSHtr1Quad1;
+	Boiler *RCSHtr1Quad2;
+	Boiler *RCSHtr1Quad3;
+	Boiler *RCSHtr1Quad4;
+	Boiler *RCSHtr2Quad1;
+	Boiler *RCSHtr2Quad2;
+	Boiler *RCSHtr2Quad3;
+	Boiler *RCSHtr2Quad4;
+
+	h_Radiator *LMQuad1RCS;
+	h_Radiator *LMQuad2RCS;
+	h_Radiator *LMQuad3RCS;
+	h_Radiator *LMQuad4RCS;
 
 	// DS20060416 RCS management
 	void SetRCSJet(int jet,bool fire);
 	void SetRCSJetLevelPrimary(int jet, double level);
-	void CheckRCS();
+	double GetRCSThrusterLevel(int jet);
 
 	// DS20160916 Physical parameters updation
 	double CurrentFuelWeight, LastFuelWeight; // Fuel weights right now and at the last update
+	VECTOR3 currentCoG; // 0,0,0 corresponds to CoG at center of mesh
 
 	//
 	// These functions must be virtual so they can be called from the Saturn V or the LEVA
@@ -622,17 +719,15 @@ public:
 
 	virtual bool SetupPayload(PayloadSettings &ls);
 	virtual void PadLoad(unsigned int address, unsigned int value);
-	virtual void StopEVA();
+	virtual void AEAPadLoad(unsigned int address, unsigned int value);
+	virtual void StopEVA(bool isCDR);
+	virtual bool IsForwardHatchOpen() { return ForwardHatch.IsOpen(); }
+
+	virtual void StopSpaceEVA();
 
 	char *getOtherVesselName() { return agc.OtherVesselName;};
-
-	///
-	/// Since we can now run with either the Virtual AGC emulator or the C++ AGC, this function
-	/// allows you to check which we're using.
-	/// \brief Are we running a Virtual AGC?
-	/// \return True for Virtual AGC, false for C++ AGC.
-	///
-	bool IsVirtualAGC() { return agc.IsVirtualAGC(); };
+	APSPropellantSource *GetAPSPropellant() { return &APSPropellant; };
+	DPSPropellantSource *GetDPSPropellant() { return &DPSPropellant; };
 
 	///
 	/// \brief Triggers Virtual AGC core dump
@@ -641,12 +736,10 @@ public:
 
 	PROPELLANT_HANDLE ph_RCSA,ph_RCSB;   // RCS Fuel A and B, replaces ph_rcslm0
 	PROPELLANT_HANDLE ph_Dsc, ph_Asc; // handles for propellant resources
-	THRUSTER_HANDLE th_hover[2];               // handles for orbiter main engines,added 2 for "virtual engine"
+	THRUSTER_HANDLE th_hover[1];               // handles for orbiter main engines
+	double aca_keyboard_deflection[6];		// Deflection values (0 to 1) for the six directions the ACA can move.
 	// There are 16 RCS. 4 clusters, 4 per cluster.
 	THRUSTER_HANDLE th_rcs[16];
-	// These RCSes are for Orbiter's use and should be deleted once the internal guidance is working.
-	//THRUSTER_HANDLE th_rcs_orbiter_rot[24];
-	//THRUSTER_HANDLE th_rcs_orbiter_lin[16];
 	THGROUP_HANDLE thg_hover;		          // handles for thruster groups
 	SURFHANDLE exhaustTex;
 
@@ -664,14 +757,14 @@ public:
 	DIDEVCAPS			 dx8_jscaps[2];   // Joystick capabilities
 	DIJOYSTATE2			 dx8_jstate[2];   // Joystick state
 	HRESULT				 dx8_failure;     // DX failure reason
+	Vesim vesim;                          ///< Vessel Specific Input Mngr
 	int rhc_id;							  // Joystick # for the RHC
 	int rhc_rot_id;						  // ID of ROTATOR axis to use for RHC Z-axis
-	int rhc_sld_id;                       // ID of SLIDER axis to use for RHC Z-axis
+	int rhc_sld_id;                       // ID of SLIDER axis to use for throttle control from joystick configured as ACA
 	int rhc_rzx_id;                       // Flag to use native Z-axis as RHC Z-axis
 	int rhc_pov_id;						  ///< ID of the cooliehat a.k.a. POV
 	int thc_id;                           // Joystick # for the THC
 	int thc_rot_id;						  // ID of ROTATOR axis to use for THC Z-axis
-	int thc_sld_id;                       // ID of SLIDER axis to use for THC Z-axis
 	int thc_rzx_id;                       // Flag to use native Z-axis as THC Z-axis	
 	int thc_pov_id;						  ///< ID of the cooliehat a.k.a. POV
 	int thc_tjt_id;                       // Flag to use axis as TTCA THROTTLE/JETS select lever
@@ -681,16 +774,38 @@ public:
 	bool thc_auto;						  ///< THC Z-axis auto detection
 	bool rhc_thctoggle;					  ///< Enable RHC/THC toggle
 	int rhc_thctoggle_id;				  ///< RHC button id for RHC/THC toggle
-	int rhc_pos[3];                       // RHC x/y/z positions
-	int ttca_mode;                        // TTCA Throttle/Jets Mode
-#define TTCA_MODE_THROTTLE 0
-#define TTCA_MODE_JETS 1
+	bool enableVESIM;                     ///< Vessel Specific Input Mgmt enabled
+	bool rhc_thctoggle_pressed;			  ///< Button pressed flag
 	int ttca_throttle_pos;                // TTCA THROTTLE-mode position
 	double ttca_throttle_pos_dig;		  // TTCA THROTTLE-mode position mapped to 0-1
 	int ttca_throttle_vel;
-	double ttca_thrustcmd;
 	int js_current;
 
+	// Variables for checklists
+	char Checklist_Variable[16][32];
+
+	// Flashlight for VC
+	void MoveFlashlight();
+	void SetFlashlightOn(bool state);
+	void ToggleFlashlight();
+	SpotLight* flashlight;
+	COLOUR4 flashlightColor;
+	COLOUR4 flashlightColor2;
+	VECTOR3 flashlightPos;
+	VECTOR3 flashlightDirLocal;
+	bool flashlightOn;
+
+	// Floodlight LM Pilot
+	PointLight* floodLight_Left;
+
+	// Floodlight LM Commander
+	PointLight* floodLight_Right;
+
+	// Custom quicksave behaviour
+	void QuicksaveScenario();
+
+	// Hide or Show mesh group
+	void HideMeshGroup(int, int, bool);
 
 protected:
 
@@ -705,40 +820,75 @@ protected:
 
     PanelSDK Panelsdk;
 
-	void RedrawPanel_Thrust (SURFHANDLE surf);
+	void UpdateMassAndCoG();
 	void RedrawPanel_XPointer (CrossPointer *cp, SURFHANDLE surf);
 	void RedrawPanel_MFDButton(SURFHANDLE surf, int mfd, int side, int xoffset, int yoffset);
 	void MousePanel_MFDButton(int mfd, int event, int mx, int my);
 	void ReleaseSurfaces ();
+	void ReleaseSurfacesVC();
 	void ResetThrusters();
-	void AttitudeLaunch1();
-	void SeparateStage (UINT stage);
+	virtual void SeparateStage (UINT stage);
+	void CheckDescentStageSystems();
+	void CreateMissionSpecificSystems();
 	void InitPanel (int panel);
+	void InitPanelVC();
 	void SetSwitches(int panel);
-	void AddRCS_LMH(double TRANZ);
-	void AddRCS_LMH2(double TRANZ);
-	void ToggleEVA();
-	void SetupEVA();
+	void AddRCS_LMH(double TRANY);
+	void ToggleEVA(bool isCDR);
 	void SetView();
 	void RedrawPanel_Horizon (SURFHANDLE surf);
 	void RedrawPanel_AOTReticle (SURFHANDLE surf);
 	void SwitchClick();
-	void CabinFanSound();
 	void VoxSound();
 	void ButtonClick();
 	void GuardClick();
 	void AbortFire();
 	void InitSwitches();
+	void InitVCAnimations();
+	void DefineVCAnimations();
 	void DoFirstTimestep();
 	void LoadDefaultSounds();
-	void RCSSoundTimestep();
+	void EngineSoundTimestep();
 	// void GetDockStatus();
+	void JostleViewpoint(double amount);
+	void VCFreeCam(VECTOR3 dir, bool slow);
+	void AddDust();
+	void SetCompLight(int m, double voltage);
+	void SetContactLight(int m, bool state);
+	void SetPowerFailureLight(int m, double voltage);
 
-	bool CabinFansActive();
-	bool AscentEngineArmed();
+	void DoMeshAnimation(AnimState &, UINT &, double, double);
+
+	void ToggleSpaceEVA();
+
+	void UpdateSpaceEVA(void);
+
+	OBJHANDLE hSPACEEVA;
+
+	gcCore* pCore;
+
+#ifdef _OPENORBITER
+	void SetVCLighting(UINT meshidx, DWORD *matList, MatProp EmissionMode, double state, int cnt);
+	void SetVCLighting(UINT meshidx, int material, MatProp EmissionMode, double state, int cnt);
+#else
+	void SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, double state, int cnt);
+	void SetVCLighting(UINT meshidx, int material, int EmissionMode, double state, int cnt);
+#endif
+
+	void InitFDAI(UINT mesh);
+
+	// LM touchdown points
+	// mass in kg, ro1 (distance from center of the middle points), ro2 (distance from center of footpad points), tdph (height of footpad points),
+	// probeh (height of the probes), height (of the top point), x_target (stiffness/damping factor, stable default is -0.5)
+	void ConfigTouchdownPoints(double mass, double ro1, double ro2, double tdph, double probeh, double height, double x_target = -0.5);
+	void DefineTouchdownPoints(int s);
+
+	void CalculatePMIandCOG(VECTOR3 &PMI, VECTOR3 &COG);
+	void CreateAirfoils();
 
 	void SystemsTimestep(double simt, double simdt);
 	void SystemsInit();
+	void SystemsInternalTimestep(double simdt);
 	void JoystickTimestep(double simdt);
 	bool ProcessConfigFileLine (FILEHANDLE scn, char *line);
 	//
@@ -747,47 +897,33 @@ protected:
 
 	int GetCSwitchState();
 	void SetCSwitchState(int s);
-	int GetSSwitchState();
-	void SetSSwitchState(int s);
-	int GetLPSwitchState();
-	void SetLPSwitchState(int s);
-	int GetRPSwitchState();
-	void SetRPSwitchState(int s);
 
 	SURFHANDLE srf[nsurf];  // handles for panel bitmaps
 
-	double actualVEL;
-	double actualALT;
-	double actualFUEL;
-	double aVAcc;
-	double aVSpeed;
-	double aHAcc;
-	double ALTN1;
-	double SPEEDN1;
-	double VSPEEDN1;
-	double aTime;
-	double AtempP ;
-	double AtempY ;
-	double AtempR ;
 	double MissionTime;
 
 	// Panel components
 	PanelSwitches MainPanel;
+	PanelSwitchesVC MainPanelVC;
 	PanelSwitchScenarioHandler PSH;
+	CueCardManager CueCards;
 
 	SwitchRow AbortSwitchesRow;
 
-	PushSwitch AbortSwitch;
-	PushSwitch AbortStageSwitch;
-	bool AbortStageSwitchLight;
-
+	LMAbortButton AbortSwitch;
+	LMAbortStageButton AbortStageSwitch;
 	
 	SwitchRow RRGyroSelSwitchRow;
 	ThreePosSwitch RRGyroSelSwitch;
+
+	SwitchRow AOTReticleSwitchRow;
+	ToggledPushSwitch AOTReticleDetent;
 	
 	/////////////////
 	// LEM panel 1 //
 	/////////////////
+
+	Panel1RelayBox Panel1RelayBox;
 
 	FDAI fdaiLeft;
 	int fdaiDisabled;
@@ -795,10 +931,17 @@ protected:
 
 	CrossPointer crossPointerLeft;
 
-	HBITMAP hBmpFDAIRollIndicator;
-
 	SwitchRow LeftXPointerSwitchRow;
 	ToggleSwitch LeftXPointerSwitch;
+
+	SwitchRow MainPropOxidPercentRow;
+	LEMDPSOxidPercentMeter DPSOxidPercentMeter;
+
+	SwitchRow MainPropFuelPercentRow;
+	LEMDPSFuelPercentMeter DPSFuelPercentMeter;
+
+	SwitchRow MainPropHeliumPressRow;
+	LEMDigitalHeliumPressureMeter MainHeliumPressureMeter;
 
 	SwitchRow MainPropAndEngineIndRow;
 	EngineThrustInd EngineThrustInd;
@@ -808,24 +951,30 @@ protected:
 	MainOxidizerTempInd MainOxidizerTempInd;
 	MainOxidizerPressInd MainOxidizerPressInd;
 
+	SwitchRow ThrustWeightIndRow;
+	ThrustWeightInd ThrustWeightInd;
+
 	SwitchRow GuidContSwitchRow;
 	ToggleSwitch GuidContSwitch;
-	ModeSelectSwitch ModeSelSwitch;
+	ThreePosSwitch ModeSelSwitch;
 	ToggleSwitch AltRngMonSwitch;
+
+	SwitchRow LeftMasterAlarmSwitchRow;
+	LEMMasterAlarmSwitch LeftMasterAlarmSwitch;
 
 	SwitchRow LeftMonitorSwitchRow;
 	ToggleSwitch RateErrorMonSwitch;
 	ToggleSwitch AttitudeMonSwitch;
 
 	SwitchRow MPSRegControlLeftSwitchRow;
-	IndicatorSwitch ASCHeReg1TB;
-	IndicatorSwitch DESHeReg1TB;
+	LEMSCEATalkback ASCHeReg1TB;
+	LEMDPSValveTalkback DESHeReg1TB;
 	ThreePosSwitch ASCHeReg1Switch;	
 	ThreePosSwitch DESHeReg1Switch;
 	
 	SwitchRow MPSRegControlRightSwitchRow;
-	IndicatorSwitch ASCHeReg2TB;
-	IndicatorSwitch DESHeReg2TB;
+	LEMSCEATalkback ASCHeReg2TB;
+	LEMDPSValveTalkback DESHeReg2TB;
 	ThreePosSwitch ASCHeReg2Switch;
 	ThreePosSwitch DESHeReg2Switch;
 
@@ -851,6 +1000,8 @@ protected:
 	// LEM panel 2 //
 	/////////////////
 
+	Panel2RelayBox Panel2RelayBox;
+
 	FDAI fdaiRight;
 
 	CrossPointer crossPointerRight;
@@ -868,13 +1019,16 @@ protected:
 	LMCabinTempMeter LMCabinTempMeter;
 	LMSuitPressMeter LMSuitPressMeter;
 	LMCabinPressMeter LMCabinPressMeter;
-	LMCabinCO2Meter LMCabinCO2Meter;
+	LMCO2Meter LMCO2Meter;
 
 	SwitchRow ECSLowerIndicatorRow;
 	LMGlycolTempMeter LMGlycolTempMeter;
 	LMGlycolPressMeter LMGlycolPressMeter;
 	LMOxygenQtyMeter LMOxygenQtyMeter;
 	LMWaterQtyMeter LMWaterQtyMeter;
+
+	SwitchRow RightMasterAlarmSwitchRow;
+	LEMMasterAlarmSwitch RightMasterAlarmSwitch;
 
 	SwitchRow RightMonitorSwitchRow;
 	ToggleSwitch RightRateErrorMonSwitch;
@@ -884,10 +1038,10 @@ protected:
 	RotationalSwitch TempPressMonRotary;
 
 	SwitchRow RCSAscFeedTBSwitchRow;
-	IndicatorSwitch RCSAscFeed1ATB;
-	IndicatorSwitch RCSAscFeed2ATB;
-	IndicatorSwitch RCSAscFeed1BTB;
-	IndicatorSwitch RCSAscFeed2BTB;
+	LEMSCEATalkback RCSAscFeed1ATB;
+	LEMSCEATalkback RCSAscFeed2ATB;
+	LEMSCEATalkback RCSAscFeed1BTB;
+	LEMSCEATalkback RCSAscFeed2BTB;
 
 	SwitchRow RCSAscFeedSwitchRow;
 	ThreePosSwitch RCSAscFeed1ASwitch;
@@ -896,43 +1050,42 @@ protected:
 	ThreePosSwitch RCSAscFeed2BSwitch;
 
 	SwitchRow RCSQuad14TBSwitchRow;
-	IndicatorSwitch RCSQuad1ACmdEnableTB;
-	IndicatorSwitch RCSQuad4ACmdEnableTB;
-	IndicatorSwitch RCSQuad1BCmdEnableTB;
-	IndicatorSwitch RCSQuad4BCmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad1ACmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad4ACmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad1BCmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad4BCmdEnableTB;
 
 	SwitchRow RCSQuad14SwitchRow;
-	ThreePosSwitch RCSQuad1ACmdEnableSwitch;
-	ThreePosSwitch RCSQuad4ACmdEnableSwitch;
-	ThreePosSwitch RCSQuad1BCmdEnableSwitch;
-	ThreePosSwitch RCSQuad4BCmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad1ACmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad4ACmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad1BCmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad4BCmdEnableSwitch;
 
 	SwitchRow RCSQuad23TBSwitchRow;
-	IndicatorSwitch RCSQuad2ACmdEnableTB;
-	IndicatorSwitch RCSQuad3ACmdEnableTB;
-	IndicatorSwitch RCSQuad2BCmdEnableTB;
-	IndicatorSwitch RCSQuad3BCmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad2ACmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad3ACmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad2BCmdEnableTB;
+	LEMRCSQuadTalkback RCSQuad3BCmdEnableTB;
 
 	SwitchRow RCSQuad23SwitchRow;
-	ThreePosSwitch RCSQuad2ACmdEnableSwitch;
-	ThreePosSwitch RCSQuad3ACmdEnableSwitch;
-	ThreePosSwitch RCSQuad2BCmdEnableSwitch;
-	ThreePosSwitch RCSQuad3BCmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad2ACmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad3ACmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad2BCmdEnableSwitch;
+	LGCThrusterPairSwitch RCSQuad3BCmdEnableSwitch;
 
 	SwitchRow RCSXfeedTBSwitchRow;
-	IndicatorSwitch RCSXFeedTB;
+	LEMSCEATalkback RCSXFeedTB;
 
 	SwitchRow RCSXfeedSwitchRow;
 	ThreePosSwitch RCSXFeedSwitch;
 
-	// DS20060406 RCS MAIN SHUTOFF VALVES
 	SwitchRow RCSMainSOVTBRow;
-	LEMValveTalkback RCSMainSovATB;
-	LEMValveTalkback RCSMainSovBTB;
+	LEMSCEATalkback RCSMainSovATB;
+	LEMSCEATalkback RCSMainSovBTB;
 
 	SwitchRow RCSMainSOVSwitchRow;
-	LEMValveSwitch RCSMainSovASwitch;
-	LEMValveSwitch RCSMainSovBSwitch;
+	ThreePosSwitch RCSMainSovASwitch;
+	ThreePosSwitch RCSMainSovBSwitch;
 
 	SwitchRow RightACAPropSwitchRow;
 	ToggleSwitch RightACAPropSwitch;
@@ -955,7 +1108,7 @@ protected:
 	ToggleSwitch EngineDescentCommandOverrideSwitch;
 
 	SwitchRow ModeControlSwitchesRow;
-	PGNSSwitch ModeControlPGNSSwitch;
+	ThreePosSwitch ModeControlPGNSSwitch;
 	ThreePosSwitch ModeControlAGSSwitch;
     UnguardedIMUCageSwitch IMUCageSwitch;
 
@@ -1002,7 +1155,7 @@ protected:
 	ThreePosSwitch FloodSwitch;
 
 	SwitchRow FloodRotaryRow;
-	RotationalSwitch FloodRotary;
+	ContinuousRotationalSwitch FloodRotary;
 
 	SwitchRow LampToneTestRotaryRow;
 	RotationalSwitch LampToneTestRotary;
@@ -1029,6 +1182,7 @@ protected:
 
 	SwitchRow RaderSignalStrengthMeterRow;
 	DCVoltMeter RadarSignalStrengthMeter;
+	RadarSignalStrengthAttenuator RadarSignalStrengthAttenuator;
 
 
 	/////////////////
@@ -1063,10 +1217,32 @@ protected:
 	DSKYPushSwitch DskySwitchEight;
 	DSKYPushSwitch DskySwitchNine;
 	DSKYPushSwitch DskySwitchClear;
-	DSKYPushSwitch DskySwitchProg;
+	DSKYPushSwitch DskySwitchProceed;
 	DSKYPushSwitch DskySwitchKeyRel;
 	DSKYPushSwitch DskySwitchEnter;
 	DSKYPushSwitch DskySwitchReset;
+
+	///////////////////////
+	// DEDAs             //
+	///////////////////////
+
+	SwitchRow DedaSwitchRow;
+	DEDAPushSwitch DedaSwitchPlus;
+	DEDAPushSwitch DedaSwitchMinus;
+	DEDAPushSwitch DedaSwitchZero;
+	DEDAPushSwitch DedaSwitchOne;
+	DEDAPushSwitch DedaSwitchTwo;
+	DEDAPushSwitch DedaSwitchThree;
+	DEDAPushSwitch DedaSwitchFour;
+	DEDAPushSwitch DedaSwitchFive;
+	DEDAPushSwitch DedaSwitchSix;
+	DEDAPushSwitch DedaSwitchSeven;
+	DEDAPushSwitch DedaSwitchEight;
+	DEDAPushSwitch DedaSwitchNine;
+	DEDAPushSwitch DedaSwitchClear;
+	DEDAPushSwitch DedaSwitchHold;
+	DEDAPushSwitch DedaSwitchReadOut;
+	DEDAPushSwitch DedaSwitchEnter;
 
 	//////////////////
 	// LEM panel 11 //
@@ -1174,6 +1350,9 @@ protected:
 	// AC Inverter 1 feed
 	CircuitBrakerSwitch CDRInverter1CB;
 
+	bool CMPowerToCDRBusRelayA, CMPowerToCDRBusRelayB; //Relays 3K3 and 3K4
+	bool SLADockingLightPressureSwitchRelay; // Relay 16K1
+
 	/////////////////
 	// LEM Panel 5 //
 	/////////////////
@@ -1183,16 +1362,16 @@ protected:
 	LEMMissionTimerSwitch TimerSlewHours;
 	LEMMissionTimerSwitch TimerSlewMinutes;
 	LEMMissionTimerSwitch TimerSlewSeconds;
-	ToggleSwitch LtgORideAnunSwitch;
+	TwoSourceSwitch LtgORideAnunSwitch;
 	ToggleSwitch LtgORideNumSwitch;
 	ToggleSwitch LtgORideIntegralSwitch;
 	ToggleSwitch LtgSidePanelsSwitch;
-	RotationalSwitch LtgFloodOhdFwdKnob;
-	RotationalSwitch LtgAnunNumKnob;
-	RotationalSwitch LtgIntegralKnob;
-	// There's a +X TRANSLATION button here too
+	ContinuousRotationalSwitch LtgFloodOhdFwdKnob;
+	ContinuousRotationalSwitch LtgAnunNumKnob;
+	ContinuousRotationalSwitch LtgIntegralKnob;
+	PushSwitch PlusXTranslationButton;
 	EngineStartButton ManualEngineStart;
-	EngineStopButton ManualEngineStop;
+	EngineStopButton CDRManualEngineStop;
 
 	/////////////////
 	// LEM Panel 8 //
@@ -1207,13 +1386,13 @@ protected:
 	ToggleSwitch EDHePressRCS;
 	ToggleSwitch EDHePressDesStart;
 	ToggleSwitch EDHePressASC;
-	ToggleSwitch EDStage;
+	GuardedToggleSwitch EDStage;
 	ToggleSwitch EDStageRelay;
 	ThreePosSwitch EDDesFuelVent;
 	ThreePosSwitch EDDesOxidVent;
-	IndicatorSwitch EDLGTB;
-	IndicatorSwitch EDDesFuelVentTB;
-	IndicatorSwitch EDDesOxidVentTB;
+	LEMSCEATalkback EDLGTB;
+	LEMDPSValveTalkback EDDesFuelVentTB;
+	LEMDPSValveTalkback EDDesOxidVentTB;
 	// Audio section
 	ThreePosSwitch CDRAudSBandSwitch;
 	ThreePosSwitch CDRAudICSSwitch;
@@ -1228,216 +1407,59 @@ protected:
 	ThumbwheelSwitch CDRAudICSVol;
 	ThumbwheelSwitch CDRAudMasterVol;
 	ThumbwheelSwitch CDRAudVOXSens;
-	ThreePosSwitch CDRCOASSwitch;
-
-
-	bool RCS_Full;
-	bool Eds;
-
-	bool toggleRCS;
-
-	bool Cswitch1;
-	bool Cswitch2;
-	bool Cswitch3;
-	bool Cswitch4;
-	bool Cswitch5;
-	bool Cswitch6;
-	bool Cswitch7;
-	bool Cswitch8;
-	bool Cswitch9;
-
-	bool Sswitch1;
-	bool Sswitch2;
-	bool Sswitch3;
-	bool Sswitch4;
-	bool Sswitch5;
-	bool Sswitch6;
-	bool Sswitch7;
-	bool Sswitch8;
-	bool Sswitch9;
-
-	bool RPswitch1;
-	bool RPswitch2;
-	bool RPswitch3;
-	bool RPswitch4;
-	bool RPswitch5;
-	bool RPswitch6;
-	bool RPswitch7;
-	bool RPswitch8;
-	bool RPswitch9;
-	bool RPswitch10;
-	bool RPswitch11;
-	bool RPswitch12;
-	bool RPswitch13;
-	bool RPswitch14;
-	bool RPswitch15;
-	bool RPswitch16;
-
-	bool LPswitch1;
-	bool LPswitch2;
-	bool LPswitch3;
-	bool LPswitch4;
-	bool LPswitch5;
-	bool LPswitch6;
-	bool LPswitch7;
-	bool SPSswitch;
-	bool EDSswitch;
-
-	bool DESHE1switch;
-	bool DESHE2switch;
-
-//	int ENGARMswitch;
-	
-
-	bool QUAD1switch;
-	bool QUAD2switch;
-	bool QUAD3switch;
-	bool QUAD4switch;
-	bool QUAD5switch;
-	bool QUAD6switch;
-	bool QUAD7switch;
-	bool QUAD8switch;
-
-	bool AFEED1switch;
-	bool AFEED2switch;
-	bool AFEED3switch;
-	bool AFEED4switch;
-
-	bool LDGswitch;
-
-	bool ED1switch;
-	bool ED2switch;
-	bool ED4switch;
-	bool ED5switch;
-	bool ED6switch;
-
-	bool ED7switch;
-	bool ED8switch;
-	bool ED9switch;
-
-	bool GMBLswitch;
-
-	bool ASCHE1switch;
-	bool ASCHE2switch;
-
-	bool RCSQ1switch;
-	bool RCSQ2switch;
-	bool RCSQ3switch;
-	bool RCSQ4switch;
-
-	bool ATT1switch;
-	bool ATT2switch;
-	bool ATT3switch;
-
-	bool CRSFDswitch;
-
-	bool CABFswitch;
-
-	bool PTTswitch;
-
-	bool RCSS1switch;
-	bool RCSS2switch;
-	bool RCSS3switch;
-	bool RCSS4switch;
-
-	bool X1switch;
-
-	bool GUIDswitch;
-
-	bool ALTswitch;
-
-	bool RATE1switch;
-	bool AT1switch;
-
-	bool SHFTswitch;
-
-	bool ETC1switch;
-	bool ETC2switch;
-	bool ETC3switch;
-	bool ETC4switch;
-
-	bool PMON1switch;
-	bool PMON2switch;
-
-	bool ACAPswitch;
-
-	bool RATE2switch;
-	bool AT2switch;
-
-	bool SLWRswitch;
-
-	bool DBswitch;
-
-	bool IMUCswitch;
-
-	bool SPLswitch;
-
-	bool X2switch;
-
-	bool P41switch;
-	bool P42switch;
-	bool P43switch;
-	bool P44switch;
-
-	bool AUDswitch;
-	bool RELswitch;
-
-	bool CPswitch;
-
-	bool HATCHswitch;
-
-	bool EVAswitch;
+	CDRCOASPowerSwitch CDRCOASSwitch;
 
 	bool COASswitch;
+	int COASreticlevisible;   // 0 = OFF  1 = FWD  2 = OVHD
 
 	//////////////////
 	// LEM panel 14 //
 	//////////////////
 
 	SwitchRow EPSP14VoltMeterSwitchRow;
-	DCVoltMeter EPSDCVoltMeter;
+	LEMDCVoltMeter EPSDCVoltMeter;
 
 	VoltageAttenuator ACVoltsAttenuator;
 
 	SwitchRow EPSP14AmMeterSwitchRow;
-	DCAmpMeter EPSDCAmMeter;
+	LEMDCAmMeter EPSDCAmMeter;
 	
 	SwitchRow EPSLeftControlArea;
-	PowerStateRotationalSwitch EPSMonitorSelectRotary;
+	RotationalSwitch  EPSMonitorSelectRotary;
 	LEMInverterSwitch EPSInverterSwitch;
-	ThreePosSwitch EPSEDVoltSelect;
+	ThreeSourceSwitch EPSEDVoltSelect;
 
 	SwitchRow DSCHiVoltageSwitchRow;
-	LEMBatterySwitch DSCSEBat1HVSwitch;
-	LEMBatterySwitch DSCSEBat2HVSwitch;
-	LEMBatterySwitch DSCCDRBat3HVSwitch;
-	LEMBatterySwitch DSCCDRBat4HVSwitch;	
-	LEMDeadFaceSwitch DSCBattFeedSwitch;
+	ThreePosSwitch DSCSEBat1HVSwitch;
+	ThreePosSwitch DSCSEBat2HVSwitch;
+	ThreePosSwitch DSCCDRBat3HVSwitch;
+	ThreePosSwitch DSCCDRBat4HVSwitch;
+	ThreePosSwitch DSCBattFeedSwitch;
 
 	SwitchRow DSCLoVoltageSwitchRow;
-	LEMBatterySwitch DSCSEBat1LVSwitch;
-	LEMBatterySwitch DSCSEBat2LVSwitch;
-	LEMBatterySwitch DSCCDRBat3LVSwitch;
-	LEMBatterySwitch DSCCDRBat4LVSwitch;	
+	ThreePosSwitch DSCSEBat1LVSwitch;
+	ThreePosSwitch DSCSEBat2LVSwitch;
+	ThreePosSwitch DSCCDRBat3LVSwitch;
+	ThreePosSwitch DSCCDRBat4LVSwitch;
 
 	SwitchRow DSCBatteryTBSwitchRow;
-	IndicatorSwitch DSCBattery1TB;
-	IndicatorSwitch DSCBattery2TB;
-	IndicatorSwitch DSCBattery3TB;
-	IndicatorSwitch DSCBattery4TB;
+	LEMDoubleSCEATalkback DSCBattery1TB;
+	LEMDoubleSCEATalkback DSCBattery2TB;
+	LEMDoubleSCEATalkback DSCBattery3TB;
+	LEMDoubleSCEATalkback DSCBattery4TB;
 	IndicatorSwitch DSCBattFeedTB;
 
 	SwitchRow ASCBatteryTBSwitchRow;
-	IndicatorSwitch ASCBattery5ATB;
-	IndicatorSwitch ASCBattery5BTB;
-	IndicatorSwitch ASCBattery6ATB;
-	IndicatorSwitch ASCBattery6BTB;
+	LEMSCEATalkback ASCBattery5ATB;
+	LEMSCEATalkback ASCBattery5BTB;
+	LEMSCEATalkback ASCBattery6ATB;
+	LEMSCEATalkback ASCBattery6BTB;
 
 	SwitchRow ASCBatterySwitchRow;
-	LEMBatterySwitch ASCBat5SESwitch;
-	LEMBatterySwitch ASCBat5CDRSwitch;
-	LEMBatterySwitch ASCBat6CDRSwitch;
-	LEMBatterySwitch ASCBat6SESwitch;
+	ThreePosSwitch ASCBat5SESwitch;
+	ThreePosSwitch ASCBat5CDRSwitch;
+	ThreePosSwitch ASCBat6CDRSwitch;
+	ThreePosSwitch ASCBat6SESwitch;
 	ToggleSwitch UpDataSquelchSwitch;
 
 	SwitchRow Panel12AudioCtlSwitchRow;
@@ -1479,14 +1501,14 @@ protected:
 	SwitchRow Panel12CommSwitchRow3;
 	ThumbwheelSwitch VHFASquelch;
 	ThumbwheelSwitch VHFBSquelch;
-	IndicatorSwitch TapeRecorderTB;
 	ToggleSwitch TapeRecorderSwitch;
+	RecorderTalkback TapeRecorderTB;
 
 	SwitchRow Panel12AntTrackModeSwitchRow;
 	ThreePosSwitch Panel12AntTrackModeSwitch;
 
 	SwitchRow Panel12SignalStrengthMeterRow;
-	DCVoltMeter Panel12SignalStrengthMeter;
+	LEMSBandAntennaStrengthMeter Panel12SignalStrengthMeter;
 
 	SwitchRow Panel12VHFAntSelSwitchRow;
 	RotationalSwitch Panel12VHFAntSelKnob;
@@ -1495,23 +1517,27 @@ protected:
 	RotationalSwitch Panel12SBandAntSelKnob;
 	
 	SwitchRow Panel12AntPitchSwitchRow;
-	RotationalSwitch Panel12AntPitchKnob;
+	ContinuousRotationalSwitch Panel12AntPitchKnob;
 
 	SwitchRow Panel12AntYawSwitchRow;
-	RotationalSwitch Panel12AntYawKnob;
+	ContinuousRotationalSwitch Panel12AntYawKnob;
+
+	SwitchRow LMPManualEngineStopSwitchRow;
+	EngineStopButton LMPManualEngineStop;
 
 	SwitchRow AGSOperateSwitchRow;
 	ThreePosSwitch AGSOperateSwitch;
 
-	//
-	// Currently these are just 0-5V meters; at some point we may want
-	// to change them to a different class.
-	//
 	SwitchRow ComPitchMeterRow;
-	DCVoltMeter ComPitchMeter;
+	LEMSteerableAntennaPitchMeter ComPitchMeter;
 
 	SwitchRow ComYawMeterRow;
-	DCVoltMeter ComYawMeter;
+	LEMSteerableAntennaYawMeter ComYawMeter;
+
+	PowerMerge DescentECAMainFeeder;
+	PowerMerge DescentECAContFeeder;
+	PowerMerge AscentECAMainFeeder;
+	PowerMerge AscentECAContFeeder;
 
 	//////////////////
 	// LEM panel 16 //
@@ -1598,6 +1624,74 @@ protected:
 	CircuitBrakerSwitch LMPBatteryFeedTieCB1;
 	CircuitBrakerSwitch LMPBatteryFeedTieCB2;
 
+	///////////////
+	// ECS Panel //
+	///////////////
+
+	SwitchRow ECSSuitGasDiverterSwitchRow;
+	CircuitBrakerSwitch SuitGasDiverterSwitch;
+
+	SwitchRow OxygenControlSwitchRow;
+	RotationalSwitch CabinRepressValveSwitch;
+	RotationalSwitch PLSSFillValve;
+	RotationalSwitch PressRegAValve;
+	RotationalSwitch PressRegBValve;
+	RotationalSwitch DESO2Valve;
+	AscentO2RotationalSwitch ASCO2Valve1;
+	AscentO2RotationalSwitch ASCO2Valve2;
+	PushSwitch IntlkOvrd;
+
+	SwitchRow SuitIsolSwitchRow;
+	RotationalSwitch CDRSuitIsolValve;
+	ToggleSwitch	   CDRActuatorOvrd;
+	RotationalSwitch LMPSuitIsolValve;
+	ToggleSwitch     LMPActuatorOvrd;
+
+	SwitchRow WaterControlSwitchRow;
+	RotationalSwitch SecEvapFlowValve;
+	RotationalSwitch PrimEvap2FlowValve;
+	RotationalSwitch DESH2OValve;
+	RotationalSwitch PrimEvap1FlowValve;
+	RotationalSwitch WaterTankSelectValve;
+	LMSuitTempRotationalSwitch SuitTempValve;
+
+	SwitchRow ASCH2OSwitchRow;
+	RotationalSwitch ASCH2OValve;
+
+	SwitchRow GarmentCoolingSwitchRow;
+	LMLiquidGarmentCoolingRotationalSwitch LiquidGarmentCoolingValve;
+
+	SwitchRow SuitCircuitAssySwitchRow;
+	RotationalSwitch SuitCircuitReliefValveSwitch;
+	RotationalSwitch CabinGasReturnValveSwitch;
+	ToggleSwitch CO2CanisterSelectSwitch;
+	RotationalSwitch CO2CanisterPrimValve;
+    PushSwitch       CO2CanisterPrimVent;
+	RotationalSwitch CO2CanisterSecValve;
+    PushSwitch       CO2CanisterSecVent;
+	ToggledPushSwitch WaterSepSelectSwitch;
+
+	/////////////////////
+	// LEM Upper Hatch //
+	/////////////////////
+
+	SwitchRow UpperHatchHandleSwitchRow;
+	LMOverheadHatchHandle UpperHatchHandle;
+	SwitchRow UpperHatchValveSwitchRow;
+	ThreePosSwitch UpperHatchReliefValve;
+	SwitchRow UilityLightSwitchRow;
+	ThreePosSwitch UtilityLightSwitchCDR;
+	ThreePosSwitch UtilityLightSwitchLMP;
+	
+	///////////////////////
+	// LEM Forward Hatch //
+	///////////////////////
+
+	SwitchRow ForwardHatchHandleSwitchRow;
+	LMForwardHatchHandle ForwardHatchHandle;
+	SwitchRow ForwardHatchValveSwitchRow;
+	ThreePosSwitch ForwardHatchReliefValve;
+	
 	///////////////////////////
 	// LEM Rendezvous Window //
 	///////////////////////////
@@ -1605,38 +1699,74 @@ protected:
 	int LEMCoas1Enabled;
 	int LEMCoas2Enabled;
 
+	///////////////////////
+	// LEM Window Shades //
+	///////////////////////
+
+	int LEMWindowShades;
+
+	/////////////////////
+    // LEM EVA Antenna //
+	/////////////////////
+ 
+	LEMEvaAntennaHandle EvaAntennaHandle;
+
+	///////////////////////////
+	// ORDEAL Panel switches //
+	///////////////////////////
+
+	SwitchRow ORDEALSwitchesRow;
+	ToggleSwitch ORDEALFDAI1Switch;
+	ToggleSwitch ORDEALFDAI2Switch;
+	ThreePosSwitch ORDEALEarthSwitch;
+	ThreePosSwitch ORDEALLightingSwitch;
+	ToggleSwitch ORDEALModeSwitch;
+	ThreePosSwitch ORDEALSlewSwitch;
+	OrdealRotationalSwitch ORDEALAltSetRotary;
+
+	LEMPanelOrdeal PanelOrdeal;		// Dummy switch/display for checklist controller
+	PowerMerge AOTLampFeeder;
+	e_object DockingLightSwitchConnector; // Controlled by relay 16K1
+
+	int ordealEnabled;
+
 	bool FirstTimestep;
 
-	bool LAUNCHIND[8];
-	bool ABORT_IND;
-	bool ENGIND[7];
-
-	double countdown;
-
-	bool bToggleHatch;
-	bool bModeDocked;
-	bool bModeHover;
-	bool HatchOpen;
-	bool bManualSeparate;
 	bool ToggleEva;
-	bool CDREVA_IP;
+	bool EVA_IP[2];
 
-#define LMVIEW_CDR		0
-#define LMVIEW_LMP		1
+	int CDRinPLSS;
+	int LMPinPLSS;
+
+	int spaceeva;
+
+#define LMVIEW_CDR		 0
+#define LMVIEW_LMP		 1
+#define LMVIEW_LPD		 2
+#define LMVIEW_DSKY		 3
+#define LMVIEW_CBLEFT    4
+#define LMVIEW_CBRIGHT   5
+#define LMVIEW_AOT		 6
+#define LMVIEW_FWDHATCH	 7
+#define LMVIEW_OVHDHATCH 8
+#define LMVIEW_ECS		 9
+#define LMVIEW_ECS2		 10
+#define LMVIEW_RDVZWIN   11
+#define LMVIEW_OPTICS    12
+
+#define VIEWANGLE 30
 
 	int	viewpos;
-	
-	bool startimer;
-	bool ContactOK;
-	bool SoundsLoaded;
 
 	bool Crewed;
 	bool AutoSlow;
 
-	OBJHANDLE hLEVA;
+	OBJHANDLE hLEVA[2];
 	OBJHANDLE hdsc;
 
 	ATTACHMENTHANDLE hattDROGUE;
+
+	DOCKHANDLE docksla;
 
 	UINT stage;
 	int status;
@@ -1648,17 +1778,8 @@ protected:
 	double NextFlashUpdate;
 	bool PanelFlashOn;
 
-	int Realism;
 	int ApolloNo;
 	int Landed;
-
-	//
-	// Quickstart Mode settings
-	//
-
-	bool ChecklistAutoSlow;
-	bool ChecklistAutoDisabled;
-	bool OrbiterAttitudeDisabled;
 
 	//
 	// VAGC Mode settings
@@ -1673,18 +1794,95 @@ protected:
 	LEMcomputer agc;
 	Boiler *imuheater; // IMU Standby Heater
 	h_Radiator *imucase; // IMU Case
-	IMU imu;	
+	h_HeatExchanger *imublower; // IMU Blower
+	IMU imu;
+	CDU tcdu;
+	CDU scdu;
 	LMOptics optics;
+
+	//Pyros
+
+	Pyro LandingGearPyros;
+	Pyro StagingBoltsPyros;
+	Pyro StagingNutsPyros;
+	Pyro CableCuttingPyros;
+	Pyro DescentPropVentPyros;
+	Pyro DescentEngineStartPyros;
+	Pyro DescentEngineOnPyros;
+	Pyro DescentPropIsolPyros;
+	Pyro AscentHeliumIsol1Pyros;
+	Pyro AscentHeliumIsol2Pyros;
+	Pyro AscentOxidCompValvePyros;
+	Pyro AscentFuelCompValvePyros;
+	Pyro RCSHeliumSupplyAPyros;
+	Pyro RCSHeliumSupplyBPyros;
+	PowerMerge LandingGearPyrosFeeder;
+	PowerMerge CableCuttingPyrosFeeder;
+	PowerMerge DescentPropVentPyrosFeeder;
+	PowerMerge DescentEngineStartPyrosFeeder;
+	PowerMerge DescentEngineOnPyrosFeeder;
+	PowerMerge DescentPropIsolPyrosFeeder;
+	PowerMerge AscentHeliumIsol1PyrosFeeder;
+	PowerMerge AscentHeliumIsol2PyrosFeeder;
+	PowerMerge AscentOxidCompValvePyrosFeeder;
+	PowerMerge AscentFuelCompValvePyrosFeeder;
+	PowerMerge RCSHeliumSupplyAPyrosFeeder;
+	PowerMerge RCSHeliumSupplyBPyrosFeeder;
 
 	// Some stuff on init should be done only once
 	bool InitLEMCalled;
-	int SystemsInitialized;
 
 	MissionTimer MissionTimerDisplay;
 	LEMEventTimer EventTimerDisplay;
 
 	double DescentFuelMassKg;	///< Mass of fuel in descent stage of LEM.
 	double AscentFuelMassKg;	///< Mass of fuel in ascent stage of LEM.
+	double DescentEmptyMassKg;
+	double AscentEmptyMassKg;
+
+	// Mesh indexes
+	UINT ascidx;
+	UINT dscidx;
+	UINT vcidx;
+	UINT windowshadesidx;
+	UINT xpointershadesidx;
+	UINT hLMPointingArrowidx;
+	int hLMVCOpticsidx;
+	int LMvccuecardsarrowsidx;
+
+	DEVMESHHANDLE probes;
+	DEVMESHHANDLE deflectors;
+	DEVMESHHANDLE cask;
+	DEVMESHHANDLE drogue;
+	DEVMESHHANDLE cdrmesh;
+	DEVMESHHANDLE lmpmesh;
+	DEVMESHHANDLE vcmesh;
+	bool ViewCueCardArrows;
+
+	// VC animations
+	UINT anim_fdaiR_cdr, anim_fdaiR_lmp;
+	UINT anim_fdaiP_cdr, anim_fdaiP_lmp;
+	UINT anim_fdaiY_cdr, anim_fdaiY_lmp;
+	UINT anim_fdaiRerror_cdr, anim_fdaiRerror_lmp;
+	UINT anim_fdaiPerror_cdr, anim_fdaiPerror_lmp;
+	UINT anim_fdaiYerror_cdr, anim_fdaiYerror_lmp;
+	UINT anim_fdaiRrate_cdr, anim_fdaiRrate_lmp;
+	UINT anim_fdaiPrate_cdr, anim_fdaiPrate_lmp;
+	UINT anim_fdaiYrate_cdr, anim_fdaiYrate_lmp;
+	UINT anim_attflag_cdr, anim_attflag_lmp;
+
+	// Dust particles
+	THRUSTER_HANDLE th_dust[4];
+	THGROUP_HANDLE thg_dust;
+
+	// Exterior light definitions
+	BEACONLIGHTSPEC trackLight;                   // tracking light
+	BEACONLIGHTSPEC dockingLights[5];             // docking lights
+
+	VECTOR3 trackLightPos;
+	VECTOR3 dockingLightsPos[5];
+
+	VCPointingArrow pointingArrow;
 
 #define LMPANEL_MAIN			0
 #define LMPANEL_RIGHTWINDOW		1
@@ -1694,13 +1892,67 @@ protected:
 #define LMPANEL_LEFTPANEL		5
 #define LMPANEL_AOTVIEW			6
 #define LMPANEL_RIGHTPANEL		7
+#define LMPANEL_ECSPANEL		8
+#define LMPANEL_DOCKVIEW		9
+#define LMPANEL_AOTZOOM		    10
+#define LMPANEL_LEFTZOOM        11   
+#define LMPANEL_UPPERHATCH      12  
+#define LMPANEL_FWDHATCH        13 
 
 	bool InVC;
 	bool InPanel;
+	bool ExtView;
 	bool InFOV;  
 	int  PanelId; 
 	double SaveFOV;
 	bool CheckPanelIdInTimestep;
+	bool RefreshPanelIdInTimestep;
+	bool VcInfoActive;
+	bool VcInfoEnabled;
+
+	double visibilitySize;
+
+	//
+	// Random motion.
+	//
+
+	double ViewOffsetx;
+	double ViewOffsety;
+	double ViewOffsetz;
+
+	//
+	// VC Free Cam
+	//
+
+	double vcFreeCamx;
+	double vcFreeCamy;
+	double vcFreeCamz;
+	double vcFreeCamSpeed;
+	double vcFreeCamMaxOffset;
+
+	//
+	// AOT ReticleKnob
+	//
+	UINT AOT_ReticleKnobAnimTrans;
+	AnimState AOT_ReticleKnobState;
+	UINT AOT_ReticleKnobAnimRot;
+	AnimState AOT_ReticleKnobRotState;
+
+	UINT AOT_ShaftSelectorAnimRot;
+	AnimState AOT_ShaftSelectorRotState;
+
+
+	//
+	// Failures.
+	//
+
+	LMMalfunctionSimulation Failures;
+
+	//
+	// Ground Systems
+	//
+	MCC *pMCC;
+	OBJHANDLE hMCC;
 
 	// ChecklistController
 	ChecklistController checkControl;
@@ -1722,12 +1974,18 @@ protected:
 	Sound SHMode;
 	Sound SLEVA;
 	Sound SAbort;
-	Sound CabinFans;
+	FadeInOutSound CabinFans;
 	Sound Vox;
 	Sound Afire;
 	Sound Slanding;
 	Sound RCSFireSound;
 	Sound RCSSustainSound;
+	Sound HatchOpenSound;
+	Sound HatchCloseSound;
+	FadeInOutSound GlycolPumpSound;
+	FadeInOutSound SuitFanSound;
+	Sound CrewDeadSound;
+	Sound EngineS;
 
 	//
 	// Connectors.
@@ -1744,12 +2002,17 @@ protected:
 	MultiConnector LEMToCSMConnector;				// This carries data *FROM* CSMToLEMPowerConnector
 	LEMPowerConnector CSMToLEMPowerConnector;		// This sends data *FROM* CSMToLEMPowerSource *TO* LEMToCSMConnector
 	PowerSourceConnectorObject CSMToLEMPowerSource; // This looks like an e-object
+	LEMECSConnector CSMToLEMECSConnector;
+	LMToSIVBConnector LEMToSLAConnector;
+	LEMCommandConnector CSMToLEMCommandConnector;
+
+	LM_RRtoCSM_RRT_Connector lm_rr_to_csm_connector;
+	LM_VHFtoCSM_VHF_Connector lm_vhf_to_csm_csm_connector;
+
+	// Checklist Controller to LEM connector
+	ChecklistDataInterface cdi;
 
 	char AudioLanguage[64];
-
-	// New Panel SDK stuff
-	int *pLEMValves[N_LEM_VALVES];
-	bool ValveState[N_LEM_VALVES];
 
 	// POWER AND SUCH
 
@@ -1766,6 +2029,10 @@ protected:
 	// Lunar Stay Battery
 	Battery *LunarBattery;
 
+	// ED Batteries
+	Battery *EDBatteryA;
+	Battery *EDBatteryB;
+
 	// Bus Tie Blocks (Not real objects)
 	LEM_BusFeed BTB_CDR_A;
 	LEM_BusFeed BTB_CDR_B;
@@ -1781,18 +2048,20 @@ protected:
 	// Bus Cross Tie Multiplex (Not real object)
 	LEM_BusCrossTie BTC_MPX;
 
+	//Relay Junction Box
+	LEM_RelayJunctionBox rjb;
+
+	//Deadface Relay Box
+	LEM_DeadfaceRelayBox drb;
+
 	// XLUNAR Bus Controller
 	LEM_XLBControl BTC_XLunar;
 
 	// ECA
-	LEM_ECAch ECA_1a; // (DESCENT stage, LMP DC bus)
-	LEM_ECAch ECA_1b; // (DESCENT stage, LMP DC bus)
-	LEM_ECAch ECA_2a; // (DESCENT stage, CDR DC bus)
-	LEM_ECAch ECA_2b; // (DESCENT stage, CDR DC bus)
-	LEM_ECAch ECA_3a; // (ASCENT  stage, LMP DC bus)
-	LEM_ECAch ECA_3b; // (ASCENT  stage, CDR DC bus)
-	LEM_ECAch ECA_4a; // (ASCENT  stage, CDR DC bus)
-	LEM_ECAch ECA_4b; // (ASCENT  stage, LMP DC bus)
+	LEM_DescentECA ECA_1;
+	LEM_DescentECA ECA_2;
+	LEM_AscentECA ECA_3;
+	LEM_AscentECA ECA_4;
 
 	// Descent stage deadface bus stubs
 	DCbus DES_CDRs28VBusA;
@@ -1803,6 +2072,10 @@ protected:
 	// CDR and LMP 28V DC busses
 	DCbus CDRs28VBus;
 	DCbus LMPs28VBus;
+
+	// ED 28V DC busses
+	DCbus ED28VBusA;
+	DCbus ED28VBusB;
 
 	// AC Bus A and B
 	// This is a cheat. the ACbus class actually simulates an inverter, which is bad for the LM.
@@ -1818,83 +2091,227 @@ protected:
 	LEM_INV INV_2;
 
 	// GNC
+	InertialData inertialData;
 	ATCA atca;
 	DECA deca;
 	LEM_LR LR;
 	LEM_RR RR;
 	GASTA gasta;
+	ORDEAL ordeal;
+	MechanicalAccelerometer mechanicalAccelerometer;
+	SCCA1 scca1;
+	SCCA2 scca2;
+	SCCA3 scca3;
+	LEM_Programer lmp;
+	LEM_ACA CDR_ACA;
+	LEM_RGA rga;
+	LEM_TTCA CDR_TTCA;
+	LEM_AEAA *aeaa;
 
 	LEM_RadarTape RadarTape;
 	LEM_CWEA CWEA;
 
 	// COMM
 	LEM_SteerableAnt SBandSteerable;
+	LM_OMNI omni_fwd;
+	LM_OMNI omni_aft;
+	LM_ErectableAnt SBandErectable;
 	LM_VHF VHF;
 	LM_SBAND SBand;
+	LM_DSEA DSEA;
+	LM_PCM PCM;
+
+	//Lighting
+	LEM_TLE tle;
+	LEM_DockLights DockLights;
+	LEM_LCA lca;
+	LEM_UtilLights UtilLights;
+	LEM_COASLights COASLights;
+	LEM_FloodLights FloodLights;
+	LEM_PFIRA pfira;
+	LEM_ComponentLights ComponentLights;
 
 	// ECS
 	LEM_ECS ecs;
+	LMSuit CDRSuit;
+	LMSuit LMPSuit;
+	LEMPressureSwitch CabinPressureSwitch;
+	LEMPressureSwitch SuitPressureSwitch;
+	LEMSuitIsolValve CDRIsolValve;
+	LEMSuitIsolValve LMPIsolValve;
+	LEMSuitCircuitPressureRegulator SuitCircuitPressureRegulatorA;
+	LEMSuitCircuitPressureRegulator SuitCircuitPressureRegulatorB;
+	LEMCabinRepressValve CabinRepressValve;
+	LEMOverheadHatch OverheadHatch;
+	LEMOVHDCabinReliefDumpValve OVHDCabinReliefDumpValve;
+	LEMForwardHatch ForwardHatch;
+	LEMFWDCabinReliefDumpValve FWDCabinReliefDumpValve;
+	LEMSuitCircuitReliefValve SuitCircuitReliefValve;
+	LEMCabinGasReturnValve CabinGasReturnValve;
+	LEMSuitGasDiverter SuitGasDiverter;
+	LEMCO2CanisterSelect CO2CanisterSelect;
+	LEMCO2CanisterVent PrimCO2CanisterVent;
+	LEMCO2CanisterVent SecCO2CanisterVent;
+	LEMWaterSeparationSelector WaterSeparationSelector;
+	LEMCabinFan CabinFan;
+	LEMWaterTankSelect WaterTankSelect;
+	LEMPrimGlycolPumpController PrimGlycolPumpController;
+	LEMSuitFanDPSensor SuitFanDPSensor;
+	LEMCrewStatus CrewStatus;
 
 	// EDS
 	LEM_EDS eds;
 
 	// DPS and APS
+	DPSPropellantSource DPSPropellant;
 	LEM_DPS DPS;
+	APSPropellantSource APSPropellant;
 	LEM_APS APS;
+
+	// RCS
+	RCSPropellantSource RCSA;
+	RCSPropellantSource RCSB;
+	RCS_TCA tca1A;
+	RCS_TCA tca2A;
+	RCS_TCA tca3A;
+	RCS_TCA tca4A;
+	RCS_TCA tca1B;
+	RCS_TCA tca2B;
+	RCS_TCA tca3B;
+	RCS_TCA tca4B;
 
 	// Abort Guidance System stuff
 	LEM_ASA asa;
 	LEM_AEA aea;
 	LEM_DEDA deda;
 
+	// Instrumentation
+	SCERA1 scera1;
+	SCERA2 scera2;
+
 	bool isMultiThread;
+
+	mission::Mission* pMission;
 
 	// Friend classes
 	friend class ATCA;
 	friend class LEM_EDS;
+	friend class LEM_EDRelayBox;
 	friend class LEMcomputer;
 	friend class LEMDCVoltMeter;
 	friend class LEMDCAmMeter;
 	friend class LMOptics;
-	friend class LEMBatterySwitch;
-	friend class LEMDeadFaceSwitch;
 	friend class LEMInverterSwitch;
 	friend class LEM_BusCrossTie;
 	friend class LEM_XLBControl;
+	friend class LEM_DescentECASector;
+	friend class LEM_AscentECASector;
+	friend class LEM_RelayJunctionBox;
+	friend class LEM_DeadfaceRelayBox;
 	friend class LEM_LR;
 	friend class LEM_RR;
 	friend class LEM_RadarTape;
+	friend class LEM_TLE;
+	friend class LEM_DockLights;
+	friend class LEM_FloodLights;
+
+	friend class Panel1RelayBox;
+	friend class Panel2RelayBox;
 
 	friend class LEM_ASA;
 	friend class LEM_AEA;
 	friend class LEM_DEDA;
 	friend class LEM_SteerableAnt;
 	friend class LM_VHF;
+	friend class LM_PCM;
 	friend class LM_SBAND;
+	friend class LM_DSEA;
 	friend class LEMMissionTimerSwitch;
 	friend class LEM_CWEA;
 	friend class LMWaterQtyMeter;
 	friend class LMOxygenQtyMeter;
 	friend class LMGlycolPressMeter;
 	friend class LMGlycolTempMeter;
-	friend class LMCabinCO2Meter;
+	friend class LMCO2Meter;
 	friend class LMCabinPressMeter;
 	friend class LMSuitPressMeter;
 	friend class LMCabinTempMeter;
 	friend class LMSuitTempMeter;
 	friend class DPSGimbalActuator;
+	friend class DPSPropellantSource;
 	friend class LEM_DPS;
+	friend class APSPropellantSource;
 	friend class LEM_APS;
 	friend class DECA;
+	friend class SCCA1;
+	friend class SCCA2;
+	friend class SCCA3;
 	friend class CommandedThrustInd;
 	friend class EngineThrustInd;
+	friend class ThrustWeightInd;
 	friend class CrossPointer;
+	friend class LEMPanelOrdeal;
+	friend class LMAbortButton;
+	friend class LMAbortStageButton;
+	friend class RadarSignalStrengthAttenuator;
+	friend class LEMSteerableAntennaPitchMeter;
+	friend class LEMSteerableAntennaYawMeter;
+	friend class LEMSBandAntennaStrengthMeter;
+	friend class LEM_Programer;
+	friend class LEMDPSDigitalMeter;
+	friend class LEM_ACA;
+	friend class LEM_RGA;
+	friend class LEM_TTCA;
+	friend class SCERA1;
+	friend class SCERA2;
+	friend class RCSPropellantSource;
+	friend class LGCThrusterPairSwitch;
+	friend class LMRCSAPressInd;
+	friend class LMRCSBPressInd;
+	friend class LMRCSAQtyInd;
+	friend class LMRCSBQtyInd;
+	friend class LMRCSATempInd;
+	friend class LMRCSBTempInd;
+	friend class TempMonitorInd;
+	friend class MainFuelTempInd;
+	friend class MainOxidizerTempInd;
+	friend class RCS_TCA;
+	friend class LEM_ECS;
+	friend class LMSuit;
+	friend class LEMCabinRepressValve;
+	friend class LEMSuitIsolValve;
+	friend class LEMDigitalHeliumPressureMeter;
+	friend class EngineStopButton;
+	friend class EngineStartButton;
+	friend class LEM_LCA;
+	friend class LEM_PFIRA;
+	friend class LEM_ComponentLights;
+	friend class LEMCrewStatus;
+	friend class CDRCOASPowerSwitch;
+	friend class LMMalfunctionSimulation;
 
 	friend class ApolloRTCCMFD;
+	friend class ARCore;
+	friend class ProjectApolloMFD;
+	friend class MCC;
+	friend class RTCC;
+
+	friend void cbLMVesim(int inputID, int eventType, int newValue, void *pdata);
 };
 
+extern MESHHANDLE hLMDescent;
+extern MESHHANDLE hLMDescentNoLeg;
+extern MESHHANDLE hLMAscent;
+extern MESHHANDLE hLMVC;
+extern MESHHANDLE hLMPointingArrow;
+extern MESHHANDLE hLMVCOptics;
+extern MESHHANDLE hLMCueCardsArrows;
+
 extern void LEMLoadMeshes();
-extern void InitGParam(HINSTANCE hModule);
-extern void FreeGParam();
+
+//Offset from center of LM mesh (full LM) to center of descent stage mesh (for staging)
+const VECTOR3 OFS_LM_DSC = { 0, -1.25, 0.0 };
+//Ofset from center of LM mesh (full LM) to center of ascent stage mesh (for staging)
+const VECTOR3 OFS_ASC_DSC = { 0, -1.75, 0 };
 
 #endif

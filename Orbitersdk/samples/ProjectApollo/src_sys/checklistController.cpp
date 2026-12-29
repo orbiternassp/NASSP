@@ -23,24 +23,173 @@
   **************************************************************************/
 
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
 #include <math.h>
 #include "nasspdefs.h"
+#include "nassputils.h"
 #include "checklistController.h"
+#include "saturn.h"
+#include "LEM.h"
 
 //Code to make the compiler shut up.
 #pragma warning ( push )
 #pragma warning ( disable:4018 )
 
+using namespace nassp;
 using namespace std;
+
+// Stuff for the connector
+// Cons
+ChecklistDataInterface::ChecklistDataInterface() {
+	type = CHECKLIST_DATA_INTERFACE;
+	vessel = NULL;
+}
+
+// Other end
+ChecklistDataInterface::ChecklistDataInterface(VESSEL *v) {
+	type = CHECKLIST_DATA_INTERFACE;
+	vessel = v;
+}
+
+// Destructor
+ChecklistDataInterface::~ChecklistDataInterface() {
+
+}
+
+// Connect to vessel
+bool ChecklistDataInterface::ConnectToVessel(VESSEL *v) {
+	//
+	// Disconnect in case we're already connected.
+	//
+	Disconnect();
+
+	//
+	// See if we can find the appropriate connector on the vessel.
+	//	
+	Connector *vsl = GetVesselConnector(v, VIRTUAL_CONNECTOR_PORT, type);
+	
+	//
+	// Try to connect if we did.
+	//
+	if (vsl) {
+		vessel = v;
+		return ConnectTo(vsl);
+	}
+	return false;
+}
+
+bool ChecklistDataInterface::setVariable(int index, char * value) {
+	ConnectorMessage cm;
+
+	cm.destination = type;
+	cm.messageType = ChecklistDataInterface::CDI_SET_VARIABLE;
+	cm.val1.iValue = index;
+	cm.val2.pValue = value;
+
+	if (SendMessage(cm)) 		{
+		return cm.val1.bValue;
+	}
+	return false;
+}
+
+bool ChecklistDataInterface::getVariable(int index, char * value) {
+	ConnectorMessage cm;
+
+	cm.destination = type;
+	cm.messageType = ChecklistDataInterface::CDI_GET_VARIABLE;
+	cm.val1.iValue = index;
+	cm.val2.pValue = value;
+
+	if (SendMessage(cm)) {
+		return cm.val1.bValue;
+	}
+	return false;
+}
+
+bool ChecklistDataInterface::ReceiveMessage(Connector *from, ConnectorMessage &m) {
+	int index = 0;
+	char * value = NULL;
+	int vessel_type = 0;
+
+	//
+	// Sanity checks
+	//
+	if (vessel == NULL) { 
+		sprintf(oapiDebugString(), "vessel is null");
+		return false;
+	}
+	if (m.destination != type) { return false; }	
+	// It's ours then
+	CDIMessageType messageType;
+	messageType = (CDIMessageType)m.messageType;
+	char * classname = vessel->GetClassName();
+	if (classname == NULL) {
+		return false; // Go away
+	}
+
+	if (utils::IsVessel(vessel, utils::Saturn)) {
+		vessel_type = 1;
+	}
+	else if (utils::IsVessel(vessel, utils::LEM)) {
+		vessel_type = 2;
+	}
+
+	switch (messageType) {
+	case CDI_GET_VARIABLE:
+		sprintf(oapiDebugString(), "REQUEST TO GET VARIABLE, VTYPE %d", vessel_type);
+		// Index in val1
+		index = m.val1.iValue;
+		// Pointer in val2
+		value = (char *)m.val2.pValue;
+		// Make it happen
+		value[0] = 0; // Default
+		return true;
+		if (vessel_type == 1) {
+			// CSM
+			Saturn * csm = (Saturn *)vessel;
+			strncpy(value, csm->Checklist_Variable[index], 32);
+		}
+		if (vessel_type == 2) {
+			// LEM
+			LEM * lem = (LEM *)vessel;
+			strncpy(value, lem->Checklist_Variable[index], 32);
+		}
+		// All others disregarded
+		return true;
+		break;
+
+	case CDI_SET_VARIABLE:
+		// Index in val1
+		index = m.val1.iValue;
+		// Pointer in val2
+		value = (char *)m.val2.pValue;
+		// Make it happen
+		if (vessel_type == 1) {
+			// CSM
+			Saturn * csm = (Saturn *)vessel;
+			strncpy(csm->Checklist_Variable[index], value, 32);			
+		}
+		if (vessel_type == 2) {
+			// LEM
+			LEM * lem = (LEM *)vessel;
+			strncpy(lem->Checklist_Variable[index], value, 32);			
+		}
+		// All others disregarded
+		return true;
+		break;
+	}
+
+	return false;
+}
+
+// Original stuff
 // Todo: Verify
-ChecklistController::ChecklistController(SoundLib sound)
+ChecklistController::ChecklistController(SoundLib &sound) : soundLib(sound)
 {
 	initCalled = false;
-	soundLib = sound;
 	FileName[0] = 0;
 	init(false);
 }
@@ -110,6 +259,81 @@ bool ChecklistController::completeChecklistItem(ChecklistItem* input)
 	if (callGroup != -1) {
 		return spawnCheck(callGroup, false);
 	}
+	return true;
+}
+// Todo: Verify
+bool ChecklistController::gotoChecklistItem(ChecklistItem* input)
+{
+	if (input->index >= active.set.size())
+		return false;
+
+	ChecklistItem* currentItem = getChecklistItem(-1, 0);
+	if (!currentItem)
+		return false;
+
+	if (currentItem->index > input->index) {
+		for (int i = currentItem->index; i > input->index; i--) {
+			active.set[i].status = PENDING;
+			active.set[i].setFlashing(&conn, false);
+			active.sequence--;
+		}
+
+		autoexecuteSlowDelay = active.sequence->getAutoexecuteSlowDelay(&conn);
+	}
+	else {
+		for (int i = currentItem->index; i < input->index; i++) {
+			active.set[i].status = COMPLETE;
+			active.set[i].setFlashing(&conn, false);
+			iterate();
+			// We don't want to perform a spawn check; that will perform call groups.
+		}
+	}
+
+	lastItemTime = lastMissionTime;
+	return true;
+}
+bool ChecklistController::undoChecklistItem() {
+
+	ChecklistItem* curItem = getChecklistItem(-1, 0);
+	if (curItem) {
+		active.set[curItem->index].status = PENDING;
+		active.set[curItem->index].setFlashing(&conn, false);
+	}
+	
+	ChecklistItem* lastItem = getChecklistItem(-1, -1);
+
+	// No last item, i.e. this checklist has just begun.
+	if (!lastItem) {
+		// Special case: this is the "root" checklist. Here be dragons, leave now!
+		if (action.empty()) {
+			active = ChecklistContainer();
+			return true;
+		}
+		// Exit it and "pop" it from the stack.
+		active = action[0];
+		action.pop_front();
+		
+		// Make sure we return to where we were last
+		if (active.sequence->index > 0) {
+			active.sequence--;
+			// Unmark the current item (that called the group we were just in) as completed
+			ChecklistItem* curItem = getChecklistItem(-1, 0);
+			// N.B. We (probably) don't need to guard on curItem here as,
+			// excepting odd race conditions, we should have a current item.
+			active.set[curItem->index].status = PENDING;
+			active.set[curItem->index].setFlashing(&conn, false);
+		}
+	}
+	else {
+		// Unmark the last item as completed and decrement iterator.
+		active.set[lastItem->index].status = PENDING;
+		active.set[lastItem->index].setFlashing(&conn, true);
+		// N.B. we have a last item, so no index check is necessary
+		active.sequence--;
+	}
+
+	lastItemTime = lastMissionTime;
+	autoexecuteSlowDelay = active.sequence->getAutoexecuteSlowDelay(&conn);
 	return true;
 }
 // Todo: Verify
@@ -298,6 +522,7 @@ bool ChecklistController::autoExecute()
 // Todo: Verify
 bool ChecklistController::linktoVessel(VESSEL *vessel)
 {
+	cdi.ConnectToVessel(vessel);
 	return conn.ConnectToVessel(vessel);
 }
 
@@ -469,6 +694,34 @@ void ChecklistController::iterate()
 			active.sequence ++;
 			autoexecuteSlowDelay = active.sequence->getAutoexecuteSlowDelay(&conn);
 		}
+		// Check for vars here?
+		if (active.sequence->varlist[0] != 0 && active.sequence->varlist[0] == '$') {
+			char * token = NULL;
+			// sprintf(oapiDebugString(), "CHECKLIST-ITEM-VARS %s", active.sequence->varlist);
+			// Find the first token. It should be delimited by a space or an =
+			token = strtok(active.sequence->varlist, "=");
+			while (token != NULL) {
+				int index = 0;
+				char value[32];
+				value[0] = 0;
+				// Obtain index
+				index = atoi(token + 1);
+				// sprintf(oapiDebugString(), "INDEX: %d", index);					
+				// Obtain string
+				token = strtok(NULL, "\""); // Find value
+				// sprintf(oapiDebugString(), "TOKEN: %s", token);
+				if (strlen(token) > 0) {
+					strncpy(value, token, 32);
+				} else {
+					value[0] = 0;
+				}
+				// sprintf(oapiDebugString(), "VALUE: %s", value);
+				// Set it
+				cdi.setVariable(index, value);
+				// Obtain next index or EOL
+				token = strtok(NULL, ", \n=");
+			}
+		}
 		waitForCompletion = (active.program.group != -1 && !active.sequence->checkIterate(&conn));
 	}
 }
@@ -496,6 +749,16 @@ bool ChecklistController::isDSKYChecklistItem() {
 	return false;
 }
 
+bool ChecklistController::isDEDAChecklistItem() {
+
+	if (active.program.group != -1) {
+		if (!stricmp(active.sequence->item, "DEDA")) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void ChecklistController::timestep(double missiontime, SaturnEvents eventController)
 {
 	// Play Sound
@@ -505,8 +768,13 @@ void ChecklistController::timestep(double missiontime, SaturnEvents eventControl
 	}
 
 	// Flashing
-	if (active.program.group != -1 && active.sequence->checkExec(missiontime + 1, active.startTime, lastItemTime, eventController, true)) {
-		active.sequence->setFlashing(&conn, flashing);
+	if (active.program.group != -1) {
+		if (active.set.size() == 0) {
+			oapiWriteLogError("Invalid/empty checklist group! Something is wrong with your scenario.");
+		}
+		else if (active.sequence->checkExec(missiontime + 1, active.startTime, lastItemTime, eventController, true)) {
+			active.sequence->setFlashing(&conn, flashing);
+		}
 	}
 
 	// Even on "non executing" timesteps, we want to allow to complete at least one checklist item
@@ -529,6 +797,7 @@ void ChecklistController::timestep(double missiontime, SaturnEvents eventControl
 			} else {
 				while (iterateChecklistItem(missiontime, eventController, true)) {
 					if (isDSKYChecklistItem()) break;
+					if (isDEDAChecklistItem()) break;
 				}
 			}
 		} else {

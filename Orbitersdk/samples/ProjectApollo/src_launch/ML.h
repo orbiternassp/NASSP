@@ -22,10 +22,37 @@
 
   **************************************************************************/
 
+#pragma once
+
+#include "soundlib.h"
+#include "IUUmbilicalInterface.h"
+#include "TailUmbilicalInterface.h"
+#include "LCCPadInterface.h"
+
+class Saturn;
+class IUUmbilical;
+class TailUmbilical;
+class IUSV_ESE;
+class SI_ESE;
+class RCA110AM;
+
+const double ML_SIC_INTERTANK_ARM_CONNECTING_SPEED = 1.0 / 300.0;
+const double ML_SIC_INTERTANK_ARM_RETRACT_SPEED = 1.0 / 13.0;
+const double ML_SIC_FORWARD_ARM_CONNECTING_SPEED = 1.0 / 300.0;
+const double ML_SIC_FORWARD_ARM_RETRACT_SPEED = 1.0 / 5.2;
+const double ML_SWINGARM_CONNECTING_SPEED = 1.0 / 200.0;
+const double ML_SWINGARM_RETRACT_SPEED = 1.0 / 5.0;
+const double ML_TAIL_SERVICE_MAST_CONNECTING_SPEED = 1.0 / 100.0;
+const double ML_TAIL_SERVICE_MAST_RETRACT_SPEED = 1.0 / 2.0;
+const double ML_TAIL_SERVICE_MAST_COVERS_CONNECTING_SPEED = 1.0 / 100.0;
+const double ML_TAIL_SERVICE_MAST_COVERS_RETRACT_SPEED = 1.0 / 1;
+const double DAMPERARM_CONNECTING_SPEED = 1.0 / 1000.0;
+const double DAMPERARM_RETRACT_SPEED = 1.0 / 30.0;
+
 ///
 /// \ingroup Ground
 ///
-class ML: public VESSEL2 {
+class ML: public VESSEL2, public IUUmbilicalInterface, public TailUmbilicalInterface, public LCCPadInterface {
 
 public:
 	ML(OBJHANDLE hObj, int fmodel);
@@ -46,37 +73,103 @@ public:
 	virtual bool Attach();
 	virtual bool IsInVAB(); 
 
+	// ML/IU Interface
+	bool ESEGetCommandVehicleLiftoffIndicationInhibit();
+	bool ESEGetSICOutboardEnginesCantInhibit();
+	bool ESEGetSICOutboardEnginesCantSimulate();
+	bool ESEGetExcessiveRollRateAutoAbortInhibit(int n);
+	bool ESEGetExcessivePitchYawRateAutoAbortInhibit(int n);
+	bool ESEGetTwoEngineOutAutoAbortInhibit(int n);
+	bool ESEGetGSEOverrateSimulate(int n);
+	bool ESEGetEDSPowerInhibit();
+	bool ESEPadAbortRequest();
+	bool ESEGetThrustOKIndicateEnableInhibitA();
+	bool ESEGetThrustOKIndicateEnableInhibitB();
+	bool ESEEDSLiftoffInhibitA();
+	bool ESEEDSLiftoffInhibitB();
+	bool ESEGetSIBurnModeSubstitute();
+	bool ESEGetGuidanceReferenceRelease();
+	bool ESEGetQBallSimulateCmd();
+	bool ESEGetEDSAutoAbortSimulate(int n);
+	bool ESEGetEDSLVCutoffSimulate(int n);
+
+	//ML/S-IC Interface
+	bool ESEGetSIThrustOKSimulate(int eng, int n);
+
+	// LCC/ML Interface
+	void SLCCCheckDiscreteInput(RCA110A *c);
+	bool SLCCGetOutputSignal(size_t n);
+	void ConnectGroundComputer(RCA110A *c);
+	void IssueSwitchSelectorCmd(int stage, int chan);
 
 protected:
 	bool firstTimestepDone;
 	int meshindexML;
-	bool moveToPad;
+	bool moveToPadA;
+	bool moveToPadB;
 	bool moveToVab;
-	bool moveLVToPad;
+	bool moveLVToPadA;
+	bool moveLVToPadB;
 	double touchdownPointHeight;
 	char LVName[256];
 	SoundLib soundlib;
 	OBJHANDLE hLV;
 	int state;
+	bool IsSaturnV;
 
 	UINT craneAnim;
 	UINT cmarmAnim;
+	UINT s2intermediatearmAnim;
+	UINT s2aftarmAnim;
+	UINT damperarmAnim;
 	UINT s1cintertankarmAnim;
 	UINT s1cforwardarmAnim;
 	UINT swingarmAnim;
 	UINT mastAnim;
+	UINT mastcoversAnim;
 	double craneProc;
 	double cmarmProc;
-	double s1cintertankarmProc;
-	double s1cforwardarmProc;
-	double swingarmProc;
-	double mastProc;
+	AnimState s2intermediatearmState;
+	AnimState s2aftarmState;
+	AnimState damperarmState;
+	AnimState s1cintertankarmState;
+	AnimState s1cforwardarmState;
+	AnimState swingarmState;
+	AnimState mastState;
+	AnimState mastcoversState;
 
 	PSTREAM_HANDLE liftoffStream[2];
 	double liftoffStreamLevel;
+
+	Saturn *sat;
+	IUUmbilical *IuUmb;
+	TailUmbilical *TailUmb;
+	IUSV_ESE *IuESE;
+	SI_ESE *SIESE;
+	RCA110AM *rca110a;
 
 	void DoFirstTimestep();
 	double GetDistanceTo(double lon, double lat);
 	void SetTouchdownPointHeight(double height);
 	void DefineAnimations();
+	void DefineSaturnIBAnimations(); //With milkstool
+	void DefineSaturnVAnimations();
+	void SetAnimations(double simdt);
+
+	void OpenInflightSwingarms(); //At commit
+
+	bool CutoffInterlock();
+	bool Commit();
+	void SaturnIBIgnitionSequence(double MissionTime);
+	void SaturnVIgnitionSequence(double MissionTime);
+	void HoldDownForce(double MissionTime);
+	void LiftoffStream(double MissionTime);
+
+	void MobileLauncherComputer(int mdo, bool on = true);
+
+	void TerminalCountdownSequencer(double MissionTime);
+
+	int TCSSequence;
+	bool Hold;
+	bool bCommit;
 };

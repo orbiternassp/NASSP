@@ -23,15 +23,19 @@
   **************************************************************************/
 //############################################################################//
 #define ORBITER_MODULE
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>,<fstream> )
-#include "orbitersdk.h"
+#include "Orbitersdk.h"
 //############################################################################//
 #include "stdio.h"
 #include "math.h"
 #include "tracer.h"
 #include "CMChute.h"
 #include "papi.h"
+#include "nassputils.h"
+
+using namespace nassp;
+
 char trace_file[]="ProjectApollo CMChute.log";
 
 const double timprc[3]={1,6,5};
@@ -52,17 +56,20 @@ DLLCLBK void    ovcExit(VESSEL *vessel)                  {if(vessel)delete(CMChu
 //############################################################################//
 CMChute::CMChute(OBJHANDLE hObj,int fmodel):VESSEL2(hObj,fmodel)
 {
- mode=CH_WRONG;    
- char *classname;
- classname=GetClassName();
+    mode = CH_WRONG;    
 
- if(!strnicmp(classname,"ProjectApollo/MainChute",14+9))mode=CH_MAIN;
- if(!strnicmp(classname,"ProjectApollo/DrogueChute",14+11))mode=CH_DROGUE;
+    if(utils::IsVessel(this, utils::MainChute))
+        mode = CH_MAIN;
+    else if(utils::IsVessel(this, utils::DrogueChute))
+        mode = CH_DROGUE;
  
- state=STATE_CHUTE0;
- for(int i=0;i<4;i++){anim[i]=0;proc[i]=1;}
- animLanding=0;
- procLanding=0;
+    state = STATE_CHUTE0;
+    for(int i = 0; i < 4; i++) {
+        anim[i] = 0;
+        proc[i] = 1;
+    }
+    animLanding = 0;
+    procLanding = 0;
 }
 CMChute::~CMChute(){}
 //############################################################################//
@@ -85,7 +92,7 @@ void CMChute::clbkSetClassCaps(FILEHANDLE cfg)
  SetSurfaceFrictionCoeff(1,1);
  if(GetFlightModel()>=1){
   SetPitchMomentScale(-5e-3);
-  SetBankMomentScale(-5e-3);
+  SetYawMomentScale(-5e-3);
  }
  SetLiftCoeffFunc(0);
  
@@ -167,7 +174,7 @@ void CMChute::clbkPreStep(double simt,double simdt,double mjd)
     SetAnimation(anim[state],proc[state]);
    }else state++;
   }else if(state==STATE_DEPLOYED){
-   if(GetAltitude()<2.3){
+   if(GetAltitude(ALTMODE_GROUND)<2.3){
     if(procLanding<1){
      procLanding=min(procLanding+simdt/20,1);
      SetAnimation(animLanding,procLanding);

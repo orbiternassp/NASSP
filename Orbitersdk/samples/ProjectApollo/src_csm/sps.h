@@ -34,7 +34,7 @@ public:
 	SPSPropellantSource(PROPELLANT_HANDLE &ph, PanelSDK &p);
 	virtual ~SPSPropellantSource();
 
-	void Init(e_object *dc1, e_object *dc2, e_object *ac, h_Radiator *propline);
+	void Init(e_object *dc1, e_object *dc2, e_object *ac, h_Radiator *inj1, h_Radiator *inj2);
 	void Timestep(double simt, double simdt);
 	void SystemTimestep(double simdt);
 	double GetFuelPercent();
@@ -42,14 +42,13 @@ public:
 	double GetOxidUnbalanceLB();
 	double GetPropellantPressurePSI() { return propellantPressurePSI; }
 	double GetHeliumPressurePSI() { return heliumPressurePSI; }
-	double GetPropellantLineTempF();
+	double GetInjectorFlangeTempF(int i);
 	bool IsHeliumValveAOpen() { return heliumValveAOpen; }
 	bool IsHeliumValveBOpen() { return heliumValveBOpen; }
 	bool IsOxidFlowValveMin();
 	bool IsOxidFlowValveMax();
 	void ResetOxidFlowValve() { primOxidFlowValve = 0; }
 
-	void SPSTestSwitchToggled();
 	void SaveState(FILEHANDLE scn);
 	void LoadState(FILEHANDLE scn);
 	void CheckPropellantMass();
@@ -63,6 +62,8 @@ protected:
 	double primTestStatus;
 	double primTestTimer;
 	double auxTestStatus;
+	bool pugTestPrimLock;
+	bool pugTestAuxLock;
 	double propellantMassToDisplay;
 	double oxidMassToDisplay;
 	double propellantMaxMassToDisplay;
@@ -74,7 +75,8 @@ protected:
 
 	PowerMerge DCPower;
 	e_object *ACPower;
-	h_Radiator *propellantLine;
+	h_Radiator *OXInjectorFlange1;
+	h_Radiator *FUInjectorFlange2;
 	bool propellantInitialized;
 	double lastPropellantMass;
 	double propellantBuffer;
@@ -89,39 +91,32 @@ public:
 	SPSGimbalActuator();
 	virtual ~SPSGimbalActuator();
 
-	void Init(Saturn *s, ThreePosSwitch *driveSwitch, ThreePosSwitch *m1Switch, ThreePosSwitch *m2Switch,
-	          e_object *m1Source, e_object *m1StartSource, e_object *m2Source, e_object *m2StartSource,
-			  ThumbwheelSwitch *tThumbwheel, ThreePosSwitch* modeSwitch, AGCIOSwitch* csmlmcogSwitch);
-	void Timestep(double simt, double simdt, double attitudeError, double attitudeRate, int rhcAxis);
+	void Init(Saturn *s, ServoAmplifierModule *servoAmp, ThreePosSwitch *m1Switch, ThreePosSwitch *m2Switch,
+	          e_object *m1Source, e_object *m1StartSource, e_object *m2Source, e_object *m2StartSource);
+	void Timestep(double simdt);
 	void SystemTimestep(double simdt);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(FILEHANDLE scn);
 	double GetPosition() { return position; }
-	void ChangeCMCPosition(double delta);
-	void ZeroCMCPosition() { cmcPosition = 0; }
-
-	void GimbalTimestep(double simdt);
+	double GetCommandedPosition() { return commandedPosition; }
+	void CommandedPositionInc(double dangle) { commandedPosition += dangle; }
+	bool HasGimbalMotorOverCurrent() { return false; }
 
 protected:
+	void GimbalTimestep(double simdt, double desPos);
+
 	bool IsSystem1Powered();
 	bool IsSystem2Powered();
-	void DrawSystem1Power();
-	void DrawSystem2Power();
 
 	double position;
 	double commandedPosition;
-	double cmcPosition;
-	double scsPosition;
-	double lastAttitudeError;
-	int activeSystem;
 	bool motor1Running;
 	bool motor2Running;
 
 	Saturn *saturn;
-	ThreePosSwitch *tvcGimbalDriveSwitch, *gimbalMotor1Switch, *gimbalMotor2Switch, *scsTvcModeSwitch;
+	ThreePosSwitch *gimbalMotor1Switch, *gimbalMotor2Switch;
 	e_object *motor1Source, *motor1StartSource, *motor2Source, *motor2StartSource;
-	ThumbwheelSwitch *trimThumbwheel;
-	AGCIOSwitch *CGSwitch;
+	ServoAmplifierModule *servoAmplifier;
 };
 
 ///
@@ -133,35 +128,62 @@ public:
 	SPSEngine(THRUSTER_HANDLE &sps);
 	virtual ~SPSEngine();
 
-	void Init(Saturn *s);
+	void Init(Saturn *s, h_HeatLoad *h);
+	void DefineAnimations(UINT idx);
+	void DeleteAnimations();
 	void Timestep(double simt, double simdt);
 	void SystemTimestep(double simdt);
 	double GetChamberPressurePSI();
-	bool IsThrustOn() { return thrustOn; };
-	bool GetInjectorValves12Open() { return injectorValves12Open; };
-	bool GetInjectorValves34Open() { return injectorValves34Open; };
+	bool IsThrustOnA() { return thrustOnA; };
+	bool IsThrustOnB() { return thrustOnB; };
 	double GetNitrogenPressureAPSI() { return nitrogenPressureAPSI; };
 	double GetNitrogenPressureBPSI() { return nitrogenPressureBPSI; };
-	// Forcibly activate the SPS engine for unmanned control.
-	void EnforceBurn(bool burn) { enforceBurn = burn; }
+	double GetInjectorValvePosition(int i);
 	void SaveState(FILEHANDLE scn);
 	void LoadState(FILEHANDLE scn);
+	void clbkPostCreation();
 
 	SPSGimbalActuator pitchGimbalActuator;
 	SPSGimbalActuator yawGimbalActuator;
-	bool cmcErrorCountersEnabled;
+	h_HeatLoad *spsThrustHeat;
 
 protected:
-	bool thrustOn;
+	bool thrustOnA, thrustOnB;
 	bool injectorValves12Open;
 	bool injectorValves34Open;
-	bool enforceBurn;
-	bool engineOnCommanded;
 	double nitrogenPressureAPSI;
 	double nitrogenPressureBPSI;
+	double t_on;
+	double t_off;
+	double T_SPS;
+	bool dualBoreStatus;
 
 	Saturn *saturn;
 	THRUSTER_HANDLE &spsThruster;
+
+	// Animations
+	UINT anim_SPSGimbalPitch, anim_SPSGimbalYaw;
+	double spsgimbal_proc[2];
+	double spsgimbal_proc_last[2];
+
+	static const double tau16_D; //Thrust on delay (dual)
+	static const double tau16_S; //Thrust on delay (single)
+	static const double tau17_D; //Thrust off delay (dual)
+	static const double tau17_S; //Thrust off delay (single)
+	static const double tau18;
+	static const double tau19; //End of thrust decay
+	static const double tau20_D; //Thrust on slope (dual)
+	static const double tau20_S; //Thrust on slope (single)
+	static const double K1_D; //Dual bore
+	static const double K1_S; //Single bore
+	static const double K2;
+	static const double K3_D; //Initial thrust of second decay phase (dual)
+	static const double K3_S; //Initial thrust of second decay phase (single)
+
+	double SPSThrustOnDelayDual(double t);
+	double SPSThrustOffDelayDual(double t);
+	double SPSThrustOnDelaySingle(double t);
+	double SPSThrustOffDelaySingle(double t);
 };
 
 

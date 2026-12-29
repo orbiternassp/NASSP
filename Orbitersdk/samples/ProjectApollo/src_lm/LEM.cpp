@@ -21,8 +21,9 @@
   See http://nassp.sourceforge.net/license/ for more details.
 
   **************************************************************************/
+#define ORBITER_MODULE
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include "stdio.h"
@@ -35,17 +36,21 @@
 #include "soundlib.h"
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "LEMcomputer.h"
 #include "lm_channels.h"
-#include "dsky.h"
-#include "IMU.h"
+#include "mcc.h"
+#include "mccvessel.h"
 
 #include "LEM.h"
 #include "tracer.h"
 #include "papi.h"
-#include "CollisionSDK/CollisionSDK.h"
+#include "Mission.h"
+#include "Autosave.h"
 
 #include "connector.h"
+#include "nassputils.h"
+#include "LM_VC_Resource.h"
+
+using namespace nassp;
 
 char trace_file[] = "ProjectApollo LM.log";
 
@@ -78,31 +83,13 @@ static SoundEvent sevent        ;
 static double NextEventTime = 0.0;
 #endif
 
-static GDIParams g_Param;
+GDIParams g_Param;
 
 // ==============================================================
 // API interface
 // ==============================================================
 
-BOOL WINAPI DllMain (HINSTANCE hModule,
-					 DWORD ul_reason_for_call,
-					 LPVOID lpReserved)
-{
-	switch (ul_reason_for_call) {
-	case DLL_PROCESS_ATTACH:
-		InitGParam(hModule);
-		g_Param.hDLL = hModule; // DS20060413 Save for later
-		InitCollisionSDK();
-		break;
-
-	case DLL_PROCESS_DETACH:
-		FreeGParam();
-		break;
-	}
-	return TRUE;
-}
-
-DLLCLBK VESSEL *ovcInit (OBJHANDLE hvessel, int flightmodel)
+DLLCLBK VESSEL *ovcInit(OBJHANDLE hvessel, int flightmodel)
 
 {
 	LEM *lem;
@@ -110,14 +97,14 @@ DLLCLBK VESSEL *ovcInit (OBJHANDLE hvessel, int flightmodel)
 	if (!refcount++) {
 		LEMLoadMeshes();
 	}
-	
+
 	// VESSELSOUND 
 
 	lem = new LEM(hvessel, flightmodel);
 	return static_cast<VESSEL *> (lem);
 }
 
-DLLCLBK void ovcExit (VESSEL *vessel)
+DLLCLBK void ovcExit(VESSEL *vessel)
 
 {
 	TRACESETUP("ovcExit LMPARKED");
@@ -135,6 +122,201 @@ DLLCLBK void ovcExit (VESSEL *vessel)
 
 	if (vessel) delete static_cast<LEM *> (vessel);
 }
+
+#define LM_AXIS_INPUT_CNT  39
+VesimInputDefinition vesim_lm_inputs[LM_AXIS_INPUT_CNT] = {
+	{ LM_AXIS_INPUT_ACAR,          "ACA Roll",                                 VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ LM_AXIS_INPUT_ACAP,          "ACA Pitch",                                VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ LM_AXIS_INPUT_ACAY,          "ACA Yaw",                                  VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ LM_AXIS_INPUT_TTCAX,         "TTCA X",                                   VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ LM_AXIS_INPUT_TTCAY,         "TTCA Y",                                   VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ LM_AXIS_INPUT_TTCAZ,         "TTCA Z",                                   VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ LM_BUTTON_ROT_LIN,           "Rotation/Translation toggle",              VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_AXIS_INPUT_THROTTLE,      "TTCA Throttle",                            VESIM_INPUTTYPE_AXIS,    0, false },
+	{ LM_BUTTON_ENG_START,         "Engine Start toggle",                      VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_ENG_STOP,          "Engine Stop toggle",                       VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DES_RATE_PLUS,     "Descent Rate plus",                        VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DES_RATE_MINUS,    "Descent Rate minus",                       VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_ABORT,             "Abort toggle",                             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_ABORT_STAGE,       "Abort Stage toggle",                       VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_ABORT_STAGE_GRD,   "Abort Stage Guard toggle",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_PRO,          "DSKY PRO",                                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_KEY_REL,      "DSKY KEY REL",                             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_VERB,         "DSKY VERB",                                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NOUN,         "DSKY NOUN",                                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_ENTR,         "DSKY ENTR",                                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_CLR,          "DSKY CLR",                                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_PLUS,         "DSKY +",                                   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_MINUS,        "DSKY -",                                   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_RSET,         "DSKY RSET",                                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_0,        "DSKY Number 0",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_1,        "DSKY Number 1",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_2,        "DSKY Number 2",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_3,        "DSKY Number 3",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_4,        "DSKY Number 4",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_5,        "DSKY Number 5",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_6,        "DSKY Number 6",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_7,        "DSKY Number 7",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_8,        "DSKY Number 8",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_DSKY_NUM_9,        "DSKY Number 9",                            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_MDCTRL_PGNS,       "Mode Control PGNS Auto/Att Hold toggle",   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_MDCTRL_PGNS_AUT,   "Mode Control PGNS Auto",                   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_MDCTRL_PGNS_ATH,   "Mode Control PGNS Att Hold",               VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_BUTTON_MDCTRL_PGNS_OFF,   "Mode Control PGNS Off",                    VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ LM_AXIS_THR_JET_LEVER,       "TTCA Throttle/Jets Select lever",          VESIM_INPUTTYPE_AXIS,    0, false }
+};
+
+void cbLMVesim(int inputID, int eventType, int newValue, void *pdata) {
+	LEM *pLM = (LEM *)pdata;
+	int state;
+	if (eventType == VESIM_EVTTYPE_BUTTON_ON) {
+		switch (inputID) {
+		case LM_BUTTON_ROT_LIN:
+			if (pLM->GetAttitudeMode() == RCS_ROT)
+				pLM->SetAttitudeMode(RCS_LIN);
+			else
+				pLM->SetAttitudeMode(RCS_ROT);
+			break;
+		case LM_BUTTON_DES_RATE_MINUS:
+			pLM->agc.SetInputChannelBit(016, DescendMinus, 1);
+			break;
+		case LM_BUTTON_DES_RATE_PLUS:
+			pLM->agc.SetInputChannelBit(016, DescendPlus, 1);
+			break;
+		case LM_BUTTON_ENG_START:
+			//Engine Start Button
+			pLM->ManualEngineStart.SetState(PUSHBUTTON_PUSHED);
+			break;
+		case LM_BUTTON_ENG_STOP:
+			//Engine Stop Button
+			pLM->CDRManualEngineStop.Push();
+			pLM->ButtonClick();
+			break;
+		case LM_BUTTON_ABORT:
+			state = pLM->AbortSwitch.GetState(); 
+			if (state == 0) {
+				pLM->AbortSwitch.SwitchTo(1);
+			}
+			else if (state == 1) {
+				pLM->AbortSwitch.SwitchTo(0);
+			}
+			break;
+		case LM_BUTTON_ABORT_STAGE:			
+			if (pLM->AbortStageSwitch.GetGuardState()) {
+				state = pLM->AbortStageSwitch.GetState();
+				if (state == 0) {
+					pLM->AbortStageSwitch.SwitchTo(1);
+					pLM->Sclick.play();
+				}
+				else if (state == 1) {
+					pLM->AbortStageSwitch.SwitchTo(0);
+					pLM->Sclick.play();
+				}
+			}
+			break;
+		case LM_BUTTON_ABORT_STAGE_GRD:
+			if (pLM->AbortStageSwitch.GetGuardState()) {
+				pLM->AbortStageSwitch.SetGuardState(false);
+			}
+			else {
+				pLM->AbortStageSwitch.SetGuardState(true);
+			}
+			pLM->ButtonClick(); // guardClick is inaccesible
+			break;
+		case LM_BUTTON_DSKY_PRO:
+			pLM->dsky.ProceedPressed();
+			break;
+		case LM_BUTTON_DSKY_KEY_REL:
+			pLM->dsky.KeyRel();
+			break;
+		case LM_BUTTON_DSKY_VERB:
+			pLM->dsky.VerbPressed();
+			break;
+		case LM_BUTTON_DSKY_NOUN:
+			pLM->dsky.NounPressed();
+			break;
+		case LM_BUTTON_DSKY_ENTR:
+			pLM->dsky.EnterPressed();
+			break;
+		case LM_BUTTON_DSKY_CLR:
+			pLM->dsky.ClearPressed();
+			break;
+		case LM_BUTTON_DSKY_PLUS:
+			pLM->dsky.PlusPressed();
+			break;
+		case LM_BUTTON_DSKY_MINUS:
+			pLM->dsky.MinusPressed();
+			break;
+		case LM_BUTTON_DSKY_RSET:
+			pLM->dsky.ResetPressed();
+			break;
+		case LM_BUTTON_DSKY_NUM_0:
+			pLM->dsky.NumberPressed(0);
+			break;
+		case LM_BUTTON_DSKY_NUM_1:
+			pLM->dsky.NumberPressed(1);
+			break;
+		case LM_BUTTON_DSKY_NUM_2:
+			pLM->dsky.NumberPressed(2);
+			break;
+		case LM_BUTTON_DSKY_NUM_3:
+			pLM->dsky.NumberPressed(3);
+			break;
+		case LM_BUTTON_DSKY_NUM_4:
+			pLM->dsky.NumberPressed(4);
+			break;
+		case LM_BUTTON_DSKY_NUM_5:
+			pLM->dsky.NumberPressed(5);
+			break;
+		case LM_BUTTON_DSKY_NUM_6:
+			pLM->dsky.NumberPressed(6);
+			break;
+		case LM_BUTTON_DSKY_NUM_7:
+			pLM->dsky.NumberPressed(7);
+			break;
+		case LM_BUTTON_DSKY_NUM_8:
+			pLM->dsky.NumberPressed(8);
+			break;
+		case LM_BUTTON_DSKY_NUM_9:
+			pLM->dsky.NumberPressed(9);
+			break;
+		case LM_BUTTON_MDCTRL_PGNS:
+			//Mode Control PGNS - cycle between Auto & Att Hold
+			if (pLM->ModeControlPGNSSwitch.GetState() < 2) {
+				pLM->ModeControlPGNSSwitch.SetState(2);
+			}
+			else {
+				pLM->ModeControlPGNSSwitch.SetState(1);
+			}
+			break;
+		case LM_BUTTON_MDCTRL_PGNS_AUT:
+			pLM->ModeControlPGNSSwitch.SetState(2);
+			break;
+		case LM_BUTTON_MDCTRL_PGNS_ATH:
+			pLM->ModeControlPGNSSwitch.SetState(1);
+			break;
+		case LM_BUTTON_MDCTRL_PGNS_OFF:
+			pLM->ModeControlPGNSSwitch.SetState(0);
+			break;
+		}
+	}
+	else if (eventType == VESIM_EVTTYPE_BUTTON_OFF) {
+		switch (inputID) {
+		case LM_BUTTON_DES_RATE_MINUS:
+			pLM->agc.SetInputChannelBit(016, DescendMinus, 0);
+			pLM->Sclick.play();;
+			break;
+		case LM_BUTTON_DES_RATE_PLUS:
+			pLM->agc.SetInputChannelBit(016, DescendPlus, 0);
+			pLM->Sclick.play();;
+			break;
+		case LM_BUTTON_DSKY_PRO:
+			pLM->dsky.ProceedReleased();
+			break;
+		}
+	}
+}
+
 
 // DS20060302 DX8 callback for enumerating joysticks
 BOOL CALLBACK EnumJoysticksCallback(const DIDEVICEINSTANCE* pdidInstance, VOID* pLEM)
@@ -195,54 +377,134 @@ LEM::LEM(OBJHANDLE hObj, int fmodel) : Payload (hObj, fmodel),
 	DES_CDRs28VBusB("DES-CDR-28V-BusB",NULL),
 	DES_LMPs28VBusA("DES-LMP-28V-BusA",NULL),
 	DES_LMPs28VBusB("DES-LMP-28V-BusB",NULL),
+	ED28VBusA("ED-28V-BusA", NULL),
+	ED28VBusB("ED-28V-BusB", NULL),
 	ACBusA("AC-Bus-A",NULL),
 	ACBusB("AC-Bus-B",NULL),
-	dsky(soundlib, agc, 015),
-	agc(soundlib, dsky, imu, Panelsdk),
+	dsky(soundlib, agc, Panelsdk, 015),
+	LandingGearPyros("Landing-Gear-Pyros", Panelsdk),
+	LandingGearPyrosFeeder("Landing-Gear-Pyros-Feeder", Panelsdk),
+	StagingBoltsPyros("Staging-Bolts-Pyros", Panelsdk),
+	StagingNutsPyros("Staging-Nuts-Pyros", Panelsdk),
+	CableCuttingPyros("Cable-Cutting-Pyros", Panelsdk),
+	CableCuttingPyrosFeeder("Cable-Cutting-Pyros-Feeder", Panelsdk),
+	DescentPropVentPyros("Descent-Prop-Vent-Pyros", Panelsdk),
+	DescentPropVentPyrosFeeder("Descent-Prop-Vent-Pyros-Feeder", Panelsdk),
+	DescentEngineStartPyros("Descent-Engine-Start-Pyros", Panelsdk),
+	DescentEngineStartPyrosFeeder("Descent-Engine-Start-Pyros-Feeder", Panelsdk),
+	DescentEngineOnPyros("Descent-Engine-On-Pyros", Panelsdk),
+	DescentEngineOnPyrosFeeder("Descent-Engine-On-Pyros-Feeder", Panelsdk),
+	DescentPropIsolPyros("Descent-Prop-Isol-Pyros", Panelsdk),
+	DescentPropIsolPyrosFeeder("Descent-Prop-Isol-Pyros-Feeder", Panelsdk),
+	AscentHeliumIsol1Pyros("Ascent-Helium-Isol1-Pyros", Panelsdk),
+	AscentHeliumIsol1PyrosFeeder("Ascent-Helium-Isol1-Pyros-Feeder", Panelsdk),
+	AscentHeliumIsol2Pyros("Ascent-Helium-Isol2-Pyros", Panelsdk),
+	AscentHeliumIsol2PyrosFeeder("Ascent-Helium-Isol2-Pyros-Feeder", Panelsdk),
+	AscentOxidCompValvePyros("Ascent-Oxid-Comp-Valve-Pyros", Panelsdk),
+	AscentOxidCompValvePyrosFeeder("Ascent-Oxid-Comp-Valve-Pyros-Feeder", Panelsdk),
+	AscentFuelCompValvePyros("Ascent-Fuel-Comp-Valve-Pyros", Panelsdk),
+	AscentFuelCompValvePyrosFeeder("Ascent-Fuel-Comp-Valve-Pyros-Feeder", Panelsdk),
+	RCSHeliumSupplyAPyros("RCS-Helium-Supply-A-Pyros", Panelsdk),
+	RCSHeliumSupplyAPyrosFeeder("RCS-Helium-Supply-A-Pyros-Feeder", Panelsdk),
+	RCSHeliumSupplyBPyros("RCS-Helium-Supply-B-Pyros", Panelsdk),
+	RCSHeliumSupplyBPyrosFeeder("RCS-Helium-Supply-B-Pyros-Feeder", Panelsdk),
+	agc(soundlib, dsky, imu, scdu, tcdu, Panelsdk),
 	CSMToLEMPowerSource("CSMToLEMPower", Panelsdk),
 	ACVoltsAttenuator("AC-Volts-Attenuator", 62.5, 125.0, 20.0, 40.0),
-	EPSDCAmMeter(0, 120.0, 220.0, -50.0),
-	EPSDCVoltMeter(20.0, 40.0, 215.0, -35.0),
-	ComPitchMeter(0.0, 5.0, 220.0, -50.0),
-	ComYawMeter(0.0, 5.0, 220.0, -50.0),
-	Panel12SignalStrengthMeter(0.0, 5.0, 220.0, -50.0),
+	RadarSignalStrengthAttenuator("RadarSignalStrengthAttenuator", 0.0, 5.0, 0.0, 5.0),
 	RadarSignalStrengthMeter(0.0, 5.0, 220.0, -50.0),
 	checkControl(soundlib),
 	MFDToPanelConnector(MainPanel, checkControl),
-	//imucase("LM-IMU-Case",_vector3(0.013, 3.0, 0.03),0.03,0.04),
-	//imuheater("LM-IMU-Heater",1,NULL,150,53,0,326,328,&imucase),
-	imu(agc, Panelsdk),
-	deda(this,soundlib, aea, 015),
-	DPS(th_hover)
+	inertialData(this),
+	imu(agc, Panelsdk, inertialData),
+	scdu(agc, RegOPTX, 0140, 1),
+	tcdu(agc, RegOPTY, 0141, 1),
+	aea(Panelsdk, deda),
+	deda(this,soundlib, aea),
+	mechanicalAccelerometer(inertialData),
+	CWEA(soundlib),
+	DPS(th_hover),
+	DPSPropellant(ph_Dsc, Panelsdk),
+	APSPropellant(ph_Asc, Panelsdk),
+	RCSA(ph_RCSA, Panelsdk, false),
+	RCSB(ph_RCSB, Panelsdk, true),
+	tca1A(2, 5, 8, 3, 5, 3, 7),
+	tca2A(2, 2, 3, 11, 10, 3, 3),
+	tca3A(4, 7, 10, 11, 5, 11, 8),
+	tca4A(4, 5, 6, 11, 2, 11, 4),
+	tca1B(2, 6, 7, 3, 6, 3, 8),
+	tca2B(2, 1, 4, 11, 9, 3, 4),
+	tca3B(4, 8, 9, 11, 6, 11, 7),
+	tca4B(4, 3, 4, 11, 1, 11, 3),
+	MissionTimerDisplay(Panelsdk),
+	EventTimerDisplay(Panelsdk),
+	omni_fwd(_V(0.0, 0.0, 1.0)),
+	omni_aft(_V(0.0, 0.0, -1.0)),
+	ForwardHatch(HatchOpenSound, HatchCloseSound),
+	OverheadHatch(HatchOpenSound, HatchCloseSound),
+	CabinFan(CabinFans),
+	CrewStatus(CrewDeadSound),
+	ecs(Panelsdk),
+	CSMToLEMECSConnector(this),
+	CSMToLEMPowerConnector(this),
+	LEMToSLAConnector(this),
+	CSMToLEMCommandConnector(this),
+	lm_rr_to_csm_connector(this, &RR),
+	lm_vhf_to_csm_csm_connector(this, &VHF),
+	cdi(this),
+	AOTLampFeeder("AOT-Lamp-Feeder", Panelsdk),
+	DescentECAMainFeeder("Descent-ECA-Main-Feeder", Panelsdk),
+	DescentECAContFeeder("Descent-ECA-Cont-Feeder", Panelsdk),
+	AscentECAMainFeeder("Ascent-ECA-Main-Feeder", Panelsdk),
+	AscentECAContFeeder("Ascent-ECA-Cont-Feeder", Panelsdk),
+	vesim(&cbLMVesim, this),
+	lca(Panelsdk),
+	ComponentLights(Panelsdk),
+
+	Failures(this),
+	CueCards(vcidx, this, 25),
+	pCore(gcGetCoreInterface())
 {
 	dllhandle = g_Param.hDLL; // DS20060413 Save for later
 	InitLEMCalled = false;
-	SystemsInitialized = 0;
 
-	// VESSELSOUND initialisation
-	soundlib.InitSoundLib(hObj, SOUND_DIRECTORY);
+	//Mission File
+	InitMissionManagementMemory();
+	pMission = paGetDefaultMission();
 
-	// Force to NULL to avoid stupid VC++ optimization failure
-	int x;
-	for (x = 0; x < N_LEM_VALVES; x++){
-		pLEMValves[x] = NULL;
-		ValveState[x] = FALSE;
-	}
+	// Switch to compatible dock mode
+	SetDockMode(0);
+
+	// Docking port (0)
+	// CSM/LM interface is located at 312.5 inches in LM coordinates
+	// Applying the same shift as for the DPS in lemmesh.cpp this gives: 312.5 in - (254 in - 0.99 m) = 2.4759 m
+	// TBD: Implement that
+	SetLmDockingPort(2.6);
+
+	// Docking port used for LM/SLA connection (1)
+	VECTOR3 dockpos = { 0.0 , -1.0, 0.0 };
+	VECTOR3 dockdir = { 0,-1,0 };
+	VECTOR3 dockrot = { -0.8660254, 0, 0.5 };
+	docksla = CreateDock(dockpos, dockdir, dockrot);
 
 	// Init further down
 	Init();
 }
 
 LEM::~LEM()
-
 {
+	ReleaseSurfaces();
+	ReleaseSurfacesVC();
+
+	ClearMissionManagementMemory();
+
 #ifdef DIRECTSOUNDENABLED
     sevent.Stop();
 	sevent.Done();
 #endif
 
 	// DS20060413 release DirectX stuff
-	if(js_enabled > 0){
+	if (enableVESIM || js_enabled > 0) {
 		// Release joysticks
 		while(js_enabled > 0){
 			js_enabled--;
@@ -253,40 +515,46 @@ LEM::~LEM()
 		dx8ppv = NULL;
 	}
 
+	if (aeaa)
+	{
+		delete aeaa;
+		aeaa = NULL;
+	}
 }
 
 void LEM::Init()
 
 {
-	RCS_Full=true;
-	Eds=true;	
-	toggleRCS =false;
-
 	DebugLineClearTimer = 0;
 
-	ABORT_IND=false;
-
-	bToggleHatch=false;
-	bModeDocked=false;
-	bModeHover=false;
-	HatchOpen=false;
-	bManualSeparate=false;
 	ToggleEva=false;
-	CDREVA_IP=false;
+	EVA_IP[0] = false;
+	EVA_IP[1] = false;
+	hLEVA[0] = hLEVA[1] = NULL;
 	refcount = 0;
-	viewpos = LMVIEW_LMP;
-	startimer=false;
-	ContactOK = false;
+	viewpos = LMVIEW_CDR;
 	stage = 0;
 	status = 0;
+	CDRinPLSS = 0;
+	LMPinPLSS = 0;
 
-	actualFUEL = 0.0;
+	spaceeva = false;
+
+	CMPowerToCDRBusRelayA = false;
+	CMPowerToCDRBusRelayB = false;
+	SLADockingLightPressureSwitchRelay = false;
 
 	InVC = false;
 	InPanel = false;
+	ExtView = false;
 	CheckPanelIdInTimestep = false;
+	RefreshPanelIdInTimestep = false;
 	InFOV = true;
 	SaveFOV = 0;
+	VcInfoActive = false;
+	VcInfoEnabled = false;
+
+	visibilitySize = 31.1; //Tuned so the LM disappears in the CSM optics at 400nm range
 
 	Crewed = true;
 	AutoSlow = false;
@@ -304,20 +572,90 @@ void LEM::Init()
 	ph_RCSA = 0;
 	ph_RCSB = 0;
 
+	for (int i = 0;i < 16;i++)
+	{
+		th_rcs[i] = 0;
+	}
+
+	th_hover[0] = 0;
+
+	// Clobber checklist variables
+	for (int i = 0; i < 16; i++)
+	{
+		Checklist_Variable[i][0] = 0;
+	}
+
+	// Camera jostle.
+	ViewOffsetx = 0;
+	ViewOffsety = 0;
+	ViewOffsetz = 0;
+
+	// VC Free Cam
+	vcFreeCamx = 0;
+	vcFreeCamy = 0;
+	vcFreeCamz = 0;
+	vcFreeCamSpeed = 0.2;
+	vcFreeCamMaxOffset = 0.5;
+
+	// Flashlight
+	flashlight = 0;
+	flashlightColor = { 1,1,1,0 };
+	flashlightColor2 = { 0,0,0,0 };
+	flashlightPos = { 0,0,0 };
+	flashlightDirLocal = { 0,0,1 };
+	flashlightOn = 0;
+
+	//
+	// FloodLights
+	//
+	floodLight_Right = 0;
+	floodLight_Left = 0;
+
+	DPSPropellant.SetVessel(this);
+	APSPropellant.SetVessel(this);
+	RCSA.SetVessel(this);
+	RCSB.SetVessel(this);
+
 	DescentFuelMassKg = 8375.0;
 	AscentFuelMassKg = 2345.0;
+	AscentEmptyMassKg = 2150.0;
+	DescentEmptyMassKg = 2224.0;
 
-	Realism = REALISM_DEFAULT;
 	ApolloNo = 0;
 	Landed = false;
 
-	//
-	// Quickstart Mode settings
-	//
+	// Mesh Indexes
+	ascidx = -1;
+	dscidx = -1;
+	vcidx = -1;
+	windowshadesidx = -1;
+	xpointershadesidx = -1;
+	hLMPointingArrowidx = -1;
+	hLMVCOpticsidx = -1;
+	LMvccuecardsarrowsidx = -1;
 
-	ChecklistAutoSlow = false;
-	ChecklistAutoDisabled = false;
-	OrbiterAttitudeDisabled = false;
+	drogue = NULL;
+	probes = NULL;
+	deflectors = NULL;
+	cask = NULL;
+	cdrmesh = NULL;
+	lmpmesh = NULL;
+	vcmesh = NULL;
+
+	vis = NULL;
+
+	pMCC = NULL;
+
+	aeaa = NULL;
+
+	COASreticlevisible = 0;
+	ViewCueCardArrows = false;
+
+	trackLightPos = _V(0, 0, 0);
+	for (int i = 0;i < 5;i++)
+	{
+		dockingLightsPos[i] = _V(0, 0, 0);
+	}
 
 	//
 	// VAGC Mode settings
@@ -328,12 +666,18 @@ void LEM::Init()
 
 	// DS20160916 Physical parameters updation
 	CurrentFuelWeight = 0;
-	LastFuelWeight = 999999; // Ensure update at first opportunity
+	LastFuelWeight = numeric_limits<double>::infinity(); // Ensure update at first opportunity
+	currentCoG = _V(0, 0, 0);
 
 	LEMToCSMConnector.SetType(CSM_LEM_DOCKING);
 	CSMToLEMPowerConnector.SetType(LEM_CSM_POWER);
+	CSMToLEMECSConnector.SetType(LEM_CSM_ECS);
+	LEMToSLAConnector.SetType(PAYLOAD_SLA_CONNECT);
+	lm_rr_to_csm_connector.SetType(RADAR_RF_SIGNAL);
+	lm_vhf_to_csm_csm_connector.SetType(VHF_RNG);
 
 	LEMToCSMConnector.AddTo(&CSMToLEMPowerConnector);
+	LEMToCSMConnector.AddTo(&CSMToLEMCommandConnector);
 	CSMToLEMPowerSource.SetConnector(&CSMToLEMPowerConnector);
 
 	//
@@ -343,37 +687,7 @@ void LEM::Init()
 	NextFlashUpdate = MINUS_INFINITY;
 	PanelFlashOn = false;
 
-	//
-	// For now we'll turn on the mission timer. We don't yet have a switch to control
-	// it.
-	//
-	// Switch added -- DS20100501
-	//
-
-	// MissionTimerDisplay.SetRunning(true);
-	// MissionTimerDisplay.SetEnabled(true);
-
-	//
-	// And Event Timer.
-	//
-
-	EventTimerDisplay.SetRunning(true);
-	EventTimerDisplay.SetEnabled(true);
-
-	//
-	// Initial sound setup
-	//
-
-	soundlib.SoundOptionOnOff(PLAYCOUNTDOWNWHENTAKEOFF, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINAIRCONDITIONING, FALSE);
-	soundlib.SoundOptionOnOff(DISPLAYTIMER, FALSE);
-	/// \todo Disabled for now because of the LEVA and the descent stage vessel
-	///		  Enable before CSM docking
-	soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-
 	strncpy(AudioLanguage, "English", 64);
-	soundlib.SetLanguage(AudioLanguage);
-	SoundsLoaded = false;
 
 	exhaustTex = oapiRegisterExhaustTexture("ProjectApollo/Exhaust_atrcs");
 
@@ -381,7 +695,17 @@ void LEM::Init()
 	// Register visible connectors.
 	//
 	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &MFDToPanelConnector);
+	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &cdi);
 	RegisterConnector(0, &LEMToCSMConnector);
+	RegisterConnector(0, &CSMToLEMECSConnector);
+	RegisterConnector(1, &LEMToSLAConnector);
+	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &lm_rr_to_csm_connector);
+	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &lm_vhf_to_csm_csm_connector);
+
+	// New keyboard control values
+	for (auto i = 0; i < 6; ++i) {
+		aca_keyboard_deflection[i] = 0.0;
+	}
 
 	// Do this stuff only once
 	if(!InitLEMCalled){
@@ -390,6 +714,9 @@ void LEM::Init()
 		// Panel items
 		fdaiDisabled = false;
 		fdaiSmooth = false;
+
+		InitVCAnimations();
+		pointingArrow.Init(this);
 
 		PanelId = LMPANEL_MAIN;	// default panel
 		InitSwitches();
@@ -400,7 +727,6 @@ void LEM::Init()
 		// Default channel setup.
 		//
 		agc.SetInputChannelBit(030, DescendStageAttached, true);	// Descent stage attached.
-		agc.SetInputChannelBit(030, TempInLimits, true);	// Temperature in limits.
 
 
 		InitLEMCalled = true;
@@ -408,26 +734,28 @@ void LEM::Init()
 }
 
 void LEM::DoFirstTimestep()
-
 {
 	checkControl.linktoVessel(this);
-	// Load sounds in case of dynamic creation, otherwise during clbkLoadStageEx
-	if (!SoundsLoaded) {
-		LoadDefaultSounds();
-	}
 
 #ifdef DIRECTSOUNDENABLED
 	NextEventTime = 0.0;
 #endif
 
-	if (CabinFansActive()) {
-		CabinFans.play(LOOP,255);
+	char VName10[256] = "";
+
+	strcpy(VName10, pMission->GetCDRName().c_str());
+	hLEVA[0] = oapiGetVesselByName(VName10);
+	if (hLEVA[0] == NULL) { //This might be a legacy scenario
+		strcpy(VName10, GetName()); strcat(VName10, "-LEVA-CDR");
+		hLEVA[0] = oapiGetVesselByName(VName10);
 	}
 
-	char VName10[256]="";
-
-	strcpy (VName10, GetName()); strcat (VName10, "-LEVA");
-	hLEVA=oapiGetVesselByName(VName10);
+	strcpy(VName10, pMission->GetLMPName().c_str());
+	hLEVA[1] = oapiGetVesselByName(VName10);
+	if (hLEVA[1] == NULL) { //This might be a legacy scenario
+		strcpy(VName10, GetName()); strcat(VName10, "-LEVA-LMP");
+		hLEVA[1] = oapiGetVesselByName(VName10);
+	}
 }
 
 void LEM::LoadDefaultSounds()
@@ -436,7 +764,7 @@ void LEM::LoadDefaultSounds()
     char buffers[80];
 
 	soundlib.SetLanguage(AudioLanguage);
-	sprintf(buffers, "Apollo%d", agc.GetApolloNo());
+	sprintf(buffers, "Apollo%d", ApolloNo);
     soundlib.SetSoundLibMissionPath(buffers);
 
 	//
@@ -455,171 +783,333 @@ void LEM::LoadDefaultSounds()
 	soundlib.LoadSound(Afire, "des_abort.wav");
 	soundlib.LoadSound(RCSFireSound, RCSFIRE_SOUND, INTERNAL_ONLY);
 	soundlib.LoadSound(RCSSustainSound, RCSSUSTAIN_SOUND, INTERNAL_ONLY);
+	soundlib.LoadSound(HatchOpenSound, HATCHOPEN_SOUND, INTERNAL_ONLY);
+	soundlib.LoadSound(HatchCloseSound, HATCHCLOSE_SOUND, INTERNAL_ONLY);
+	soundlib.LoadSound(GlycolPumpSound, "GlycolPump.wav", INTERNAL_ONLY);
+	soundlib.LoadSound(SuitFanSound, "LMSuitFan.wav", INTERNAL_ONLY);
+	soundlib.LoadSound(CrewDeadSound, CREWDEAD_SOUND);
+	soundlib.LoadSound(EngineS, MAIN_ENGINES_SOUND, INTERNAL_ONLY);
+
+	// Configure sound options where needed
+	SuitFanSound.setFadeTime(5);
+	SuitFanSound.setFrequencyShift(3000, 11025);
+	GlycolPumpSound.setRiseTime(3);
+	GlycolPumpSound.setFadeTime(3);
+	GlycolPumpSound.setFrequencyShift(3000, 11025);
 
 // MODIF X15 manage landing sound
 #ifdef DIRECTSOUNDENABLED
     sevent.LoadMissionLandingSoundArray(soundlib,"sound.csv");
-    sevent.InitDirectSound(soundlib);
+    sevent.InitDirectSound();
 #endif
-	SoundsLoaded = true;
 }
 
-void LEM::AttitudeLaunch1()
+int LEM::clbkConsumeDirectKey(char* kstate)
 {
-	//Original code function by Richard Craig From MErcury Sample by Rob CONLEY
-	// Modification for NASSP specific needs by JL Rocca-Serra
-	VECTOR3 ang_vel;
-	GetAngularVel(ang_vel);// gets current angular velocity for stabilizer and rate control
-// variables to store each component deflection vector	
-	VECTOR3 rollvectorl={0.0,0.0,0.0};
-	VECTOR3 rollvectorr={0.0,0.0,0.0};
-	VECTOR3 pitchvector={0.0,0.0,0.0};
-	VECTOR3 yawvector={0.0,0.0,0.0};
-	VECTOR3 yawvectorm={0.0,0.0,0.0};
-	VECTOR3 pitchvectorm={0.0,0.0,0.0};
-//************************************************************
-// variables to store Manual control levels for each axis
-	double tempP = 0.0;
-	double tempY = 0.0;
-	double tempR = 0.0; 
-//************************************************************
-// Variables to store correction factors for rate control
-	double rollcorrect = 0.0;
-	double yawcorrect= 0.0;
-	double pitchcorrect = 0.0;
-//************************************************************
-// gets manual control levels in each axis, this code copied directly from Rob Conley's Mercury Atlas	
-	if (GMBLswitch){
-		tempP = GetManualControlLevel(THGROUP_ATT_PITCHDOWN, MANCTRL_ANYDEVICE, MANCTRL_ANYMODE) - GetManualControlLevel(THGROUP_ATT_PITCHUP, MANCTRL_ANYDEVICE, MANCTRL_ANYMODE);
-	}
-	if (GMBLswitch){
-		tempR = GetManualControlLevel(THGROUP_ATT_BANKLEFT, MANCTRL_ANYDEVICE, MANCTRL_ANYMODE) - GetManualControlLevel(THGROUP_ATT_BANKRIGHT, MANCTRL_ANYDEVICE, MANCTRL_ANYMODE);
-	}
-	
-	
-	//sprintf (oapiDebugString(), "roll input: %f, roll vel: %f,pitch input: %f, pitch vel: %f", tempR, ang_vel.z,tempP, ang_vel.x);
-	
-//*************************************************************
-//Creates correction factors for rate control in each axis as a function of input level
-// and current angular velocity. Varies from 1 to 0 as angular velocity approaches command level
-// multiplied by maximum rate desired
-	if(tempR != 0.0)	{
-		rollcorrect = (1/(fabs(tempR)*0.175))*((fabs(tempR)*0.175)-fabs(ang_vel.z));
-			if((tempR > 0 && ang_vel.z > 0) || (tempR < 0 && ang_vel.z < 0))	{
-						rollcorrect = 1;
-					}
-	}
-	if(tempP != 0.0)	{
-		pitchcorrect = (1/(fabs(tempP)*0.275))*((fabs(tempP)*0.275)-fabs(ang_vel.x));
-		if((tempP > 0 && ang_vel.x > 0) || (tempP < 0 && ang_vel.x < 0))	{
-						pitchcorrect = 1;
-					}
-	}
-	
-//*************************************************************	
-// Create deflection vectors in each axis
-	pitchvector = _V(0.0,0.0,0.05*tempP*pitchcorrect);
-	pitchvectorm = _V(0.0,0.0,-0.2*tempP*pitchcorrect);
-	yawvector = _V(0.05*tempY*yawcorrect,0.0,0.0);
-	yawvectorm = _V(0.05*tempY*yawcorrect,0.0,0.0);
-	rollvectorl = _V(0.0,0.60*tempR*rollcorrect,0.0);
-	rollvectorr = _V(0.60*tempR*rollcorrect,0.0,0.0);
+	bool camSlow = false;
+	VECTOR3 camDir = _V(0, 0, 0);
+	bool setFreeCam = false;
 
-//*************************************************************
-// create opposite vectors for "gyro stabilization" if command levels are 0
-	if(tempP==0.0 && GMBLswitch) {
-		pitchvectorm=_V(0.0,0.0,-0.8*ang_vel.x*3);
+	if (KEYMOD_SHIFT(kstate)) {
+		camSlow = true;
 	}
-	if(tempR==0.0 && GMBLswitch) {
-		
-		rollvectorr=_V(0.8*ang_vel.z*3,0.0,0.0);
+
+	if (!KEYDOWN(kstate, OAPI_KEY_GRAVE)) {
+		if (KEYDOWN(kstate, OAPI_KEY_LEFT)) {
+			camDir.x = -1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_RIGHT)) {
+			camDir.x = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_UP)) {
+			camDir.y = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_DOWN)) {
+			camDir.y = -1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_INSERT)) {
+			camDir.z = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_DELETE)) {
+			camDir.z = -1;
+			setFreeCam = true;
+		}
 	}
-	
-//**************************************************************	
-// Sets thrust vectors by simply adding up all the axis deflection vectors and the 
-// "neutral" default vector
-	SetThrusterDir(th_hover[0],pitchvectorm+rollvectorr+_V( 0,1,0));//4
-	SetThrusterDir(th_hover[1],pitchvectorm+rollvectorr+_V( 0,1,0));
+	else {
+		if (KEYDOWN(kstate, OAPI_KEY_UP)) {
+			camDir.z = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_DOWN)) {
+			camDir.z = -1;
+			setFreeCam = true;
+		}
+	}
 
-//	sprintf (oapiDebugString(), "pitch vector: %f, roll vel: %f", tempP, ang_vel.z);
+	if ((!KEYMOD_CONTROL(kstate)) && (!KEYMOD_ALT(kstate))) {
+		if ((oapiCockpitMode() == COCKPIT_VIRTUAL) && (oapiCameraMode() == CAM_COCKPIT)) {
+			if (setFreeCam == true) {
+				VCFreeCam(camDir, camSlow);
+			}
+			//return 1;
+		}
+	}
 
+	// Override attitude controls, but only if that wouldn't interfere with our DSKY/DEDA shortcuts.
+	// I'm using the Orbiter thruster group enum for this but the attitude thruster group
+	// starts at a non-zero value. So I subtract the first enum from each entry
+	// to get a zero-based index.
+	// Only override these keys if the user is holding no modifier keys, Alt only, or Ctrl + Alt.
+	if (GetAttitudeMode() == ATTITUDEMODE::ATTMODE_ROT && !(KEYMOD_CONTROL(kstate) && !KEYMOD_ALT(kstate)) && !KEYMOD_SHIFT(kstate)) {
+		// Possible deflection amounts are:
+		// No key modifiers: 11.5° (max proportional rate, but not hardover)
+		// Alt: 13° (full deflection, triggering hardover switches)
+		// Ctrl + Alt: 0.75° (triggering out-of-detent switches, but not commanding thrust)
+		double deflectionDegrees = KEYMOD_ALT(kstate) ? KEYMOD_CONTROL(kstate) ? 0.75 : 13.0 : 11.5;
+		double deflectionPercent = deflectionDegrees / 13.0;
+
+		aca_keyboard_deflection[THGROUP_ATT_PITCHUP - THGROUP_ATT_PITCHUP] = 
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD2) ? deflectionPercent : 0.0;
+		aca_keyboard_deflection[THGROUP_ATT_PITCHDOWN - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD8) ? deflectionPercent : 0.0;
+		aca_keyboard_deflection[THGROUP_ATT_BANKLEFT - THGROUP_ATT_PITCHUP] = 
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD4) ? deflectionPercent : 0.0;
+		aca_keyboard_deflection[THGROUP_ATT_BANKRIGHT - THGROUP_ATT_PITCHUP] = 
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD6) ? deflectionPercent : 0.0;
+		aca_keyboard_deflection[THGROUP_ATT_YAWLEFT - THGROUP_ATT_PITCHUP] = 
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD1) ? deflectionPercent : 0.0;
+		aca_keyboard_deflection[THGROUP_ATT_YAWRIGHT - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD3) ? deflectionPercent : 0.0;
+
+		// Prevent Orbiter from acting upon the attitude control keys
+		RESETKEY(kstate, OAPI_KEY_NUMPAD2);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD8);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD4);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD6);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD1);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD3);
+	}
+
+	return 0;
 }
 
 int LEM::clbkConsumeBufferedKey(DWORD key, bool down, char *keystate) {
 
-	// rewrote to get key events rather than monitor key state - LazyD
+	if (enableVESIM) vesim.clbkConsumeBufferedKey(key, down, keystate);
+
+	// Help key for CueCard Arrows
+	if (KEYMOD_LCONTROL(keystate)) {
+		if (down) {
+			switch (key) {
+			case OAPI_KEY_H:
+				if (InVC && oapiCameraInternal())
+				{
+					if (ViewCueCardArrows == true) {
+						ViewCueCardArrows = false;
+					}
+					else {
+						ViewCueCardArrows = true;
+					}
+					return 1;
+				}
+			}
+		}
+	}
 
 	// DS20060404 Allow keys to control DSKY like in the CM
-	if (KEYMOD_SHIFT(keystate)){
+	if (KEYMOD_SHIFT(keystate) && !KEYMOD_CONTROL(keystate) && !KEYMOD_ALT(keystate)) {
 		// Do DSKY stuff
-		if(down){
-			switch(key){
-				case OAPI_KEY_PRIOR:
-					dsky.ResetPressed();
-					break;
-				case OAPI_KEY_NEXT:
-					dsky.KeyRel();
-					break;
-				case OAPI_KEY_NUMPADENTER:
-					dsky.EnterPressed();
-					break;
-				case OAPI_KEY_DIVIDE:
-					dsky.VerbPressed();
-					break;
-				case OAPI_KEY_MULTIPLY:
-					dsky.NounPressed();
-					break;
-				case OAPI_KEY_ADD:
-					dsky.PlusPressed();
-					break;
-				case OAPI_KEY_SUBTRACT:
-					dsky.MinusPressed();
-					break;
-				case OAPI_KEY_DECIMAL:
-					dsky.ProgPressed();
-					break;
-				case OAPI_KEY_NUMPAD1:
-					dsky.NumberPressed(1);
-					break;
-				case OAPI_KEY_NUMPAD2:
-					dsky.NumberPressed(2);
-					break;
-				case OAPI_KEY_NUMPAD3:
-					dsky.NumberPressed(3);
-					break;
-				case OAPI_KEY_NUMPAD4:
-					dsky.NumberPressed(4);
-					break;
-				case OAPI_KEY_NUMPAD5:
-					dsky.NumberPressed(5);
-					break;
-				case OAPI_KEY_NUMPAD6:
-					dsky.NumberPressed(6);
-					break;
-				case OAPI_KEY_NUMPAD7:
-					dsky.NumberPressed(7);
-					break;
-				case OAPI_KEY_NUMPAD8:
-					dsky.NumberPressed(8);
-					break;
-				case OAPI_KEY_NUMPAD9:
-					dsky.NumberPressed(9);
-					break;
-				case OAPI_KEY_NUMPAD0:
-					dsky.NumberPressed(0);
-					break;
-				
-			}
-		}else{
-			// KEY UP
-			switch(key){
-				case OAPI_KEY_DECIMAL:
-					dsky.ProgReleased();
-					break;
+		DSKYPushSwitch* dskyKeyChanged = nullptr;
+		switch (key) {
+			case OAPI_KEY_DECIMAL:
+				dskyKeyChanged = &DskySwitchClear;
+				break;
+			case OAPI_KEY_PRIOR:
+				dskyKeyChanged = &DskySwitchReset;
+				break;
+			case OAPI_KEY_HOME:
+				dskyKeyChanged = &DskySwitchKeyRel;
+				break;
+			case OAPI_KEY_NUMPADENTER:
+				dskyKeyChanged = &DskySwitchEnter;
+				break;
+			case OAPI_KEY_DIVIDE:
+				dskyKeyChanged = &DskySwitchVerb;
+				break;
+			case OAPI_KEY_MULTIPLY:
+				dskyKeyChanged = &DskySwitchNoun;
+				break;
+			case OAPI_KEY_ADD:
+				dskyKeyChanged = &DskySwitchPlus;
+				break;
+			case OAPI_KEY_SUBTRACT:
+				dskyKeyChanged = &DskySwitchMinus;
+				break;
+			case OAPI_KEY_END:
+				dskyKeyChanged = &DskySwitchProceed;
+				break;
+			case OAPI_KEY_NUMPAD1:
+				dskyKeyChanged = &DskySwitchOne;
+				break;
+			case OAPI_KEY_NUMPAD2:
+				dskyKeyChanged = &DskySwitchTwo;
+				break;
+			case OAPI_KEY_NUMPAD3:
+				dskyKeyChanged = &DskySwitchThree;
+				break;
+			case OAPI_KEY_NUMPAD4:
+				dskyKeyChanged = &DskySwitchFour;
+				break;
+			case OAPI_KEY_NUMPAD5:
+				dskyKeyChanged = &DskySwitchFive;
+				break;
+			case OAPI_KEY_NUMPAD6:
+				dskyKeyChanged = &DskySwitchSix;
+				break;
+			case OAPI_KEY_NUMPAD7:
+				dskyKeyChanged = &DskySwitchSeven;
+				break;
+			case OAPI_KEY_NUMPAD8:
+				dskyKeyChanged = &DskySwitchEight;
+				break;
+			case OAPI_KEY_NUMPAD9:
+				dskyKeyChanged = &DskySwitchNine;
+				break;
+			case OAPI_KEY_NUMPAD0:
+				dskyKeyChanged = &DskySwitchZero;
+				break;
+		}
 
+		// Direction-specific code, handle DSKY key presses if any.
+		if (down) {
+			// KEY DOWN
+			if (dskyKeyChanged != nullptr) {
+				dskyKeyChanged->SetHeld(true);
+				dskyKeyChanged->SetState(PUSHBUTTON_PUSHED);
+			}
+		} else {
+			// KEY UP
+			if (dskyKeyChanged != nullptr) {
+				// Doing SwitchTo instead of SetState prevents a second click on key up.
+				dskyKeyChanged->SetHeld(false);
+				dskyKeyChanged->SwitchTo(PUSHBUTTON_UNPUSHED);
 			}
 		}
 		return 0;
+	}
+
+	if (KEYMOD_CONTROL(keystate) && !KEYMOD_ALT(keystate) && !KEYMOD_SHIFT(keystate)) {
+		// Do DEDA stuff
+		DEDAPushSwitch* dedaKeyChanged = nullptr;
+		switch (key) {
+			case OAPI_KEY_DECIMAL:
+				dedaKeyChanged = &DedaSwitchClear;
+				break;
+			case OAPI_KEY_NUMPADENTER:
+				dedaKeyChanged = &DedaSwitchEnter;
+				break;
+			case OAPI_KEY_PRIOR:
+				dedaKeyChanged = &DedaSwitchHold;
+				break;
+			case OAPI_KEY_MULTIPLY:
+				dedaKeyChanged = &DedaSwitchReadOut;
+				break;
+			case OAPI_KEY_ADD:
+				dedaKeyChanged = &DedaSwitchPlus;
+				break;
+			case OAPI_KEY_SUBTRACT:
+				dedaKeyChanged = &DedaSwitchMinus;
+				break;
+			case OAPI_KEY_NUMPAD1:
+				dedaKeyChanged = &DedaSwitchOne;
+				break;
+			case OAPI_KEY_NUMPAD2:
+				dedaKeyChanged = &DedaSwitchTwo;
+				break;
+			case OAPI_KEY_NUMPAD3:
+				dedaKeyChanged = &DedaSwitchThree;
+				break;
+			case OAPI_KEY_NUMPAD4:
+				dedaKeyChanged = &DedaSwitchFour;
+				break;
+			case OAPI_KEY_NUMPAD5:
+				dedaKeyChanged = &DedaSwitchFive;
+				break;
+			case OAPI_KEY_NUMPAD6:
+				dedaKeyChanged = &DedaSwitchSix;
+				break;
+			case OAPI_KEY_NUMPAD7:
+				dedaKeyChanged = &DedaSwitchSeven;
+				break;
+			case OAPI_KEY_NUMPAD8:
+				dedaKeyChanged = &DedaSwitchEight;
+				break;
+			case OAPI_KEY_NUMPAD9:
+				dedaKeyChanged = &DedaSwitchNine;
+				break;
+			case OAPI_KEY_NUMPAD0:
+				dedaKeyChanged = &DedaSwitchZero;
+				break;
+			case OAPI_KEY_D:
+				// Orbiter undocking messes with our undocking system. We consume the keybind here to block it.
+				// This won't work if the user has changed this keybind. Unfortunately Orbiter does not export the keymap through the API (yet). :(
+				return 1;
+		}
+
+		// Direction-specific code, handle DEDA key presses if any.
+		if (down) {
+			// KEY DOWN
+			if (dedaKeyChanged != nullptr) {
+				dedaKeyChanged->SetHeld(true);
+				dedaKeyChanged->SetState(PUSHBUTTON_PUSHED);
+			}
+		} else {
+			// KEY UP
+			if (dedaKeyChanged != nullptr) {
+				// Doing SwitchTo instead of SetState prevents a second click on key up.
+				dedaKeyChanged->SetHeld(false);
+				dedaKeyChanged->SwitchTo(PUSHBUTTON_UNPUSHED);
+			}
+		}
+		return 0;
+	}
+
+	if (!KEYMOD_SHIFT(keystate) && KEYMOD_CONTROL(keystate) && KEYMOD_ALT(keystate))
+	{
+		if (down) {
+			switch (key) {
+			case OAPI_KEY_S:
+				QuicksaveScenario();
+				break;
+			}
+		}
+		return 0;
+	}
+
+	if (!KEYMOD_SHIFT(keystate) && !KEYMOD_CONTROL(keystate) && KEYMOD_ALT(keystate))
+	{
+		if (down) {
+			switch (key) {
+			case OAPI_KEY_O:
+				ORDEALSlewSwitch.SwitchTo(THREEPOSSWITCH_UP, true);
+				break;
+			case OAPI_KEY_L:
+				ORDEALSlewSwitch.SwitchTo(THREEPOSSWITCH_DOWN, true);
+				break;
+			}
+		} else {
+			switch (key) {
+			case OAPI_KEY_O:
+			case OAPI_KEY_L:
+				ORDEALSlewSwitch.SwitchTo(THREEPOSSWITCH_CENTER, true);
+				break;
+			}
+		}
 	}
 
 	if (down){
@@ -633,34 +1123,51 @@ int LEM::clbkConsumeBufferedKey(DWORD key, bool down, char *keystate) {
 			// 286.48 300 (L)
 
 			case OAPI_KEY_A:
-				optics.OpticsShaft++;
-				if(optics.OpticsShaft > 5){
-					optics.OpticsShaft = 0; // Clobber
+				optics.OpticsShaft--;
+				if (optics.OpticsShaft < 0) {
+					optics.OpticsShaft = 5; // Clobber
+				}
+				//Load panel to trigger change of the default camera direction
+				if (PanelId == LMPANEL_AOTZOOM)
+				{
+					oapiSetPanel(LMPANEL_AOTZOOM);
 				}
 				break;
 
 			case OAPI_KEY_D:
-				optics.OpticsShaft--;
-				if (optics.OpticsShaft < 0){
-					optics.OpticsShaft = 5; // Clobber
+				optics.OpticsShaft++;
+				if (optics.OpticsShaft > 5) {
+					optics.OpticsShaft = 0; // Clobber
+				}
+				//Load panel to trigger change of the default camera direction
+				if (PanelId == LMPANEL_AOTZOOM)
+				{
+					oapiSetPanel(LMPANEL_AOTZOOM);
 				}
 				break;
 
 			case OAPI_KEY_W:
-				optics.ReticleMoved = 0.52;  //Fast Rate (about 30 deg/sec)
+				if (AOTReticleDetent.GetState() == 0)
+				{
+					optics.ReticleMoved = 0.52;  //Fast Rate (about 30 deg/sec)
 
-				if (KEYMOD_ALT(keystate)) {
-					optics.ReticleMoved = 0.01;  //Slow Rate (about 0.5 deg/sec)
+					if (KEYMOD_ALT(keystate)) {
+						optics.ReticleMoved = 0.01;  //Slow Rate (about 0.5 deg/sec)
+					}
 				}
 				break;
 
 			case OAPI_KEY_S:
-				optics.ReticleMoved = -0.52;  //Fast Rate (about 30 deg/sec)
+				if (AOTReticleDetent.GetState() == 0)
+				{
+					optics.ReticleMoved = -0.52;  //Fast Rate (about 30 deg/sec)
 
-				if (KEYMOD_ALT(keystate)) {
-					optics.ReticleMoved = -0.01;  //Slow Rate (about 0.5 deg/sec)
+					if (KEYMOD_ALT(keystate)) {
+						optics.ReticleMoved = -0.01;  //Slow Rate (about 0.5 deg/sec)
+					}
 				}
 				break;
+
 			case OAPI_KEY_Q:
 				agc.SetInputChannelBit(016, MarkX, 1);  // Mark X
 				break;
@@ -688,6 +1195,24 @@ int LEM::clbkConsumeBufferedKey(DWORD key, bool down, char *keystate) {
 				ttca_throttle_vel = -1;
 				break;
 
+			case OAPI_KEY_K:
+				//Mode Control PGNS - cycle between Auto & Att Hold
+				if (ModeControlPGNSSwitch.GetState() < 2) {
+					ModeControlPGNSSwitch.SetState(2);
+				} else {
+					ModeControlPGNSSwitch.SetState(1);
+				}
+				break;
+
+			case OAPI_KEY_M:
+				//Throttle Control - cycle between Auto & Man
+				if (THRContSwitch.GetState() < 1) {
+					THRContSwitch.SetState(1);
+				} else {
+					THRContSwitch.SetState(0);
+				}
+				break;
+
 		}
 	}else{
 		switch(key){
@@ -707,10 +1232,12 @@ int LEM::clbkConsumeBufferedKey(DWORD key, bool down, char *keystate) {
 			case OAPI_KEY_MINUS:
 				//increase descent rate
 				agc.SetInputChannelBit(016, DescendMinus, 0);
+				Sclick.play();
 				break;
 			case OAPI_KEY_EQUALS:
 				//decrease descent rate
 				agc.SetInputChannelBit(016, DescendPlus, 0);
+				Sclick.play();
 				break;
 
 			case OAPI_KEY_NUMPAD0:
@@ -723,34 +1250,60 @@ int LEM::clbkConsumeBufferedKey(DWORD key, bool down, char *keystate) {
 
 	}
 
-	if (KEYMOD_SHIFT(keystate) || KEYMOD_CONTROL(keystate) || !down) {
+	if ((down) && (key == OAPI_KEY_F)) {
+		ToggleFlashlight();
+	}
+	//No Shift or Ctrl processing below here
+	if (KEYMOD_SHIFT(keystate) || KEYMOD_CONTROL(keystate)) {
 		return 0; 
+	}
+	//Engine Start Button
+	if (key == OAPI_KEY_ADD)
+	{
+		if (down)
+		{
+			ManualEngineStart.SetHeld(true);
+			ManualEngineStart.SetState(PUSHBUTTON_PUSHED);
+		}
+		else
+		{
+			// Doing SwitchTo instead of SetState prevents a second click on key up.
+			ManualEngineStart.SetHeld(false);
+			ManualEngineStart.SwitchTo(PUSHBUTTON_UNPUSHED);
+		}
+		return 1;
+	}
+
+	//No key releases below here
+	if (!down)
+	{
+		return 0;
+	}
+
+	// MCC CAPCOM interface key handling                                                                                                
+	if (down && !KEYMOD_SHIFT(keystate)) {
+		switch (key) {
+		case OAPI_KEY_TAB:
+		case OAPI_KEY_1:
+		case OAPI_KEY_2:
+		case OAPI_KEY_3:
+		case OAPI_KEY_4:
+		case OAPI_KEY_5:
+		case OAPI_KEY_6:
+		case OAPI_KEY_7:
+		case OAPI_KEY_8:
+		case OAPI_KEY_9:
+		case OAPI_KEY_0:
+			if (pMCC != NULL)
+				pMCC->keyDown(key);
+			break;
+		}
 	}
 
 	switch (key) {
 
-	case OAPI_KEY_K:
-		bToggleHatch = true;
-		return 1;
-
 	case OAPI_KEY_E:
-		if (!Realism) {
-			ToggleEva = true;
-			return 1;
-		}
-		else {
-			return 0;
-		}
-
-	case OAPI_KEY_6:
-		viewpos = LMVIEW_CDR;
-		SetView();
-		return 1;
-
-	case OAPI_KEY_7:
-		viewpos = LMVIEW_LMP;
-		SetView();
-		return 1;
+		return 0;
 
 	//
 	// Used by P64
@@ -799,19 +1352,46 @@ int LEM::clbkConsumeBufferedKey(DWORD key, bool down, char *keystate) {
 	// Engine start and stop
 	//
 
-	case OAPI_KEY_ADD:
-		//Engine Start Button
-		ManualEngineStart.Push();
-		ButtonClick();
-		return 1;
 	case OAPI_KEY_SUBTRACT:
 		//Engine Stop Button
-		ManualEngineStop.Push();
+		CDRManualEngineStop.Push();
 		ButtonClick();
 		return 1;
 	}
 
 	return 0;
+}
+
+void LEM::DoMeshAnimation(AnimState &state, UINT &anim, double speed, double simdt)
+{
+	if (state.Moving()) {
+		state.Move(simdt / speed);
+		SetAnimation(anim, state.pos);
+	}
+}
+
+void LEM::SetAnimations(double simdt) {
+	//
+	//EVA Antenna
+	//
+	VHF.SetAnimation(EvaAntennaHandle.GetAnimState());
+
+	if (AOTReticleDetent.GetState() == 0) AOT_ReticleKnobState.action = AnimState::CLOSING;
+	else AOT_ReticleKnobState.action = AnimState::OPENING;
+	DoMeshAnimation(AOT_ReticleKnobState, AOT_ReticleKnobAnimTrans, 0.1, simdt);
+
+	// Optics Shift Selector Animation
+	double targetPos = optics.OpticsShaft * (1.0 / 6.0);
+	double diff = fmod(targetPos - AOT_ShaftSelectorRotState.pos + 1.5, 1.0) - 0.5;
+	if (abs(diff) > 0.001) {
+		double maxStep = simdt * 2.0;
+		double actualStep = (maxStep > abs(diff)) ? diff : (diff > 0 ? maxStep : -maxStep);
+		AOT_ShaftSelectorRotState.pos += actualStep;
+		AOT_ShaftSelectorRotState.pos = fmod(AOT_ShaftSelectorRotState.pos + 1.0, 1.0);
+	} else {
+		AOT_ShaftSelectorRotState.pos = targetPos;
+	}
+	SetAnimation(AOT_ShaftSelectorAnimRot, AOT_ShaftSelectorRotState.pos);
 }
 
 //
@@ -820,22 +1400,51 @@ int LEM::clbkConsumeBufferedKey(DWORD key, bool down, char *keystate) {
 
 void LEM::clbkPreStep (double simt, double simdt, double mjd) {
 
+	SetAnimations(simdt);
+
 	if (CheckPanelIdInTimestep) {
 		oapiSetPanel(PanelId);
 		CheckPanelIdInTimestep = false;
 	}
-}
 
+	if (RefreshPanelIdInTimestep && oapiCameraInternal()) {
+		oapiSetPanel(PanelId);
+		RefreshPanelIdInTimestep = false;
+	}
 
-void LEM::clbkPostStep(double simt, double simdt, double mjd)
-
-{
 	if (FirstTimestep)
 	{
 		DoFirstTimestep();
 		FirstTimestep = false;
-		return;
 	}
+
+	// Prevent Orbiter navmodes from doing stuff
+	if (GetNavmodeState(NAVMODE_HOLDALT))
+	{
+		DeactivateNavmode(NAVMODE_HOLDALT);
+	}
+
+	//
+	// Internal/External view check
+	//
+
+	if (!ExtView && !oapiCameraInternal()) {
+		ExtView = true;
+		SetLMMeshVis();
+		if (!InFOV) oapiCameraSetAperture(SaveFOV);
+	}
+
+	if (ExtView && oapiCameraInternal()) {
+		ExtView = false;
+		SetLMMeshVis();
+		SetView();
+	}
+
+	//
+	// Update mission time.
+	//
+
+	MissionTime += simdt;
 
 	//
 	// Panel flash counter.
@@ -846,235 +1455,214 @@ void LEM::clbkPostStep(double simt, double simdt, double mjd)
 		NextFlashUpdate = MissionTime + 0.25;
 	}
 
+	SystemsTimestep(MissionTime, simdt);
+
+	// RCS propellant pressurization
+	// Descent Propellant Tank Prepressurization (ambient helium)
+	// Descent Propellant Tank Prepressurization (supercritical helium)
+	// Descent Propellant Tank Venting
+	// Ascent Propellant Tank Pressurization
+	if (status < 2) {
+		if ((StagingBoltsPyros.Blown() || StagingNutsPyros.Blown()) && CableCuttingPyros.Blown() && eds.GetDeadface()) {
+			AbortFire();
+			// Stage
+			SeparateStage(stage);
+		}
+	}
+
+	// Delete LM/SLA docking port at LM extraction from SIVB
+	if (docksla && !DockingStatus(1)) {
+		DelDock(docksla);
+		docksla = NULL;
+	}
+
+	// Debug string for displaying descent flight info from VC view
+	if (VcInfoEnabled && !Landed && GetAltitude(ALTMODE_GROUND) < 10000.0 && EngineArmSwitch.GetState() == 0 && oapiCockpitMode() == COCKPIT_VIRTUAL && viewpos == LMVIEW_LPD) {
+
+		char pgnssw[32];
+		char thrsw[32];
+		char fwddir[32];
+		char latdir[32];
+
+		if (ModeControlPGNSSwitch.GetState() == 2) {
+			sprintf(pgnssw, "AUTO");
+		}
+		else if (ModeControlPGNSSwitch.GetState() == 1) {
+			sprintf(pgnssw, "ATT HOLD");
+		}
+		else {
+			sprintf(pgnssw, "OFF");
+		}
+
+		if (THRContSwitch.GetState() == 1) {
+			sprintf(thrsw, "AUTO");
+		}
+		else {
+			sprintf(thrsw, "MAN");
+		}
+
+		if (crossPointerLeft.GetFwdVel() > 0) {
+			sprintf(fwddir, "FWD");
+		}
+		else if (crossPointerLeft.GetFwdVel() < 0) {
+			sprintf(fwddir, "AFT");
+		}
+		else {
+			sprintf(fwddir, "");
+		}
+
+		if (crossPointerLeft.GetLatVel() > 0) {
+			sprintf(latdir, "R");
+		}
+		else if (crossPointerLeft.GetFwdVel() < 0) {
+			sprintf(latdir, "L");
+		}
+		else {
+			sprintf(latdir, "");
+		}
+
+		sprintf(oapiDebugString(), "PROG %s | V%s N%s | R1 %s | R2 %s | R3 %s | Alt: %.0lf ft | Alt Rt: %.1lf ft/s | Fwd Vel: %.1lf ft/s %s | Lat Vel: %.1lf ft/s %s | PGNS Mode Cont: %s | Throt: %s | Fuel: %.0lf %% |", dsky.GetProg(),
+			dsky.GetVerb(), dsky.GetNoun(), dsky.GetR1(), dsky.GetR2(), dsky.GetR3(), RadarTape.GetTapeAltitude(), RadarTape.GetTapeAltitudeRate(),
+			crossPointerLeft.GetFwdVel(), fwddir, crossPointerLeft.GetLatVel(), latdir,
+			pgnssw, thrsw, DPSFuelPercentMeter.QueryValue() * 100);
+		if (!VcInfoActive) VcInfoActive = true;
+
+	} else {
+		if (VcInfoActive) {
+			sprintf(oapiDebugString(), "");
+			VcInfoActive = false;
+		}
+	}
+
+	if (oapiGetFocusObject() == GetHandle()) {
+		dsky.SendNetworkPacketDSKY();
+	}
+
+	if ((oapiGetFocusObject() == GetHandle()) && (oapiCockpitMode() == COCKPIT_VIRTUAL) && (oapiCameraMode() == CAM_COCKPIT)) {
+		//We have focus on this vessel, and are in the VC
+		MoveFlashlight();
+	}
+
+	if (spaceeva)UpdateSpaceEVA(); //if lmp eva active (vessel created), enables EVA Timestep
+
+	// Autosave (checks focus internally, reads config from file)
+	NASSPAutosave::Update(GetHandle(), GetName(), pMission->GetMissionName().c_str(), MissionTime);
+}
+
+
+void LEM::clbkPostStep(double simt, double simdt, double mjd)
+{
+	// Simulate the dust kicked up near
+	// the lunar surface
+	double vsAlt = GetAltitude(ALTMODE_GROUND);
+	if (th_hover[0])
+	{
+		double dustlvl = min(1.0, max(0.0, GetThrusterLevel(th_hover[0]))*(-(vsAlt - 2.0) / 15.0 + 1.0));
+
+		if (stage < 2 && thg_dust) {
+			if (vsAlt < 15.0) {
+				SetThrusterGroupLevel(thg_dust, dustlvl);
+			}
+			else {
+				SetThrusterGroupLevel(thg_dust, 0);
+			}
+		}
+	}
+
+	inertialData.Timestep(simdt);
+
+	// Update VC animations
+	MainPanelVC.OnPostStep(simt, simdt, mjd);
+
+	//
+	// Camera jostle.
+	//
+
+	ViewOffsetx *= 0.95;
+	ViewOffsety *= 0.95;
+	ViewOffsetz *= 0.95;
+
+	if (th_hover[0] && !ExtView)
+	{
+		if ((GetThrusterLevel(th_hover[0]) > 0) && InVC)
+		{
+			double amt = max(0.02, GetThrusterLevel(th_hover[0]) / 20);
+			JostleViewpoint(amt);
+		}
+	}
+
 	//
 	// If we switch focus to the astronaut immediately after creation, Orbitersound doesn't
 	// play any sounds, or plays LEM sounds rather than astronauts sounds. We need to delay
 	// the focus switch a few timesteps to allow it to initialise properly in the background.
 	//
 
-	if (SwitchFocusToLeva > 0 && hLEVA) {
+	if (SwitchFocusToLeva > 0 && hLEVA[0]) {
 		SwitchFocusToLeva--;
 		if (!SwitchFocusToLeva) {
-			oapiSetFocusObject(hLEVA);
+			oapiSetFocusObject(hLEVA[0]);
 		}
 	}
-	
-	VECTOR3 RVEL = _V(0.0,0.0,0.0);
-	GetRelativeVel(GetGravityRef(),RVEL);
-
-	double deltat = oapiGetSimStep();
-
-	MissionTime = MissionTime + deltat;
-	SystemsTimestep(MissionTime, deltat);
+	if (SwitchFocusToLeva < 0 && hLEVA[1]) {
+		SwitchFocusToLeva++;
+		if (!SwitchFocusToLeva) {
+			oapiSetFocusObject(hLEVA[1]);
+		}
+	}
 
 	// DS20160916 Physical parameters updation
-	CurrentFuelWeight = 0;
-	if (ph_Asc != NULL) { CurrentFuelWeight += GetPropellantMass(ph_Asc); }
-	if (ph_Dsc != NULL) { CurrentFuelWeight += GetPropellantMass(ph_Dsc); }
-	if (ph_RCSA != NULL) { CurrentFuelWeight += GetPropellantMass(ph_RCSA); }
-	if (ph_RCSB != NULL) { CurrentFuelWeight += GetPropellantMass(ph_RCSB); }
-	// If the weight has changed by more than this value, update things.
-	// The value is to be adjusted such that the updates are not too frequent (impacting framerate)
-	//   but are sufficiently fine to keep the LGC happy.
-	if ((LastFuelWeight - CurrentFuelWeight) > 5) {
-		// Update physical parameters
-		// Use SetPMI, ShiftCentreOfMass, etc.
-		// All done!
-		LastFuelWeight = CurrentFuelWeight;
-	}
-
-	actualVEL = (sqrt(RVEL.x *RVEL.x + RVEL.y * RVEL.y + RVEL.z * RVEL.z)/1000*3600);
-	actualALT = GetAltitude() ;
-	if (actualALT < 1470){
-		actualVEL = actualVEL-1470+actualALT;
-	}
-	if (GroundContact()){
-	actualVEL =0;
-	}
-	if (status !=0 && Sswitch2){
-				bManualSeparate = true;
-	}
-	actualFUEL = GetFuelMass()/GetMaxFuelMass()*100;	
-	double dTime,aSpeed,DV,aALT,DVV,DVA;//aVAcc;aHAcc;ALTN1;SPEEDN1;aTime aVSpeed;
-		aSpeed = actualVEL/3600*1000;
-		aALT=actualALT;
-		dTime=simt-aTime;
-		if(dTime > 0.1){
-			DV= aSpeed - SPEEDN1;
-			aHAcc= (DV / dTime);
-			DVV = aALT - ALTN1;
-			aVSpeed = DVV / dTime;
-			DVA = aVSpeed- VSPEEDN1;
-			
-
-			aVAcc=(DVA/ dTime);
-			aTime = simt;
-			VSPEEDN1 = aVSpeed;
-			ALTN1 = aALT;
-			SPEEDN1= aSpeed;
-		}
-	//AttitudeLaunch1();
-	if( toggleRCS){
-			if(P44switch){
-			SetAttitudeMode(2);
-			toggleRCS =false;
-			}
-			else if (!P44switch){
-			SetAttitudeMode(1);
-			toggleRCS =false;
-			}
-		}
-		if (GetAttitudeMode()==1){
-		P44switch=false;
-		}
-		else if (GetAttitudeMode()==2 ){
-		P44switch=true;
-		}
-	if(Sswitch1){
-		Sswitch1=false;
-		Undock(0);
-		}
+	UpdateMassAndCoG();
 
 	//
-	// Play RCS sound in case of Orbiter's attitude control is disabled
+	// Play engine sound in case of Orbiter's attitude control is disabled
 	//
 
-	RCSSoundTimestep();
+	EngineSoundTimestep();
 
-	if (stage == 0)	{
-		if (EngineArmSwitch.IsDown()) { //  && !DESHE1switch && !DESHE2switch && ED1switch && ED2switch && ED5switch){
-			SetThrusterResource(th_hover[0], ph_Dsc);
-			SetThrusterResource(th_hover[1], ph_Dsc);
-//TODOX15 is it useful to do it on every step ? surely no
-			agc.SetInputChannelBit(030, EngineArmed, true);
-		} else {
-			SetThrusterResource(th_hover[0], NULL);
-			SetThrusterResource(th_hover[1], NULL);
-//TODOX15
-			agc.SetInputChannelBit(030, EngineArmed, false);
-		}
-		
+	if (stage == 0 || pMission->LMHasLegs() == false)	{
+
 
 	}else if (stage == 1 || stage == 5)	{
 
-		if (EngineArmSwitch.IsDown()) { // && !DESHE1switch && !DESHE2switch && ED1switch && ED2switch && ED5switch){
-			SetThrusterResource(th_hover[0], ph_Dsc);
-			SetThrusterResource(th_hover[1], ph_Dsc);
-// TODOX15
-			agc.SetInputChannelBit(030, EngineArmed, true);
-		} else {
-			SetThrusterResource(th_hover[0], NULL);
-			SetThrusterResource(th_hover[1], NULL);
-//TODOX15	
-			agc.SetInputChannelBit(030, EngineArmed, false);
+		if (EVA_IP[0]) {
+			if(!hLEVA[0]) {
+				ToggleEVA(true);
+			}
 		}
-
-		if (CDREVA_IP) {
-			if(!hLEVA) {
-				ToggleEVA();
+		if (EVA_IP[1]) {
+			if (!hLEVA[1]) {
+				ToggleEVA(false);
 			}
 		}
 
-		if (ToggleEva && GroundContact()){
-			ToggleEVA();
+		if (ToggleEva && GroundContact() && CDRinPLSS > 0 && EVA_IP[0] == false){
+			ToggleEVA(true);
 		}
-		
-		if (bToggleHatch){
-			VESSELSTATUS vs;
-			GetStatus(vs);
-			if (vs.status == 1){
-				//PlayVesselWave(Scontact,NOLOOP,255);
-				//SetLmVesselHoverStage2(vessel);
-			}
-			bToggleHatch=false;
+		if (ToggleEva && GroundContact() && LMPinPLSS > 0 && EVA_IP[1] == false) {
+			ToggleEVA(false);
 		}
+		ToggleEva = false; //Always reset, in case the condition wasn't met
 
-		double vsAlt = papiGetAltitude(this);
-		if (!ContactOK && (GroundContact() || (vsAlt < 1.0))) {
+		double vsAlt = GetAltitude(ALTMODE_GROUND);
+		if (!Landed && (GroundContact() || (vsAlt < 1.0))) {
 
 #ifdef DIRECTSOUNDENABLED
 			if (!sevent.isValid())
 #endif
 				Scontact.play();
 
-			SetEngineLevel(ENGINE_HOVER,0);
-			ContactOK = true;
-
 			SetLmLandedMesh();
 		}
 
-		if (CPswitch && HATCHswitch && EVAswitch && GroundContact()){
-			ToggleEva = true;
-			EVAswitch = false;
-		}
-		//
-		// This does an abort stage if the descent stage runs out of fuel,
-		// probably should start P71
-		//
-		if (GetPropellantMass(ph_Dsc)<=50 && actualALT > 10){
-			AbortStageSwitchLight = true;
-			SeparateStage(stage);
-			SetEngineLevel(ENGINE_HOVER,1);
-			stage = 2;
-			AbortFire();
-			agc.SetInputChannelBit(030, AbortWithAscentStage, true); // Abort with ascent stage.
-		}
-		if (bManualSeparate && !startimer){
-			VESSELSTATUS vs;
-			GetStatus(vs);
-
-			if (vs.status == 1){
-				countdown=simt;
-				LunarAscent.play(NOLOOP,200);
-				startimer=true;
-				//vessel->SetTouchdownPoints (_V(0,-0,10), _V(-1,-0,-10), _V(1,-0,-10));
-			}
-			else{
-				SeparateStage(stage);
-				stage = 2;
-			}
-		}
-		if ((simt-(10+countdown))>=0 && startimer ){
-			StartAscent();
-		}
 		//sprintf (oapiDebugString(),"FUEL %d",GetPropellantMass(ph_Dsc));
 	}
-	else if (stage == 2) {
-		if (AscentEngineArmed()) {
-			SetThrusterResource(th_hover[0], ph_Asc);
-			SetThrusterResource(th_hover[1], ph_Asc);
-			agc.SetInputChannelBit(030, EngineArmed, true);
-		} else {
-			SetThrusterResource(th_hover[0], NULL);
-			SetThrusterResource(th_hover[1], NULL);
-			agc.SetInputChannelBit(030, EngineArmed, false);
-		}
-	}
-	else if (stage == 3){
-		if (AscentEngineArmed()) {
-			SetThrusterResource(th_hover[0], ph_Asc);
-			SetThrusterResource(th_hover[1], ph_Asc);
-			agc.SetInputChannelBit(030, EngineArmed, true);
-		} else {
-			SetThrusterResource(th_hover[0], NULL);
-			SetThrusterResource(th_hover[1], NULL);
-			agc.SetInputChannelBit(030, EngineArmed, false);
-		}
-	}
-	else if (stage == 4)
-	{	
-	}
+
 	MainPanel.timestep(MissionTime);
 	checkControl.timestep(MissionTime, DummyEvents);
 
     // x15 landing sound management
 #ifdef DIRECTSOUNDENABLED
 
-    double     simtime       ;
-	int        mode          ;
-	double     timeremaining ;
-	double     timeafterpdi  ;
-	double     timetoapproach;
 	char names [255]         ;
 	int        todo          ;
 	double     offset        ;
@@ -1084,18 +1672,17 @@ void LEM::clbkPostStep(double simt, double simdt, double mjd)
 	if(simt >NextEventTime)
 	{
         NextEventTime=simt+0.1;
-	    agc.GetStatus(&simtime,&mode,&timeremaining,&timeafterpdi,&timetoapproach);
     	todo = sevent.play(soundlib,
 			    this,
 				names,
 				&offset,
 				&newbuffer,
-		        simtime,
+		        -1.0,
 				MissionTime,
-				mode,
-				timeremaining,
-				timeafterpdi,
-				timetoapproach,
+				-1,
+				99999.0,
+				-1.0,
+				-1.0,
 				NOLOOP,
 				255);
         if (todo)
@@ -1109,123 +1696,168 @@ void LEM::clbkPostStep(double simt, double simdt, double mjd)
 }
 
 //
-// Set GMBLswitch
-//
-
-void LEM::SetGimbal(bool setting)
-{
-	agc.SetInputChannelBit(032, DescentEngineGimbalsDisabled, setting);
-	GMBLswitch = setting;
-}
-
-//
-// Perform the stage separation as done when P12 is running and Abort Stage is pressed
-//
-
-void LEM::AbortStage()
-{
-	ButtonClick();
-	AbortFire();
-	AbortStageSwitchLight = true;
-	SeparateStage(stage);
-	SetThrusterResource(th_hover[0], ph_Asc);
-	SetThrusterResource(th_hover[1], ph_Asc);
-	stage = 2;
-	startimer = false;
-	AbortStageSwitchLight = true;
-}
-
-//
-// Initiate ascent.
-//
-
-void LEM::StartAscent()
-
-{
-	SeparateStage(stage);
-	stage = 2;
-	SetEngineLevel(ENGINE_HOVER,1);
-	startimer = false;
-
-	LunarAscent.done();
-}
-
-typedef union {
-	struct {
-		unsigned MissionTimerRunning:1;
-		unsigned MissionTimerEnabled:1;
-		unsigned EventTimerRunning:1;
-		unsigned EventTimerEnabled:1;
-	} u;
-	unsigned long word;
-} LEMMainState;
-
-//
 // Scenario state functions.
 //
 
 void LEM::clbkLoadStateEx (FILEHANDLE scn, void *vs)
+{
+	GetScenarioState(scn, vs);
 
+	SetGenericStageState(status);
+
+	PostLoadSetup();
+}
+
+void LEM::SetGenericStageState(int stat)
+{
+	switch (stat) {
+	case 0:
+		stage = 0;
+		SetLmVesselDockStage();
+		break;
+
+	case 1:
+		stage = 1;
+		SetLmVesselDockStage();
+		SetLmVesselHoverStage();
+		break;
+
+	case 2:
+		stage = 2;
+		SetLmVesselDockStage();
+		SetLmAscentHoverStage();
+		break;
+	}
+}
+
+void LEM::PostLoadSetup(bool define_anims)
+{
+	CheckDescentStageSystems();
+	if (define_anims) DefineAnimations();
+
+	//Reload cue cards, if required
+	CueCards.ResetCueCards();
+
+	///
+	// Realism Mode Settings
+	//
+
+	checkControl.autoExecute(VAGCChecklistAutoEnabled);
+	checkControl.autoExecuteSlow(VAGCChecklistAutoSlow);
+	checkControl.autoExecuteAllItemsAutomatic(false);
+
+	// Also cause the AC busses to wire up
+	switch (EPSInverterSwitch.GetState()) {
+	case THREEPOSSWITCH_UP:      // INV 2
+		ACBusA.WireTo(&AC_A_INV_2_FEED_CB);
+		ACBusB.WireTo(&AC_B_INV_2_FEED_CB);
+		break;
+	case THREEPOSSWITCH_CENTER:  // INV 1
+		ACBusA.WireTo(&AC_A_INV_1_FEED_CB);
+		ACBusB.WireTo(&AC_B_INV_1_FEED_CB);
+		break;
+	case THREEPOSSWITCH_DOWN:    // OFF	
+		break;                   // Handled later
+	}
+	// Lighting wiring
+	if (SLADockingLightPressureSwitchRelay)
+	{
+		DockingLightSwitchConnector.WireTo(&CDR_LTG_ANUN_DOCK_COMPNT_CB);
+	}
+	else
+	{
+		DockingLightSwitchConnector.WireTo(NULL);
+	}
+
+	HRESULT         hr;
+	// Having read the configuration file, set up DirectX...	
+	hr = DirectInput8Create(dllhandle, DIRECTINPUT_VERSION, IID_IDirectInput8, (void **)&dx8ppv, NULL); // Give us a DirectInput context
+	if (!FAILED(hr)) {
+		if (enableVESIM) {
+			for (int i = 0; i<LM_AXIS_INPUT_CNT; i++)
+				vesim.addInput(&vesim_lm_inputs[i]);
+			vesim.setupDevices("LM", dx8ppv);
+		}
+		else {
+			int x = 0;
+			// Enumerate attached joysticks until we find 2 or run out.
+			dx8ppv->EnumDevices(DI8DEVCLASS_GAMECTRL, EnumJoysticksCallback, this, DIEDFL_ATTACHEDONLY);
+			if (js_enabled == 0) {   // Did we get anything?			
+				dx8ppv->Release(); // No. Close down DirectInput
+				dx8ppv = NULL;     // otherwise it won't get closed later
+				//sprintf(oapiDebugString(), "DX8JS: No joysticks found");
+			}
+			else {
+				while (x < js_enabled) {                                // For each joystick
+					dx8_joystick[x]->SetDataFormat(&c_dfDIJoystick2); // Use DIJOYSTATE2 structure to report data
+					dx8_jscaps[x].dwSize = sizeof(dx8_jscaps[x]);     // Initialize size of capabilities data structure
+					dx8_joystick[x]->GetCapabilities(&dx8_jscaps[x]); // Get capabilities
+																	  // Z-axis detection
+					if ((rhc_id == x && rhc_auto) || (thc_id == x && thc_auto)) {
+						js_current = x;
+						dx8_joystick[x]->EnumObjects(EnumAxesCallback, this, DIDFT_AXIS | DIDFT_POV);
+					}
+					x++;                                              // Next!
+				}
+			}
+		}
+	}
+	else {
+		// We can't print an error message this early in initialization, so save this reason for later investigation.
+		dx8_failure = hr;
+	}
+}
+
+void LEM::GetScenarioState(FILEHANDLE scn, void *vs)
 {
 	char *line;
-	int	SwitchState;
+	int	SwitchState, i;
 	float ftcp;
-	
-	while (oapiReadScenario_nextline (scn, line)) {
-        if (!strnicmp (line, "CONFIGURATION", 13)) {
-            sscanf (line+13, "%d", &status);
+
+	while (oapiReadScenario_nextline(scn, line)) {
+		if (!strnicmp(line, "CONFIGURATION", 13)) {
+			sscanf(line + 13, "%d", &status);
 		}
-		else if (!strnicmp (line, "EVA", 3)) {
-			CDREVA_IP = true;
-		} 
-		else if (!strnicmp (line, "CSWITCH", 7)) {
-            SwitchState = 0;
-			sscanf (line+7, "%d", &SwitchState);
+		else if (!strnicmp(line, "EVA_CDR", 7)) {
+			EVA_IP[0] = true;
+		}
+		else if (!strnicmp(line, "EVA_LMP", 7)) {
+			EVA_IP[1] = true;
+		}
+		else if (!strnicmp(line, "CSWITCH", 7)) {
+			SwitchState = 0;
+			sscanf(line + 7, "%d", &SwitchState);
 			SetCSwitchState(SwitchState);
-		} 
-		else if (!strnicmp (line, "SSWITCH", 7)) {
-            SwitchState = 0;
-			sscanf (line+7, "%d", &SwitchState);
-			SetSSwitchState(SwitchState);
-		} 
-		else if (!strnicmp (line, "LPSWITCH", 8)) {
-            SwitchState = 0;
-			sscanf (line+8, "%d", &SwitchState);
-			SetLPSwitchState(SwitchState);
-		} 
-		else if (!strnicmp (line, "RPSWITCH", 8)) {
-            SwitchState = 0;
-			sscanf (line+8, "%d", &SwitchState);
-			SetRPSwitchState(SwitchState);
-		} 
+		}
 		else if (!strnicmp(line, "MISSNTIME", 9)) {
-            sscanf (line+9, "%f", &ftcp);
+			sscanf(line + 9, "%f", &ftcp);
 			MissionTime = ftcp;
-		} 
-		else if (!strnicmp(line, "MTD", 3)) {
-            sscanf (line+3, "%f", &ftcp);
-			MissionTimerDisplay.SetTime(ftcp);
-		} 
-		else if (!strnicmp(line, "ETD", 3)) {
-            sscanf (line+3, "%f", &ftcp);
-			EventTimerDisplay.SetTime(ftcp);
 		}
 		else if (!strnicmp(line, "UNMANNED", 8)) {
 			int i;
 			sscanf(line + 8, "%d", &i);
 			Crewed = (i == 0);
 		}
-		else if (!strnicmp (line, "LANG", 4)) {
-			strncpy (AudioLanguage, line + 5, 64);
+		else if (!strnicmp(line, "LANG", 4)) {
+			strncpy(AudioLanguage, line + 5, 64);
 		}
-		else if (!strnicmp (line, "REALISM", 7)) {
-			sscanf (line+7, "%d", &Realism);
+		else if (!strnicmp(line, "APOLLONO", 8)) {
+			sscanf(line + 8, "%d", &ApolloNo);
+
+			if (sscanf(line + 8, "%d", &ApolloNo) == 1)
+			{
+				pMission->LoadMission(ApolloNo);
+			}
+			else
+			{
+				char tempBuffer[64];
+				strncpy(tempBuffer, line + 9, 63);
+				pMission->LoadMission(tempBuffer);
+			}
+			CreateMissionSpecificSystems();
 		}
-		else if (!strnicmp (line, "APOLLONO", 8)) {
-			sscanf (line+8, "%d", &ApolloNo);
-		}
-		else if (!strnicmp (line, "LANDED", 6)) {
-			sscanf (line+6, "%d", &Landed);
+		else if (!strnicmp(line, "LANDED", 6)) {
+			sscanf(line + 6, "%d", &Landed);
 		}
 		else if (!strnicmp(line, "DSCFUEL", 7)) {
 			sscanf(line + 7, "%f", &ftcp);
@@ -1235,18 +1867,52 @@ void LEM::clbkLoadStateEx (FILEHANDLE scn, void *vs)
 			sscanf(line + 7, "%f", &ftcp);
 			AscentFuelMassKg = ftcp;
 		}
-		else if (!strnicmp (line, "FDAIDISABLED", 12)) {
-			sscanf (line + 12, "%i", &fdaiDisabled);
+		else if (!strnicmp(line, "DSCEMPTYMASS", 12)) {
+			sscanf(line + 12, "%f", &ftcp);
+			DescentEmptyMassKg = ftcp;
 		}
-		else if (!strnicmp(line, "CHECKLISTAUTODISABLED", 21)) {
-			int i;
-			sscanf(line + 21, "%d", &i);
-			ChecklistAutoDisabled = (i != 0);
+		else if (!strnicmp(line, "ASCEMPTYMASS", 12)) {
+			sscanf(line + 12, "%f", &ftcp);
+			AscentEmptyMassKg = ftcp;
 		}
-		else if (!strnicmp(line, "VAGCCHECKLISTAUTOENABLED", 24)) {
+		else if (!strnicmp(line, "FDAIDISABLED", 12)) {
+			sscanf(line + 12, "%i", &fdaiDisabled);
+		}
+		else if (!strnicmp(line, "SAVEFOV", 7)) {
+			sscanf(line + 7, "%f", &ftcp);
+			SaveFOV = ftcp;
+		}
+		else if (!strnicmp(line, "INFOV", 5)) {
 			int i;
-			sscanf(line + 24, "%d", &i);
-			VAGCChecklistAutoEnabled = (i != 0);
+			sscanf(line + 5, "%d", &i);
+			InFOV = (i == 1);
+		}
+		else if (!strnicmp(line, "ORDEALENABLED", 13)) {
+			sscanf(line + 13, "%i", &ordealEnabled);
+		}
+		else if (!strnicmp(line, "CDRINPLSS", 9)) {
+			sscanf(line + 9, "%i", &CDRinPLSS);
+		}
+		else if (!strnicmp(line, "LMPINPLSS", 9)) {
+			sscanf(line + 9, "%i", &LMPinPLSS);
+		}
+		else if (!strnicmp(line, "COAS1ENABLED", 12)) {
+			sscanf(line + 12, "%i", &LEMCoas1Enabled);
+		}
+		else if (!strnicmp(line, "COAS2ENABLED", 12)) {
+			sscanf(line + 12, "%i", &LEMCoas2Enabled);
+		}
+		else if (!strnicmp(line, "COASRETICLEVISIBLE", 18)) {
+			sscanf(line + 18, "%i", &COASreticlevisible);
+		}
+		else if (!strnicmp(line, "WINDOWSHADESENABLED", 19)) {
+			sscanf(line + 19, "%i", &LEMWindowShades);
+		}
+		else if (!strnicmp(line, FAILURES_START_STRING, sizeof(FAILURES_START_STRING))) {
+			Failures.LoadState(scn);
+		}
+		else if (!strnicmp(line, INERTIAL_DATA_START_STRING, sizeof(INERTIAL_DATA_START_STRING))) {
+			inertialData.LoadState(scn);
 		}
 		else if (!strnicmp(line, DSKY_START_STRING, sizeof(DSKY_START_STRING))) {
 			dsky.LoadState(scn, DSKY_END_STRING);
@@ -1257,56 +1923,134 @@ void LEM::clbkLoadStateEx (FILEHANDLE scn, void *vs)
 		else if (!strnicmp(line, IMU_START_STRING, sizeof(IMU_START_STRING))) {
 			imu.LoadState(scn);
 		}
-		else if (!strnicmp (line, "ECA_1A_START",sizeof("ECA_1A_START"))) {
-			ECA_1a.LoadState(scn,"ECA_1A_END");
+		else if (!strnicmp(line, "SCDU_START", sizeof("SCDU_START"))) {
+			scdu.LoadState(scn, "CDU_END");
 		}
-		else if (!strnicmp (line, "ECA_2A_START",sizeof("ECA_2A_START"))) {
-			ECA_2a.LoadState(scn,"ECA_2A_END");
+		else if (!strnicmp(line, "TCDU_START", sizeof("TCDU_START"))) {
+			tcdu.LoadState(scn, "CDU_END");
 		}
-		else if (!strnicmp (line, "ECA_1B_START",sizeof("ECA_1B_START"))) {
-			ECA_1b.LoadState(scn,"ECA_1B_END");
+		else if (!strnicmp(line, "DEDA_START", sizeof("DEDA_START"))) {
+			deda.LoadState(scn, "DEDA_END");
 		}
-		else if (!strnicmp (line, "ECA_2B_START",sizeof("ECA_2B_START"))) {
-			ECA_2b.LoadState(scn,"ECA_2B_END");
+		else if (!strnicmp(line, "AEA_START", sizeof("AEA_START"))) {
+			aea.LoadState(scn, "AEA_END");
 		}
-		else if (!strnicmp (line, "ECA_3A_START",sizeof("ECA_3A_START"))) {
-			ECA_3a.LoadState(scn,"ECA_3A_END");
+		else if (!strnicmp(line, "ASA_START", sizeof("ASA_START"))) {
+			asa.LoadState(scn, "ASA_END");
 		}
-		else if (!strnicmp (line, "ECA_4A_START",sizeof("ECA_4A_START"))) {
-			ECA_4a.LoadState(scn,"ECA_4A_END");
+		else if (!strnicmp(line, "ECA_1_START", sizeof("ECA_1_START"))) {
+			ECA_1.LoadState(scn, "ECA_1_END");
 		}
-		else if (!strnicmp (line, "ECA_3B_START",sizeof("ECA_3B_START"))) {
-			ECA_3b.LoadState(scn,"ECA_3B_END");
+		else if (!strnicmp(line, "ECA_2_START", sizeof("ECA_2_START"))) {
+			ECA_2.LoadState(scn, "ECA_2_END");
 		}
-		else if (!strnicmp (line, "ECA_4B_START",sizeof("ECA_4B_START"))) {
-			ECA_4b.LoadState(scn,"ECA_4B_END");
+		else if (!strnicmp(line, "ECA_3_START", sizeof("ECA_3_START"))) {
+			ECA_3.LoadState(scn, "ECA_3_END");
 		}
-		else if (!strnicmp (line, "PANEL_ID", 8)) { 
-			sscanf (line+8, "%d", &PanelId);
+		else if (!strnicmp(line, "ECA_4_START", sizeof("ECA_4_START"))) {
+			ECA_4.LoadState(scn, "ECA_4_END");
 		}
-		else if (!strnicmp (line, "STATE", 5)) {
-			LEMMainState state;
-			sscanf (line+5, "%d", &state.word);
-
-			MissionTimerDisplay.SetRunning(state.u.MissionTimerRunning != 0);
-			MissionTimerDisplay.SetEnabled(state.u.MissionTimerEnabled != 0);
-			EventTimerDisplay.SetRunning(state.u.EventTimerRunning != 0);
-			EventTimerDisplay.SetEnabled(state.u.EventTimerEnabled != 0);
-		} 
-        else if (!strnicmp (line, PANELSWITCH_START_STRING, strlen(PANELSWITCH_START_STRING))) { 
-			PSH.LoadState(scn);	
+		else if (!strnicmp(line, "RELAYJUNCTIONBOX", 16)) {
+			rjb.LoadState(line);
 		}
-		else if (!strnicmp (line, "LEM_EDS_START",sizeof("LEM_EDS_START"))) {
-			eds.LoadState(scn,"LEM_EDS_END");
+		else if (!strnicmp(line, "DEADFACERELAYBOX", 16)) {
+			drb.LoadState(line);
 		}
-		else if (!strnicmp (line, "LEM_RR_START",sizeof("LEM_RR_START"))) {
-			RR.LoadState(scn,"LEM_RR_END");
+		else if (!strnicmp(line, "CMPowerToCDRBusRelayA", 21)) {
+			int i;
+			sscanf(line + 21, "%d", &i);
+			CMPowerToCDRBusRelayA = (i == 1);
+		}
+		else if (!strnicmp(line, "CMPowerToCDRBusRelayB", 21)) {
+			int i;
+			sscanf(line + 21, "%d", &i);
+			CMPowerToCDRBusRelayB = (i == 1);
+		}
+		else if (!strnicmp(line, "SLADockingLightPressureSwitchRelay", 34)) {
+			int i;
+			sscanf(line + 34, "%d", &i);
+			SLADockingLightPressureSwitchRelay = (i == 1);
+			}
+		else if (!strnicmp(line, "UNIFIEDSBAND", 12)) {
+			SBand.LoadState(line);
+		}
+		else if (!strnicmp(line, "STEERABLEANTENNA", 16)) {
+			SBandSteerable.LoadState(line);
+		}
+		else if (!strnicmp(line, "VHFTRANSCEIVER", 14)) {
+			VHF.LoadState(line);
+		}
+		else if (!strnicmp(line, "DATARECORDER", 12)) {
+			DSEA.LoadState(line);
+		}
+		else if (!strnicmp(line, CWEA_START_STRING, sizeof(CWEA_START_STRING))) {
+			CWEA.LoadState(scn, CWEA_END_STRING);
+		}
+		else if (!strnicmp(line, "FORWARDHATCH", 12)) {
+			ForwardHatch.LoadState(line);
+		}
+		else if (!strnicmp(line, "OVERHEADHATCH", 13)) {
+			OverheadHatch.LoadState(line);
+		}
+		else if (!strnicmp(line, "PRIMGLYPUMPCONTROLLER", 21)) {
+			PrimGlycolPumpController.LoadState(line);
+		}
+		else if (!strnicmp(line, "SUITFANDPSENSOR", 15)) {
+			SuitFanDPSensor.LoadState(line);
+		}
+		else if (!strnicmp(line, "CABINPRESSURESWITCH", 19)) {
+			CabinPressureSwitch.LoadState(line, 19);
+		}
+		else if (!strnicmp(line, "SUITPRESSURESWITCH", 18)) {
+			SuitPressureSwitch.LoadState(line, 18);
+		}
+		else if (!strnicmp(line, "CREWSTATUS", 10)) {
+			CrewStatus.LoadState(line);
+		}
+		else if (!strnicmp(line, "PANEL_ID", 8)) {
+			sscanf(line + 8, "%d", &PanelId);
+		}
+		else if (!strnicmp(line, "VIEWPOS", 7)) {
+		    sscanf(line + 7, "%d", &viewpos);
+		}
+		else if (!strnicmp(line, PANELSWITCH_START_STRING, strlen(PANELSWITCH_START_STRING))) {
+			PSH.LoadState(scn);
+		}
+		else if (!strnicmp(line, "LEM_EDS_START", sizeof("LEM_EDS_START"))) {
+			eds.LoadState(scn, "LEM_EDS_END");
+		}
+		else if (!strnicmp(line, "LEM_RR_START", sizeof("LEM_RR_START"))) {
+			RR.LoadState(scn, "LEM_RR_END");
 		}
 		else if (!strnicmp(line, "LEM_LR_START", sizeof("LEM_LR_START"))) {
 			LR.LoadState(scn, "LEM_LR_END");
 		}
+		else if (!strnicmp(line, "PANEL1RELAYBOX", 14)) {
+		Panel1RelayBox.LoadState(line);
+		}
+		else if (!strnicmp(line, "PANEL2RELAYBOX", 14)) {
+		Panel2RelayBox.LoadState(line);
+		}
+		else if (!strnicmp(line, "RADARTAPE_START", sizeof("RADARTAPE_START"))) {
+			RadarTape.LoadState(scn, "RADARTAPE_END");
+		}
+		else if (!strnicmp(line, CROSSPOINTER_LEFT_STRING, 17)) {
+			crossPointerLeft.LoadState(line);
+		}
+		else if (!strnicmp(line, CROSSPOINTER_RIGHT_STRING, 17)) {
+			crossPointerRight.LoadState(line);
+		}
+		else if (!strnicmp(line, LMOPTICS_START_STRING, sizeof(LMOPTICS_START_STRING))) {
+			optics.LoadState(scn);
+		}
 		else if (!strnicmp(line, FDAI_START_STRING, sizeof(FDAI_START_STRING))) {
 			fdaiLeft.LoadState(scn, FDAI_END_STRING);
+		}
+		else if (!strnicmp(line, FDAI2_START_STRING, sizeof(FDAI2_START_STRING))) {
+			fdaiRight.LoadState(scn, FDAI2_END_STRING);
+		}
+		else if (!strnicmp(line, DPSPROPELLANT_START_STRING, sizeof(DPSPROPELLANT_START_STRING))) {
+			DPSPropellant.LoadState(scn);
 		}
 		else if (!strnicmp(line, "DPS_BEGIN", sizeof("DPS_BEGIN"))) {
 			DPS.LoadState(scn, "DPS_END");
@@ -1320,164 +2064,89 @@ void LEM::clbkLoadStateEx (FILEHANDLE scn, void *vs)
 		else if (!strnicmp(line, "DECA_BEGIN", sizeof("DECA_BEGIN"))) {
 			deca.LoadState(scn);
 		}
-        else if (!strnicmp (line, "<INTERNALS>", 11)) { //INTERNALS signals the PanelSDK part of the scenario
+		else if (!strnicmp(line, "SCCA1_BEGIN", sizeof("SCCA1_BEGIN"))) {
+			scca1.LoadState(scn, "SCCA_END");
+		}
+		else if (!strnicmp(line, "SCCA2_BEGIN", sizeof("SCCA2_BEGIN"))) {
+			scca2.LoadState(scn, "SCCA_END");
+		}
+		else if (!strnicmp(line, "SCCA3_BEGIN", sizeof("SCCA3_BEGIN"))) {
+			scca3.LoadState(scn, "SCCA_END");
+		}
+		else if (!strnicmp(line, "AscEngArmAssy", 13)) {
+			if (aeaa) aeaa->LoadState(line);
+		}
+		else if (!strnicmp(line, APSPROPELLANT_START_STRING, sizeof(APSPROPELLANT_START_STRING))) {
+			APSPropellant.LoadState(scn);
+		}
+		else if (!strnicmp(line, "APS_BEGIN", sizeof("APS_BEGIN"))) {
+			APS.LoadState(scn, "APS_END");
+		}
+		else if (!strnicmp(line, "RCSPROPELLANT_A_BEGIN", sizeof("RCSPROPELLANT_A_BEGIN"))) {
+			RCSA.LoadState(scn, "RCSPROPELLANT_END");
+		}
+		else if (!strnicmp(line, "RCSPROPELLANT_B_BEGIN", sizeof("RCSPROPELLANT_B_BEGIN"))) {
+			RCSB.LoadState(scn, "RCSPROPELLANT_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_1A_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca1A.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_2A_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca2A.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_3A_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca3A.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_4A_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca4A.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_1B_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca1B.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_2B_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca2B.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_3B_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca3B.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, "RCSTCA_4B_BEGIN", sizeof("RCSTCA_1A_BEGIN"))) {
+			tca4B.LoadState(scn, "RCSTCA_END");
+		}
+		else if (!strnicmp(line, ORDEAL_START_STRING, sizeof(ORDEAL_START_STRING))) {
+			ordeal.LoadState(scn);
+		}
+		else if (!strnicmp(line, ATCA_START_STRING, sizeof(ATCA_START_STRING))) {
+			atca.LoadState(scn);
+		}
+		else if (!strnicmp(line, "MISSIONTIMER_START", sizeof("MISSIONTIMER_START"))) {
+			MissionTimerDisplay.LoadState(scn, MISSIONTIMER_END_STRING);
+		}
+		else if (!strnicmp(line, "EVENTTIMER_START", sizeof("EVENTTIMER_START"))) {
+			EventTimerDisplay.LoadState(scn, EVENTTIMER_END_STRING);
+		}
+		else if (!strnicmp(line, CUECARDS_START_STRING, sizeof(CUECARDS_START_STRING))) {
+			CueCards.LoadState(scn);
+		}
+		else if (!strnicmp(line, "<INTERNALS>", 11)) { //INTERNALS signals the PanelSDK part of the scenario
 			Panelsdk.Load(scn);			//send the loading to the Panelsdk
 		}
-		else if (!strnicmp (line, ChecklistControllerStartString, strlen(ChecklistControllerStartString)))
+		else if (!strnicmp(line, "SPACEEVA", 8)) {
+			//Load EVA State from scn file
+			sscanf(line + 8, "%d", &i);
+			spaceeva = i;
+		}
+		else if (!strnicmp(line, ChecklistControllerStartString, strlen(ChecklistControllerStartString)))
 		{
 			checkControl.load(scn);
 		}
-		else 
+		else
 		{
-            ParseScenarioLineEx (line, vs);
-        }
-    }
-
-	switch (status) {
-	case 0:
-		stage=0;
-		SetLmVesselDockStage();
-		break;
-
-	case 1:
-		stage=1;
-		SetLmVesselHoverStage();
-
-		if (CDREVA_IP){
-			SetupEVA();
+			ParseScenarioLineEx(line, vs);
 		}
-		break;
-
-	case 2:
-		stage=2;
-		SetLmAscentHoverStage();
-		break;
 	}
-
-	// Descent Stage Deadface Bus Stubs wire to the ECAs
-	// I was doing this in SystemsInit which is wrong.
-	if(stage < 2){
-		DES_LMPs28VBusA.WireTo(&ECA_1a);
-		DES_LMPs28VBusB.WireTo(&ECA_1b);
-		DES_CDRs28VBusA.WireTo(&ECA_2a); 
-		DES_CDRs28VBusB.WireTo(&ECA_2b); 
-		DSCBattFeedTB.SetState(1);
-	}else{
-		DES_LMPs28VBusA.Disconnect();
-		DES_LMPs28VBusB.Disconnect();
-		DES_CDRs28VBusA.Disconnect();
-		DES_CDRs28VBusB.Disconnect();
-		DSCBattFeedTB.SetState(0);
-	}
-	// SOVs open by default
-	SetValveState(LEM_RCS_MAIN_SOV_A,true);
-	SetValveState(LEM_RCS_MAIN_SOV_B,true);
-
-	//
-	// Pass on the mission number and realism setting to the AGC.
-	//
-
-	agc.SetMissionInfo(ApolloNo, Realism);
-
-	MainPanel.SetRealism(Realism);
-
-
-	///
-	// Realism Mode Settings
-	//
-
-	// Enable Orbiter's attitude control for unmanned missions
-	// as long as they rely on Orbiter's navmodes (killrot etc.)
-
-	if (!Crewed) {
-		OrbiterAttitudeDisabled = false;
-
-		checkControl.autoExecute(true);
-		checkControl.autoExecuteSlow(false);
-		checkControl.autoExecuteAllItemsAutomatic(true);
-	}
-
-	// Disable it and do some other settings when not in
-	// Quickstart mode
-
-	else if (Realism) {
-		OrbiterAttitudeDisabled = true;
-
-		checkControl.autoExecute(VAGCChecklistAutoEnabled);
-		checkControl.autoExecuteSlow(VAGCChecklistAutoSlow);
-		checkControl.autoExecuteAllItemsAutomatic(false);
-
-		// Quickstart mode
-
-	}
-	else {
-		checkControl.autoExecute(!ChecklistAutoDisabled);
-		checkControl.autoExecuteSlow(ChecklistAutoSlow);
-		checkControl.autoExecuteAllItemsAutomatic(true);
-	}
-
-	//
-	// Load sounds, this is mandatory if loading in cockpit view, 
-	// because OrbiterSound crashes when loading sounds during clbkLoadPanel
-	//
-	LoadDefaultSounds();
-
-	// Also cause the AC busses to wire up
-	switch(EPSInverterSwitch.GetState()){
-		case THREEPOSSWITCH_UP:      // INV 2
-			INV_1.active = 0;
-			INV_2.active = 1; 
-			ACBusA.WireTo(&AC_A_INV_2_FEED_CB);
-			ACBusB.WireTo(&AC_B_INV_2_FEED_CB);
-			break;
-		case THREEPOSSWITCH_CENTER:  // INV 1
-			INV_1.active = 1;
-			INV_2.active = 0; 
-			ACBusA.WireTo(&AC_A_INV_1_FEED_CB);
-			ACBusB.WireTo(&AC_B_INV_1_FEED_CB);
-			break;
-		case THREEPOSSWITCH_DOWN:    // OFF	
-			break;                   // Handled later
-	}
-	HRESULT         hr;
-
-	// Having read the configuration file, set up DirectX...	
-	hr = DirectInput8Create(dllhandle,DIRECTINPUT_VERSION,IID_IDirectInput8,(void **)&dx8ppv,NULL); // Give us a DirectInput context
-	if(!FAILED(hr)){
-		int x=0;
-		// Enumerate attached joysticks until we find 2 or run out.
-		dx8ppv->EnumDevices(DI8DEVCLASS_GAMECTRL, EnumJoysticksCallback, this, DIEDFL_ATTACHEDONLY);
-		if(js_enabled == 0){   // Did we get anything?			
-			dx8ppv->Release(); // No. Close down DirectInput
-			dx8ppv = NULL;     // otherwise it won't get closed later
-			sprintf(oapiDebugString(),"DX8JS: No joysticks found");
-		}else{
-			while(x < js_enabled){                                // For each joystick
-				dx8_joystick[x]->SetDataFormat(&c_dfDIJoystick2); // Use DIJOYSTATE2 structure to report data
-				dx8_jscaps[x].dwSize = sizeof(dx8_jscaps[x]);     // Initialize size of capabilities data structure
-				dx8_joystick[x]->GetCapabilities(&dx8_jscaps[x]); // Get capabilities
-				// Z-axis detection
-				if ((rhc_id == x && rhc_auto) || (thc_id == x && thc_auto)) {
-					js_current = x;
-					dx8_joystick[x]->EnumObjects(EnumAxesCallback, this, DIDFT_AXIS | DIDFT_POV);
-				}
-				x++;                                              // Next!
-			}
-		}
-	}else{
-		// We can't print an error message this early in initialization, so save this reason for later investigation.
-		dx8_failure = hr;
-	}
-
 }
 
 void LEM::clbkSetClassCaps (FILEHANDLE cfg) {
-
-	VSEnableCollisions(GetHandle(),"ProjectApollo");
-	// Switch to compatible dock mode 
-	SetDockMode(0);
-
-	SetLmVesselDockStage();
 
 	//
 	// Scan the launchpad config file.
@@ -1491,8 +2160,209 @@ void LEM::clbkSetClassCaps (FILEHANDLE cfg) {
 		ProcessConfigFileLine(hFile, line);
 	}
 	oapiCloseFile(hFile, FILE_IN);
+
+	// Load all meshes here so that DEVMESHHANDLE'S properly initialize at initial LM creation.
+	SetMeshes();
 }
 
+void LEM::clbkPostCreation()
+{
+	//Set up systems
+	imu.clbkPostCreation();
+
+	//Find MCC, if it exists
+	pMCC = NULL;
+	hMCC = oapiGetVesselByName("MCC");
+	if (hMCC != NULL) {
+		VESSEL* pVessel = oapiGetVesselInterface(hMCC);
+		if (pVessel) {
+			if (utils::IsVessel(pVessel, utils::MCC))
+			{
+				MCCVessel *pMCCVessel = static_cast<MCCVessel*>(pVessel);
+				if (pMCCVessel->mcc)
+				{
+					pMCC = pMCCVessel->mcc;
+				}
+			}
+		}
+	}
+
+	// Delete LM/SLA docking port if LM extracted from SIVB
+	if (docksla && !DockingStatus(1)) {
+		DelDock(docksla);
+		docksla = NULL;
+	}
+
+	CreateAirfoils();
+
+	// VESSELSOUND initialisation
+	soundlib.InitSoundLib(this, SOUND_DIRECTORY);
+	LoadDefaultSounds();
+	this->CWEA.LoadSounds();
+
+	// Switches
+	MainPanelVC.OnPostCreation();
+}
+
+void LEM::clbkVisualCreated(VISHANDLE vis, int refcount)
+{
+	this->vis = vis;
+	if (ascidx != -1) {
+		drogue = GetDevMesh(vis, ascidx);
+		DrogueVis();
+		cdrmesh = GetDevMesh(vis, ascidx);
+		lmpmesh = GetDevMesh(vis, ascidx);
+		SetCrewMesh();
+	}
+
+	if (dscidx != -1 && pMission->LMHasLegs()) {
+		probes = GetDevMesh(vis, dscidx);
+		deflectors = GetDevMesh(vis, dscidx);
+		cask = GetDevMesh(vis, dscidx);
+		HideProbes();
+		HideDeflectors();
+		HideCask();
+	}
+
+	if (vcidx != -1) {
+		vcmesh = GetDevMesh(vis, vcidx);
+		SetCOAS();
+	}
+
+	// This is Mission Specific code to change for now only the Panel 14 DC FEEDER text.
+	// First hide all the texts
+	HideMeshGroup(vcidx, VC_GRP_Panel12_16_DC_FEEDER_FAULT, true);
+	HideMeshGroup(vcidx, VC_GRP_Panel12_16_DC_FEEDER_FAULT_2, true);
+	HideMeshGroup(vcidx, VC_GRP_Panel12_16_DC_BUS_FAULT, true);
+
+	if (pMission->GetLMNumber() < 6) {												// up to Apollo 11
+		HideMeshGroup(vcidx, VC_GRP_Panel12_16_DC_BUS_FAULT, false);
+	}
+	else if (pMission->GetLMNumber() > 5 && (pMission->GetLMNumber() < 9)) {		// Apollo 12 to 14
+		HideMeshGroup(vcidx, VC_GRP_Panel12_16_DC_FEEDER_FAULT, false);
+	}
+	else {
+		HideMeshGroup(vcidx, VC_GRP_Panel12_16_DC_FEEDER_FAULT_2, false);			// Apollo 15 to 17
+	}
+
+	// Apply the yellow stripes to the “ENG ARM” switch on the Apollo 15 LM.
+	if (pMission->GetLMNumber() == 9)
+	{
+		SURFHANDLE LMVC = oapiGetTextureHandle(hLMVC, VC_TEX_LMVC_dds);
+		oapiBlt(LMVC, LMVC, 140*TexMul, 1020*TexMul, 0*TexMul, 882*TexMul, 59*TexMul, 105*TexMul);
+	}
+
+	// Apollo 11 RR Gyro Switch
+	// Hide AOT RR Gyro selector mesh for Apollo 11 and below
+	// TODO: While the mesh is hidden, the switch still exists and can theoretically be clicked if one clicks on it.
+	const int missionNr = pMission->GetLMNumber();
+	if (missionNr <= 5) {													// < Apollo 11
+		HideMeshGroup(vcidx, VC_GRP_AOT_RRGyro, true);
+		HideMeshGroup(vcidx, VC_GRP_SwitchHolder_RRGyro, true);
+		HideMeshGroup(vcidx, VC_GRP_Sw_RRGyro, true);
+	}
+	if (missionNr == 5) {													// Apollo 11
+		HideMeshGroup(vcidx, VC_GRP_Panel12_16_AOT_NonLM5, true);
+	}else {																	// ! Apollo 11, Hide the switch in Panel 16 for Other Missions
+		HideMeshGroup(vcidx, VC_GRP_Sw_P16_RRGyro_LM5, true);
+		HideMeshGroup(vcidx, VC_GRP_SwitchHolder_P16_LM5, true);
+		HideMeshGroup(vcidx, VC_GRP_SwitchGuardRRSwitch, true);
+	}
+	HideMeshGroup(vcidx, VC_GRP_Panel12_16_AOT_LM5, missionNr != 5);
+}
+
+void LEM::clbkVisualDestroyed(VISHANDLE vis, int refcount)
+{
+	if (this->vis == vis) this->vis = NULL;
+	drogue = NULL;
+	probes = NULL;
+	cdrmesh = NULL;
+	lmpmesh = NULL;
+	vcmesh = NULL;
+}
+
+void LEM::clbkDockEvent(int dock, OBJHANDLE connected)
+{
+	//For now restrict this to docking port 1 (aka LM/SLA connection)
+	if (dock == 1)
+	{
+		if (connected)
+		{
+			DockConnectors(dock);
+		}
+		else
+		{
+			UndockConnectors(dock);
+			CreateAirfoils();
+		}
+	}
+}
+
+void LEM::clbkFocusChanged(bool getfocus, OBJHANDLE hNewVessel, OBJHANDLE hOldVessel)
+{
+	OBJHANDLE hLM = GetHandle();
+	if (hNewVessel == hLM) { //LM gains focus
+
+		bool fixCamera = false;
+		if (oapiCameraInternal() == false) {
+			fixCamera = true;
+			oapiCameraAttach(hLM, 0);
+		}
+		
+		if (status == 0) { //Dock Stage
+			SetSize(6);
+		}
+		else if (status == 1) { //Hover Stage
+			SetSize(7);
+		}
+		else if (status == 2) { //Ascent Hover Stage
+			SetSize(5);
+		}
+
+		if (fixCamera == true) {
+			oapiCameraAttach(hLM, 1);
+		}
+	}
+	else if (hOldVessel == hLM) { //LM loses focus
+		SetSize(visibilitySize);
+	}
+}
+
+void LEM::clbkGetRadiationForce(const VECTOR3& mflux, VECTOR3& F, VECTOR3& pos)
+{
+	double size = 0;
+	if (status == 0) { //Dock Stage
+		size = 6;
+	}
+	else if (status == 1) { //Hover Stage
+		size = 7;
+	}
+	else if (status == 2) { //Ascent Hover Stage
+		size = 5;
+	}
+
+	double cs = size * size;  // simplified cross section
+	double albedo = 1.5;    // simplistic albedo (mixture of absorption, reflection)
+
+	F = mflux * (cs * albedo);
+	pos = _V(0, 0, 0);        // don't induce torque
+}
+
+void LEM::DefineAnimations()
+{
+	// Call Animation Definitions where required
+	RR.DefineAnimations(ascidx);
+	VHF.DefineAnimations(ascidx);
+	SBandSteerable.DefineAnimations(ascidx);
+	OverheadHatch.DefineAnimations(ascidx);
+	ForwardHatch.DefineAnimations(ascidx);
+	OverheadHatch.DefineAnimationsVC(vcidx);
+	ForwardHatch.DefineAnimationsVC(vcidx);
+	if (stage < 2) DPS.DefineAnimations(dscidx);
+	if (stage < 2) LR.DefineAnimations(dscidx);
+	if (stage < 1 && pMission->LMHasLegs()) eds.DefineAnimations(dscidx);
+	DefineVCAnimations();
+}
 
 bool LEM::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 
@@ -1537,9 +2407,9 @@ bool LEM::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		sscanf (line + 12, "%i", &thc_rot_id);
 		if(thc_rot_id > 2){ thc_rot_id = 2; } // Be paranoid
 	}
-	else if (!strnicmp (line, "JOYSTICK_TSL", 12)) {
-		sscanf (line + 12, "%i", &thc_sld_id);
-		if(thc_sld_id > 2){ thc_sld_id = 2; } // Be paranoid
+	else if (!strnicmp(line, "JOYSTICK_TSL", 12)) {
+		sscanf(line + 12, "%i", &thc_tjt_id);
+		if (thc_tjt_id > 2) { thc_tjt_id = 2; } // Be paranoid
 	}
 	else if (!strnicmp (line, "JOYSTICK_TZX", 12)) {
 		thc_rzx_id = 1;
@@ -1557,19 +2427,37 @@ bool LEM::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		thc_auto = 1;
 	}
 	else if (!strnicmp (line, "JOYSTICK_RTT", 12)) {
-		rhc_thctoggle = true;
+		sscanf(line + 12, "%i", &i);
+		rhc_thctoggle = (i != 0);
 	}
-	else if (!strnicmp(line, "CHECKLISTAUTOSLOW", 17)) {
-		sscanf(line + 17, "%i", &i);
-		ChecklistAutoSlow = (i != 0);
+	else if (!strnicmp(line, "JOYSTICK_VESIM", 14)) {
+		int tmp;
+		sscanf(line + 14, "%i", &tmp);
+		enableVESIM = (tmp != 0);
 	}
 	else if (!strnicmp(line, "VAGCCHECKLISTAUTOSLOW", 21)) {
 		sscanf(line + 21, "%i", &i);
 		VAGCChecklistAutoSlow = (i != 0);
 	}
-	else if (!strnicmp(line, "ORBITERATTITUDEDISABLED", 23)) {
-		sscanf(line + 23, "%i", &i);
-		OrbiterAttitudeDisabled = (i != 0);
+	else if (!strnicmp(line, "VAGCCHECKLISTAUTOENABLED", 24)) {
+		int i;
+		sscanf(line + 24, "%d", &i);
+		VAGCChecklistAutoEnabled = (i != 0);
+	}
+	else if (!strnicmp(line, "CHKVAR_", 7)) {
+		for (int i = 0; i < 16; i++) {
+			char name[16];
+			sprintf(name, "CHKVAR_%d", i);
+			if (!strnicmp(line, name, strlen(name))) {
+				strncpy(Checklist_Variable[i], line + (strlen(name) + 1), 32);
+				break;
+			}
+		}
+	}
+	else if (!strnicmp(line, "VCINFOENABLED", 13)) {
+		int i;
+		sscanf(line + 13, "%d", &i);
+		VcInfoEnabled = (i != 0);
 	}
 	return true;
 }
@@ -1585,57 +2473,74 @@ void LEM::SetStateEx(const void *status)
 void LEM::clbkSaveState (FILEHANDLE scn)
 
 {
-	SaveDefaultState (scn);	
+	// save default vessel parameters
+	// set CoG to center of mesh before saving scenario; otherwise, LM position will change slightly when saved scenario is loaded
+	ShiftCG(-currentCoG);
+	VESSEL4::clbkSaveState(scn);
+	// reset CoG to correct position
+	ShiftCG(currentCoG); 
+
 	oapiWriteScenario_int (scn, "CONFIGURATION", status);
-	if (CDREVA_IP){
-		oapiWriteScenario_int (scn, "EVA", int(TO_EVA));
+	if (EVA_IP[0]){
+		oapiWriteScenario_int (scn, "EVA_CDR", int(TO_EVA));
+	}
+	if (EVA_IP[1]) {
+		oapiWriteScenario_int(scn, "EVA_LMP", int(TO_EVA));
 	}
 
 	oapiWriteScenario_int (scn, "CSWITCH",  GetCSwitchState());
-	oapiWriteScenario_int (scn, "SSWITCH",  GetSSwitchState());
-	oapiWriteScenario_int (scn, "LPSWITCH",  GetLPSwitchState());
-	oapiWriteScenario_int (scn, "RPSWITCH",  GetRPSwitchState());
 	oapiWriteScenario_float (scn, "MISSNTIME", MissionTime);
-	oapiWriteScenario_float (scn, "MTD", MissionTimerDisplay.GetTime());
-	oapiWriteScenario_float (scn, "ETD", EventTimerDisplay.GetTime());
 	oapiWriteScenario_string (scn, "LANG", AudioLanguage);
-	oapiWriteScenario_int (scn, "PANEL_ID", PanelId);	
-
-	if (Realism != REALISM_DEFAULT) {
-		oapiWriteScenario_int (scn, "REALISM", Realism);
-	}
+	oapiWriteScenario_int (scn, "PANEL_ID", PanelId);
+	oapiWriteScenario_int(scn, "VIEWPOS", viewpos);
 
 	oapiWriteScenario_int (scn, "APOLLONO", ApolloNo);
 	oapiWriteScenario_int (scn, "LANDED", Landed);
 	oapiWriteScenario_int (scn, "FDAIDISABLED", fdaiDisabled);
+	oapiWriteScenario_float(scn, "SAVEFOV", SaveFOV);
+	papiWriteScenario_bool(scn, "INFOV", InFOV);
+	oapiWriteScenario_int(scn, "ORDEALENABLED", ordealEnabled);
+	oapiWriteScenario_int(scn, "CDRINPLSS", CDRinPLSS);
+	oapiWriteScenario_int(scn, "LMPINPLSS", LMPinPLSS);
+	oapiWriteScenario_int(scn, "COAS1ENABLED", LEMCoas1Enabled);
+	oapiWriteScenario_int(scn, "COAS2ENABLED", LEMCoas2Enabled);
+	oapiWriteScenario_int(scn, "COASRETICLEVISIBLE", COASreticlevisible);
 
-	oapiWriteScenario_int(scn, "CHECKLISTAUTODISABLED", ChecklistAutoDisabled);
-	oapiWriteScenario_int(scn, "VAGCCHECKLISTAUTOENABLED", VAGCChecklistAutoEnabled);
+	oapiWriteScenario_int(scn, "WINDOWSHADESENABLED", LEMWindowShades);
 
 	oapiWriteScenario_float (scn, "DSCFUEL", DescentFuelMassKg);
 	oapiWriteScenario_float (scn, "ASCFUEL", AscentFuelMassKg);
+	oapiWriteScenario_float(scn, "DSCEMPTYMASS", DescentEmptyMassKg);
+	oapiWriteScenario_float(scn, "ASCEMPTYMASS", AscentEmptyMassKg);
+
+	oapiWriteScenario_int(scn, "SPACEEVA", spaceeva);
 
 	if (!Crewed) {
 		oapiWriteScenario_int (scn, "UNMANNED", 1);
 	}
 
-	//
-	// Main state flags are packed into a 32-bit value.
-	//
+	for (int i = 0; i < 16; i++) {
+		if (Checklist_Variable[i][0] != 0) {
+			char name[16];
+			sprintf(name, "CHKVAR_%d", i);
+			oapiWriteScenario_string(scn, name, Checklist_Variable[i]);
+		}
+	}
 
-	LEMMainState state;
-	state.word = 0;
-
-	state.u.MissionTimerRunning = MissionTimerDisplay.IsRunning();
-	state.u.MissionTimerEnabled = MissionTimerDisplay.IsEnabled();
-	state.u.EventTimerEnabled = EventTimerDisplay.IsEnabled();
-	state.u.EventTimerRunning = EventTimerDisplay.IsRunning();
-
-	oapiWriteScenario_int (scn, "STATE", state.word);
-
+	Failures.SaveState(scn);
+	inertialData.SaveState(scn);
 	dsky.SaveState(scn, DSKY_START_STRING, DSKY_END_STRING);
 	agc.SaveState(scn);
 	imu.SaveState(scn);
+	scdu.SaveState(scn, "SCDU_START", "CDU_END");
+	tcdu.SaveState(scn, "TCDU_START", "CDU_END");
+	deda.SaveState(scn, "DEDA_START", "DEDA_END");
+	if (pMission->HasAEA())
+	{
+		aea.SaveState(scn, "AEA_START", "AEA_END");
+		asa.SaveState(scn, "ASA_START", "ASA_END");
+	}
+	CueCards.SaveState(scn);
 
 	//
 	// Save the Panel SDK state.
@@ -1650,23 +2555,58 @@ void LEM::clbkSaveState (FILEHANDLE scn)
 	PSH.SaveState(scn);	
 
 	// Save ECAs
-	ECA_1a.SaveState(scn,"ECA_1A_START","ECA_1A_END");
-	ECA_1b.SaveState(scn,"ECA_1B_START","ECA_1B_END");
-	ECA_2a.SaveState(scn,"ECA_2A_START","ECA_2A_END");
-	ECA_2b.SaveState(scn,"ECA_2B_START","ECA_2B_END");
-	ECA_3a.SaveState(scn,"ECA_3A_START","ECA_3A_END");
-	ECA_3b.SaveState(scn,"ECA_3B_START","ECA_3B_END");
-	ECA_4a.SaveState(scn,"ECA_4A_START","ECA_4A_END");
-	ECA_4b.SaveState(scn,"ECA_4B_START","ECA_4B_END");
+	if (stage < 2)
+	{
+		ECA_1.SaveState(scn, "ECA_1_START", "ECA_1_END");
+		ECA_2.SaveState(scn, "ECA_2_START", "ECA_2_END");
+	}
+	ECA_3.SaveState(scn, "ECA_3_START", "ECA_3_END");
+	ECA_4.SaveState(scn, "ECA_4_START", "ECA_4_END");
+	rjb.SaveState(scn);
+	drb.SaveState(scn);
+	papiWriteScenario_bool(scn, "CMPowerToCDRBusRelayA", CMPowerToCDRBusRelayA);
+	papiWriteScenario_bool(scn, "CMPowerToCDRBusRelayB", CMPowerToCDRBusRelayB);
+	papiWriteScenario_bool(scn, "SLADockingLightPressureSwitchRelay", SLADockingLightPressureSwitchRelay);
+
+	// Save Relay Boxes
+	Panel1RelayBox.SaveState(scn);
+	Panel2RelayBox.SaveState(scn);
+
+	// Save COMM
+	SBand.SaveState(scn);
+	SBandSteerable.SaveState(scn);
+	VHF.SaveState(scn);
+	DSEA.SaveState(scn);
+
+	// Save CWEA
+	CWEA.SaveState(scn, CWEA_START_STRING, CWEA_END_STRING);
+
+	// Save ECS
+	ForwardHatch.SaveState(scn);
+	OverheadHatch.SaveState(scn);
+	PrimGlycolPumpController.SaveState(scn);
+	SuitFanDPSensor.SaveState(scn);
+	CabinPressureSwitch.SaveState(scn, "CABINPRESSURESWITCH");
+	SuitPressureSwitch.SaveState(scn, "SUITPRESSURESWITCH");
+	CrewStatus.SaveState(scn);
 
 	// Save EDS
 	eds.SaveState(scn,"LEM_EDS_START","LEM_EDS_END");
 	RR.SaveState(scn,"LEM_RR_START","LEM_RR_END");
 	LR.SaveState(scn, "LEM_LR_START", "LEM_LR_END");
+	RadarTape.SaveState(scn, "RADARTAPE_START", "RADARTAPE_END");
+	crossPointerLeft.SaveState(scn, CROSSPOINTER_LEFT_STRING);
+	crossPointerRight.SaveState(scn, CROSSPOINTER_RIGHT_STRING);
 
+	//Save Optics
+	optics.SaveState(scn);
+
+	// Save FDAIs
 	fdaiLeft.SaveState(scn, FDAI_START_STRING, FDAI_END_STRING);
+	fdaiRight.SaveState(scn, FDAI2_START_STRING, FDAI2_END_STRING);
 
 	//Save DPS
+	DPSPropellant.SaveState(scn);
 	DPS.SaveState(scn, "DPS_BEGIN", "DPS_END");
 	//Save pitch and roll gimbal actuators
 	oapiWriteLine(scn, "DPSGIMBALACTUATOR_PITCH_BEGIN");
@@ -1675,7 +2615,59 @@ void LEM::clbkSaveState (FILEHANDLE scn)
 	DPS.rollGimbalActuator.SaveState(scn);
 	oapiWriteLine(scn, "DECA_BEGIN");
 	deca.SaveState(scn);
+	scca1.SaveState(scn, "SCCA1_BEGIN", "SCCA_END");
+	scca2.SaveState(scn, "SCCA2_BEGIN", "SCCA_END");
+	scca3.SaveState(scn, "SCCA3_BEGIN", "SCCA_END");
+	if (aeaa) aeaa->SaveState(scn);
+	APSPropellant.SaveState(scn);
+	APS.SaveState(scn, "APS_BEGIN", "APS_END");
+	RCSA.SaveState(scn, "RCSPROPELLANT_A_BEGIN", "RCSPROPELLANT_END");
+	RCSB.SaveState(scn, "RCSPROPELLANT_B_BEGIN", "RCSPROPELLANT_END");
+	tca1A.SaveState(scn, "RCSTCA_1A_BEGIN", "RCSTCA_END");
+	tca2A.SaveState(scn, "RCSTCA_2A_BEGIN", "RCSTCA_END");
+	tca3A.SaveState(scn, "RCSTCA_3A_BEGIN", "RCSTCA_END");
+	tca4A.SaveState(scn, "RCSTCA_4A_BEGIN", "RCSTCA_END");
+	tca1B.SaveState(scn, "RCSTCA_1B_BEGIN", "RCSTCA_END");
+	tca2B.SaveState(scn, "RCSTCA_2B_BEGIN", "RCSTCA_END");
+	tca3B.SaveState(scn, "RCSTCA_3B_BEGIN", "RCSTCA_END");
+	tca4B.SaveState(scn, "RCSTCA_4B_BEGIN", "RCSTCA_END");
+	ordeal.SaveState(scn);
+	atca.SaveState(scn);
+	MissionTimerDisplay.SaveState(scn, "MISSIONTIMER_START", MISSIONTIMER_END_STRING, false);
+	EventTimerDisplay.SaveState(scn, "EVENTTIMER_START", EVENTTIMER_END_STRING, true);
 	checkControl.save(scn);
+}
+
+void LEM::QuicksaveScenario()
+{
+	double time = MissionTime;
+	VECTOR3 hhhmmss = _V(0, 0, 0);
+	char timeSign = '+';
+
+	if (time < 0) {
+		time = abs(time);
+		timeSign = '-';
+	}
+
+	time = round(time / 0.01) * 0.01;
+
+	hhhmmss.x = (int)trunc(time / 3600.0);
+	hhhmmss.y = (int)trunc((time - 3600.0 * hhhmmss.x) / 60.0);
+	hhhmmss.z = time - (double)(3600 * hhhmmss.x + 60 * hhhmmss.y);
+
+	char scnPath[64] = "";
+	char scnMission[128] = "";
+	char scnTime[64] = "";
+	strcpy(scnPath, "/Quicksave/");
+	strcpy(scnMission, pMission->GetMissionName().c_str());
+	sprintf(scnTime, " %c%03dh %02dm %05.2fs", timeSign, (int)hhhmmss.x, (int)hhhmmss.y, hhhmmss.z);
+
+	char scnName[256] = "";
+	strcat(scnName, scnPath);
+	strcat(scnName, scnMission);
+	strcat(scnName, scnTime);
+
+	oapiSaveScenario(scnName, "");
 }
 
 bool LEM::clbkLoadGenericCockpit ()
@@ -1703,36 +2695,30 @@ bool LEM::SetupPayload(PayloadSettings &ls)
 	char CSMName[64];
 
 	MissionTime = ls.MissionTime;
-	MissionTimerDisplay.SetTime(MissionTime);
 
-	agc.SetDesiredLanding(ls.LandingLatitude, ls.LandingLongitude, ls.LandingAltitude);
-	strncpy (AudioLanguage, ls.language, 64);
-	strncpy (CSMName, ls.CSMName, 64);
+	strncpy(CSMName, ls.CSMName, 64);
 
 	Crewed = ls.Crewed;
 	AutoSlow = ls.AutoSlow;
-	Realism = ls.Realism;
 	ApolloNo = ls.MissionNo;
 
 	DescentFuelMassKg = ls.DescentFuelKg;
 	AscentFuelMassKg = ls.AscentFuelKg;
+	DescentEmptyMassKg = ls.DescentEmptyKg;
+	AscentEmptyMassKg = ls.AscentEmptyKg;
 
-	agc.SetMissionInfo(ApolloNo, Realism, CSMName);
-	agc.SetVirtualAGC(ls.Yaagc);
+	pMission->LoadMission(ApolloNo);
+
+	agc.SetOtherVesselName(CSMName);
+	CreateMissionSpecificSystems();
 
 	// Initialize the checklist Controller in accordance with scenario settings.
 	checkControl.init(ls.checklistFile, true);
-	checkControl.autoExecute(ls.checkAutoExecute);
 
-	//Set the transfered payload setting for the checklist controller
-	if (!Crewed) {
-		ChecklistAutoDisabled = !ls.checkAutoExecute;
-	} else if (Realism) {
-		VAGCChecklistAutoEnabled = ls.checkAutoExecute;
-	} else {
-		ChecklistAutoDisabled = !ls.checkAutoExecute;
-	}
 	// Sounds are initialized during the first timestep
+	// or here
+	SetLmVesselDockStage();
+	PostLoadSetup();
 
 	return true;
 }
@@ -1742,166 +2728,171 @@ void LEM::PadLoad(unsigned int address, unsigned int value)
 	agc.PadLoad(address, value);
 }
 
-// *** REACTION CONTROL SYSTEM ***
-void LEM::CheckRCS(){
-	/* sprintf(oapiDebugString(),"CheckRCS: %d %d %f %f",GetValveState(LEM_RCS_MAIN_SOV_A),GetValveState(LEM_RCS_MAIN_SOV_B),
-		GetPropellantMass(ph_DscRCSA),GetPropellantMass(ph_DscRCSB)); */	
-	if(GetValveState(LEM_RCS_MAIN_SOV_A)){
-		SetThrusterResource(th_rcs[0],ph_RCSA);
-		SetThrusterResource(th_rcs[1],ph_RCSA);
-		SetThrusterResource(th_rcs[6],ph_RCSA);
-		SetThrusterResource(th_rcs[7],ph_RCSA);
-		SetThrusterResource(th_rcs[8],ph_RCSA);
-		SetThrusterResource(th_rcs[9],ph_RCSA);
-		SetThrusterResource(th_rcs[14],ph_RCSA);
-		SetThrusterResource(th_rcs[15],ph_RCSA);
-	}else{
-		SetThrusterResource(th_rcs[0],NULL);
-		SetThrusterResource(th_rcs[1],NULL);
-		SetThrusterResource(th_rcs[6],NULL);
-		SetThrusterResource(th_rcs[7],NULL);
-		SetThrusterResource(th_rcs[8],NULL);
-		SetThrusterResource(th_rcs[9],NULL);
-		SetThrusterResource(th_rcs[14],NULL);
-		SetThrusterResource(th_rcs[15],NULL);
-	}
-	if(GetValveState(LEM_RCS_MAIN_SOV_B)){
-		SetThrusterResource(th_rcs[2],ph_RCSB);
-		SetThrusterResource(th_rcs[3],ph_RCSB);
-		SetThrusterResource(th_rcs[4],ph_RCSB);
-		SetThrusterResource(th_rcs[5],ph_RCSB);
-		SetThrusterResource(th_rcs[10],ph_RCSB);
-		SetThrusterResource(th_rcs[11],ph_RCSB);
-		SetThrusterResource(th_rcs[12],ph_RCSB);
-		SetThrusterResource(th_rcs[13],ph_RCSB);
-	}else{
-		SetThrusterResource(th_rcs[2],NULL);
-		SetThrusterResource(th_rcs[3],NULL);
-		SetThrusterResource(th_rcs[4],NULL);
-		SetThrusterResource(th_rcs[5],NULL);
-		SetThrusterResource(th_rcs[10],NULL);
-		SetThrusterResource(th_rcs[11],NULL);
-		SetThrusterResource(th_rcs[12],NULL);
-		SetThrusterResource(th_rcs[13],NULL);
-	}
-	return;
+void LEM::AEAPadLoad(unsigned int address, unsigned int value)
+{
+	aea.PadLoad(address, value);
 }
 
+// Set level of RCS thruster, using secondary coils
 void LEM::SetRCSJet(int jet, bool fire) {
-	/// \todo Only for the Virtual AGC for now
-	if (agc.IsVirtualAGC()) {
-		SetThrusterLevel(th_rcs[jet], fire);
-	}
+	if (th_rcs[jet] == NULL) return;  // Sanity check
+	SetThrusterLevel(th_rcs[jet], fire);
 }
 
+double LEM::GetRCSThrusterLevel(int jet)
+{
+	if (th_rcs[jet] == NULL) return 0.0;  // Sanity check
+	return GetThrusterLevel(th_rcs[jet]);
+}
 
 // Set level of RCS thruster, using primary coils
 void LEM::SetRCSJetLevelPrimary(int jet, double level) {
-	/* THRUSTER TABLE:
-		0	A1U		8	A3U
-		1	A1F		9	A3R
-		2	B1L		10	B3A
-		3	B1D		11	B3D
-
-		4	B2U		12	B4U
-		5	B2L		13	B4F
-		6	A2A		14	A4R
-		7	A2D		15	A4D
-	*/
-	// The thruster is a Marquardt R-4D, which uses 46 watts @ 28 volts to fire.
-	// This applies to the SM as well, someone should probably tell them about this.
-	// RCS pressurized?
-
-	//Direct override
-	if (atca.GetDirectRollActive())
-	{
-		if (jet == 0 || jet == 3 || jet == 4 || jet == 7 || jet == 8 || jet == 11 || jet == 12 || jet == 15)
-		{
-			return;
-		}
-	}
-	if (atca.GetDirectPitchActive())
-	{
-		if (jet == 0 || jet == 3 || jet == 4 || jet == 7 || jet == 8 || jet == 11 || jet == 12 || jet == 15)
-		{
-			return;
-		}
-	}
-	if (atca.GetDirectYawActive())
-	{
-		if (jet == 1 || jet == 2 || jet == 5 || jet == 6 || jet == 9 || jet == 10 || jet == 13 || jet == 14)
-		{
-			return;
-		}
-	}
-
-	// Is this thruster on?	
-	switch(jet){
-		// SYS A
-		case 0: // QUAD 1
-		case 1:
-			if(RCS_A_QUAD1_TCA_CB.Voltage() > 24){ RCS_A_QUAD1_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-		case 6: // QUAD 2
-		case 7:
-			if(RCS_A_QUAD2_TCA_CB.Voltage() > 24){ RCS_A_QUAD2_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-		case 8: // QUAD 3
-		case 9:
-			if(RCS_A_QUAD3_TCA_CB.Voltage() > 24){ RCS_A_QUAD3_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-		case 14: // QUAD 4
-		case 15:
-			if(RCS_A_QUAD4_TCA_CB.Voltage() > 24){ RCS_A_QUAD4_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-
-		// SYS B
-		case 2: // QUAD 1
-		case 3:
-			if(RCS_B_QUAD1_TCA_CB.Voltage() > 24){ RCS_B_QUAD1_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-		case 4: // QUAD 2
-		case 5:
-			if(RCS_B_QUAD2_TCA_CB.Voltage() > 24){ RCS_B_QUAD2_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-		case 10: // QUAD 3
-		case 11:
-			if(RCS_B_QUAD3_TCA_CB.Voltage() > 24){ RCS_B_QUAD3_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-		case 12: // QUAD 4
-		case 13:
-			if(RCS_B_QUAD4_TCA_CB.Voltage() > 24){ RCS_B_QUAD4_TCA_CB.DrawPower(46); }else{ level = 0; }
-			break;
-	}
-
+	if (th_rcs[jet] == NULL) return;  // Sanity check
 	SetThrusterLevel(th_rcs[jet], level);
 }
 
-void LEM::RCSSoundTimestep() {
+void LEM::EngineSoundTimestep() {
 
 	// In case of disabled Orbiter attitude thruster groups OrbiterSound plays no
 	// engine sound, so this needs to be done manually
 
 	int i;
 	bool on = false;
-	if (OrbiterAttitudeDisabled) {
-		// LM RCS
-		for (i = 0; i < 16; i++) {
-			if (th_rcs[i]) {
-				if (GetThrusterLevel(th_rcs[i])) on = true;
-			}
+	// LM RCS
+	for (i = 0; i < 16; i++) {
+		if (th_rcs[i]) {
+			if (GetThrusterLevel(th_rcs[i])) on = true;
 		}
-		// Play/stop sounds
-		if (on) {
-			if (RCSFireSound.isPlaying()) {
-				RCSSustainSound.play(LOOP);
-			}
-			else if (!RCSSustainSound.isPlaying()) {
-				RCSFireSound.play();
-			}
+	}
+	// Play/stop sounds
+	if (on) {
+		if (RCSFireSound.isPlaying()) {
+			RCSSustainSound.play(LOOP);
 		}
-		else {
-			RCSSustainSound.stop();
+		else if (!RCSSustainSound.isPlaying()) {
+			RCSFireSound.play();
 		}
+	}
+	else {
+		RCSSustainSound.stop();
+	}
+
+	//APS/DPS sound
+	if (th_hover[0])
+	{
+		double lvl;
+		if (lvl = GetThrusterLevel(th_hover[0]))
+		{
+			EngineS.play(LOOP, lvl);
+		}
+		else
+		{
+			EngineS.stop();
+		}
+	}
+}
+
+void LEM::UpdateMassAndCoG()
+{
+	CurrentFuelWeight = 0;
+	if (ph_Asc != NULL) { CurrentFuelWeight += GetPropellantMass(ph_Asc); }
+	if (ph_Dsc != NULL) { CurrentFuelWeight += GetPropellantMass(ph_Dsc); }
+	if (ph_RCSA != NULL) { CurrentFuelWeight += GetPropellantMass(ph_RCSA); }
+	if (ph_RCSB != NULL) { CurrentFuelWeight += GetPropellantMass(ph_RCSB); }
+	// If the weight has changed by more than this value, update things.
+	// The value is to be adjusted such that the updates are not too frequent (impacting framerate)
+	// but are sufficiently fine to keep the LGC happy.
+	if ((LastFuelWeight - CurrentFuelWeight) > 100.0) {
+		// Update physical parameters
+		VECTOR3 pmi, CoG;
+		CalculatePMIandCOG(pmi, CoG);
+		// Use SetPMI, ShiftCG, etc.
+		VECTOR3 CoGShift = CoG - currentCoG;
+		ShiftCG(CoGShift);
+		SetPMI(pmi);
+		currentCoG = CoG;
+
+		//Touchdown Points
+		DefineTouchdownPoints(stage);
+
+		//Lights
+		trackLightPos -= CoGShift;
+		for (int i = 0;i < 5;i++)
+		{
+			dockingLightsPos[i] -= CoGShift;
+		}
+
+		// All done!
+		LastFuelWeight = CurrentFuelWeight;
+	}
+}
+
+double LEM::GetAscentStageMass()
+{
+	if (stage < 2)
+	{
+		return GetMass() - GetPropellantMass(ph_Dsc) - DescentEmptyMassKg;
+	}
+
+	return GetMass();
+}
+
+void LEM::StartSeparationPyros()
+{
+	LEMToSLAConnector.StartSeparationPyros();
+}
+
+void LEM::StopSeparationPyros()
+{
+	LEMToSLAConnector.StopSeparationPyros();
+}
+
+void LEM::CalculatePMIandCOG(VECTOR3 &PMI, VECTOR3 &COG)
+{
+	double tanky, resty, fm, restmass, totaly;
+	double m = GetMass();
+
+	//Descent stage
+	if (stage < 2)
+	{
+		//Y-coordinate of DPS propellant tanks
+		tanky = 4.067429;
+		//Y-coordinate of "rest" of the full LM (empirically derived)
+		resty = 5.5;
+		fm = 0.0;
+		if (ph_Dsc != NULL) { fm = GetPropellantMass(ph_Dsc); }
+		restmass = m - fm;
+		totaly = (tanky*fm + resty * restmass) / m;
+
+		//5.4616 is the offset between the full LM mesh and the LM coordinate system
+		COG = _V(0.0, totaly - 5.4616, 0.0);
+		//COG = _V(0.0, 0.0, 0.0);
+		PMI = _V(2.5428, 2.2871, 2.7566);
+	}
+	//Ascent stage
+	else
+	{
+		//LM-7 data from Operational Data Book
+		MATRIX3 CGData = pMission->GetLMCGCoefficients();
+
+		VECTOR3 p;
+		p.x = CGData.m11 * m*m + CGData.m12 * m + CGData.m13;
+		p.y = CGData.m21 * m*m + CGData.m22 * m + CGData.m23;
+		p.z = CGData.m31 * m*m + CGData.m32 * m + CGData.m33;
+		//7.2116 is the offset between the ascent stage mesh and the LM coordinate system
+		COG = _V(p.y, p.x - 7.2116, p.z); //Switch to Orbiter coordinates here
+
+		//LM-7 mass data from Operational Data Book
+		static double xaxis[3] = { -9.773352930507752e-09,  -2.002652528853579e-04,   2.158070696191321e+00 };
+		static double yaxis[3] = { -1.982580828901464e-08,   2.180921051287748e-04,   1.279468795611901e+00 };
+		static double zaxis[3] = { -1.493493149106471e-07,   1.346185241563343e-03,  -1.387949293268988e+00 };
+
+		p.x = xaxis[0] * m*m + xaxis[1] * m + xaxis[2];
+		p.y = yaxis[0] * m*m + yaxis[1] * m + yaxis[2];
+		p.z = zaxis[0] * m*m + zaxis[1] * m + zaxis[2];
+		PMI = p;
+
+		//PMI = _V(2.8, 2.29, 2.37);
+		//COG = _V(0, 0, 0);
 	}
 }

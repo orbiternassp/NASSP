@@ -22,9 +22,9 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
-#include "orbiterSDK.h"
+#include "Orbitersdk.h"
 
 #include "nasspdefs.h"
 #include "nasspsound.h"
@@ -40,23 +40,6 @@ S1C::S1C (OBJHANDLE hObj, int fmodel) : VESSEL2(hObj, fmodel)
 
 {
 	InitS1c();
-
-	//
-	// We need to turn off most of the Orbitersound options.
-	//
-
-#if 0
-	/// \todo The sound initialization seems to take a lot of time (up to 5s on my system) 
-    /// causing problems during creation of the S1C. Since the sound inside the S1C isn't very important
-	/// it's disabled for the moment. 
-	
-	soundlib.InitSoundLib(hObj, SOUND_DIRECTORY);
-	soundlib.SoundOptionOnOff(PLAYCABINAIRCONDITIONING, FALSE);
-	soundlib.SoundOptionOnOff(PLAYCABINRANDOMAMBIANCE, FALSE);
-	soundlib.SoundOptionOnOff(PLAYRADIOATC, FALSE);
-	soundlib.SoundOptionOnOff(PLAYWHENATTITUDEMODECHANGE, FALSE);
-	soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-#endif
 }
 
 S1C::~S1C()
@@ -80,7 +63,6 @@ void S1C::InitS1c()
 
 	EmptyMass = 50000.0;
 	MainFuel = 5000.0;
-	Realism = REALISM_DEFAULT;
 	EngineNum = 5;
 
 	RetrosFired = false;
@@ -121,7 +103,7 @@ void S1C::SetS1c()
 	SetCW (0.5, 1.1, 2, 2.4);
 	SetRotDrag (_V(2,2,2));
 	SetPitchMomentScale (0);
-	SetBankMomentScale (0);
+	SetYawMomentScale (0);
 	SetLiftCoeffFunc (0);
     ClearMeshes();
     ClearExhaustRefs();
@@ -134,7 +116,7 @@ void S1C::SetS1c()
 
 	SetCameraRotationRange(0.0, 0.0, 0.0, 0.0);
 	SetCameraDefaultDirection(v2);
-	oapiCameraSetCockpitDir(0,0);
+	//oapiCameraSetCockpitDir(0,0); //This thingy messes up the VC camera dir on SIC staging
 	SetCameraOffset(v);
 }
 
@@ -189,6 +171,26 @@ void S1C::clbkPreStep(double simt, double simdt, double mjd)
 	}
 }
 
+void S1C::clbkPostCreation()
+{
+	//
+// We need to turn off most of the Orbitersound options.
+//
+
+#if 0
+	/// \todo The sound initialization seems to take a lot of time (up to 5s on my system) 
+	/// causing problems during creation of the S1C. Since the sound inside the S1C isn't very important
+	/// it's disabled for the moment. 
+
+	soundlib.InitSoundLib(this, SOUND_DIRECTORY);
+	soundlib.SoundOptionOnOff(PLAYCABINAIRCONDITIONING, FALSE);
+	soundlib.SoundOptionOnOff(PLAYCABINRANDOMAMBIANCE, FALSE);
+	soundlib.SoundOptionOnOff(PLAYRADIOATC, FALSE);
+	soundlib.SoundOptionOnOff(PLAYWHENATTITUDEMODECHANGE, FALSE);
+	soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
+#endif
+}
+
 void S1C::clbkSaveState (FILEHANDLE scn)
 
 {
@@ -197,7 +199,6 @@ void S1C::clbkSaveState (FILEHANDLE scn)
 	oapiWriteScenario_int (scn, "MAINSTATE", GetMainState());
 	oapiWriteScenario_int (scn, "VECHNO", VehicleNo);
 	oapiWriteScenario_int (scn, "STATE", State);
-	oapiWriteScenario_int (scn, "REALISM", Realism);
 	oapiWriteScenario_float (scn, "EMASS", EmptyMass);
 	oapiWriteScenario_float (scn, "FMASS", MainFuel);
 	oapiWriteScenario_float (scn, "MISSNTIME", MissionTime);
@@ -416,10 +417,6 @@ void S1C::clbkLoadStateEx (FILEHANDLE scn, void *vstatus)
 			sscanf (line+5, "%d", &i);
 			State = (S1cState) i;
 		}
-		else if (!strnicmp (line, "REALISM", 7))
-		{
-			sscanf (line+7, "%d", &Realism);
-		}
 		else
 		{
 			ParseScenarioLineEx (line, vstatus);
@@ -481,7 +478,6 @@ void S1C::SetState(S1CSettings &state)
 	{
 		MissionTime = state.MissionTime;
 		VehicleNo = state.VehicleNo;
-		Realism = state.Realism;
 		RetroNum = state.RetroNum;
 		LowRes = state.LowRes;
 		Stretched = state.Stretched;

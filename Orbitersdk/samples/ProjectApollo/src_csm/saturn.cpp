@@ -21,8 +21,9 @@
   See http://nassp.sourceforge.net/license/ for more details.
 
   **************************************************************************/
+#define ORBITER_MODULE
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -33,23 +34,27 @@
 #include "resource.h"
 #include "nasspdefs.h"
 #include "nasspsound.h"
+#include "nassputils.h"
 
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
-#include "IMU.h"
-#include "lvimu.h"
 #include "saturn.h"
 #include "ioChannels.h"
 #include "tracer.h"
 #include "sm.h"
 #include "sivb.h"
-#include "lemcomputer.h"
+#include "LEMcomputer.h"
 #include "LEM.h"
 #include "papi.h"
+#include "mcc.h"
+#include "mccvessel.h"
+#include "LVDC.h"
+#include "iu.h"
+#include "Mission.h"
+#include "Autosave.h"
 
-#include "CollisionSDK/CollisionSDK.h"
+#include "eva.h"
+
 #include <crtdbg.h>
 
 extern "C" {
@@ -67,8 +72,234 @@ extern "C" {
 	long int random ();
 }
 
+using namespace nassp;
+
 //extern FILE *PanelsdkLogFile;
 
+#define CSM_AXIS_INPUT_CNT  53
+VesimInputDefinition vesim_csm_inputs[CSM_AXIS_INPUT_CNT] = {
+	{ CSM_AXIS_INPUT_RHC_R,       "RHC Roll",                      VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ CSM_AXIS_INPUT_RHC_P,       "RHC Pitch",                     VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ CSM_AXIS_INPUT_RHC_Y,       "RHC Yaw",                       VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ CSM_AXIS_INPUT_THC_X,       "THC X",                         VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ CSM_AXIS_INPUT_THC_Y,       "THC Y",                         VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ CSM_AXIS_INPUT_THC_Z,       "THC Z",                         VESIM_INPUTTYPE_AXIS,     VESIM_DEFAULT_AXIS_VALUE, false },
+	{ CSM_BUTTON_INPUT_THC_CCW,   "THC Move CCW",                  VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_INPUT_THC_CW,    "THC Move CW",                   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_ROT_LIN,         "Rotation/Translation toggle",   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_PRO,       "Main DSKY PRO",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_KEY_REL,   "Main DSKY KEY REL",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_VERB,      "Main DSKY VERB",                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NOUN,      "Main DSKY NOUN",                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_ENTR,      "Main DSKY ENTR",                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_CLR,       "Main DSKY CLR",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_PLUS,      "Main DSKY +",                   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_MINUS,     "Main DSKY -",                   VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_RSET,      "Main DSKY RSET",                VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_0,     "Main DSKY Number 0",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_1,     "Main DSKY Number 1",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_2,     "Main DSKY Number 2",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_3,     "Main DSKY Number 3",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_4,     "Main DSKY Number 4",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_5,     "Main DSKY Number 5",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_6,     "Main DSKY Number 6",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_7,     "Main DSKY Number 7",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_8,     "Main DSKY Number 8",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY1_NUM_9,     "Main DSKY Number 9",            VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_PRO,       "LEB DSKY PRO",                  VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_KEY_REL,   "LEB DSKY KEY REL",              VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_VERB,      "LEB DSKY VERB",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NOUN,      "LEB DSKY NOUN",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_ENTR,      "LEB DSKY ENTR",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_CLR,       "LEB DSKY CLR",                  VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_PLUS,      "LEB DSKY +",                    VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_MINUS,     "LEB DSKY -",                    VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_RSET,      "LEB DSKY RSET",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_0,     "LEB DSKY Number 0",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_1,     "LEB DSKY Number 1",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_2,     "LEB DSKY Number 2",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_3,     "LEB DSKY Number 3",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_4,     "LEB DSKY Number 4",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_5,     "LEB DSKY Number 5",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_6,     "LEB DSKY Number 6",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_7,     "LEB DSKY Number 7",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_8,     "LEB DSKY Number 8",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DSKY2_NUM_9,     "LEB DSKY Number 9",             VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DIR_ULL,         "Direct Ullage",                 VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_THR_ON,          "Thrust On",                     VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DVTA_NORM,       "DV Thrust A Norm",              VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DVTA_OFF,        "DV Thrust A Off",               VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DVTB_NORM,       "DV Thrust B Norm",              VESIM_INPUTTYPE_BUTTON,  0, true },
+	{ CSM_BUTTON_DVTB_OFF,        "DV Thrust B Off",               VESIM_INPUTTYPE_BUTTON,  0, true }
+};
+
+void cbCSMVesim(int inputID, int eventType, int newValue, void *pdata) {
+	Saturn *pSaturn = (Saturn *)pdata;
+	if (eventType == VESIM_EVTTYPE_BUTTON_ON) {
+		switch (inputID) {
+		case CSM_BUTTON_ROT_LIN:			
+			if (pSaturn->GetAttitudeMode() == RCS_ROT)
+				pSaturn->SetAttitudeMode(RCS_LIN);
+			else
+				pSaturn->SetAttitudeMode(RCS_ROT);
+			break;
+		case CSM_BUTTON_INPUT_THC_CCW:
+			pSaturn->MoveTHC(1);
+			break;
+		case CSM_BUTTON_INPUT_THC_CW:
+			pSaturn->MoveTHC(0);
+			break;
+		case CSM_BUTTON_DSKY1_PRO:
+			pSaturn->dsky.ProceedPressed();
+			break;
+		case CSM_BUTTON_DSKY1_KEY_REL:
+			pSaturn->dsky.KeyRel();
+			break;
+		case CSM_BUTTON_DSKY1_VERB:
+			pSaturn->dsky.VerbPressed();
+			break;
+		case CSM_BUTTON_DSKY1_NOUN:
+			pSaturn->dsky.NounPressed();
+			break;
+		case CSM_BUTTON_DSKY1_ENTR:
+			pSaturn->dsky.EnterPressed();
+			break;
+		case CSM_BUTTON_DSKY1_CLR:
+			pSaturn->dsky.ClearPressed();
+			break;
+		case CSM_BUTTON_DSKY1_PLUS:
+			pSaturn->dsky.PlusPressed();
+			break;
+		case CSM_BUTTON_DSKY1_MINUS:
+			pSaturn->dsky.MinusPressed();
+			break;
+		case CSM_BUTTON_DSKY1_RSET:
+			pSaturn->dsky.ResetPressed();
+			break;
+		case CSM_BUTTON_DSKY1_NUM_0:
+			pSaturn->dsky.NumberPressed(0);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_1:
+			pSaturn->dsky.NumberPressed(1);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_2:
+			pSaturn->dsky.NumberPressed(2);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_3:
+			pSaturn->dsky.NumberPressed(3);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_4:
+			pSaturn->dsky.NumberPressed(4);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_5:
+			pSaturn->dsky.NumberPressed(5);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_6:
+			pSaturn->dsky.NumberPressed(6);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_7:
+			pSaturn->dsky.NumberPressed(7);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_8:
+			pSaturn->dsky.NumberPressed(8);
+			break;
+		case CSM_BUTTON_DSKY1_NUM_9:
+			pSaturn->dsky.NumberPressed(9);
+			break;
+		case CSM_BUTTON_DSKY2_PRO:
+			pSaturn->dsky2.ProceedPressed();
+			break;
+		case CSM_BUTTON_DSKY2_KEY_REL:
+			pSaturn->dsky2.KeyRel();
+			break;
+		case CSM_BUTTON_DSKY2_VERB:
+			pSaturn->dsky2.VerbPressed();
+			break;
+		case CSM_BUTTON_DSKY2_NOUN:
+			pSaturn->dsky2.NounPressed();
+			break;
+		case CSM_BUTTON_DSKY2_ENTR:
+			pSaturn->dsky2.EnterPressed();
+			break;
+		case CSM_BUTTON_DSKY2_CLR:
+			pSaturn->dsky2.ClearPressed();
+			break;
+		case CSM_BUTTON_DSKY2_PLUS:
+			pSaturn->dsky2.PlusPressed();
+			break;
+		case CSM_BUTTON_DSKY2_MINUS:
+			pSaturn->dsky2.MinusPressed();
+			break;
+		case CSM_BUTTON_DSKY2_RSET:
+			pSaturn->dsky2.ResetPressed();
+			break;
+		case CSM_BUTTON_DSKY2_NUM_0:
+			pSaturn->dsky2.NumberPressed(0);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_1:
+			pSaturn->dsky2.NumberPressed(1);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_2:
+			pSaturn->dsky2.NumberPressed(2);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_3:
+			pSaturn->dsky2.NumberPressed(3);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_4:
+			pSaturn->dsky2.NumberPressed(4);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_5:
+			pSaturn->dsky2.NumberPressed(5);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_6:
+			pSaturn->dsky2.NumberPressed(6);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_7:
+			pSaturn->dsky2.NumberPressed(7);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_8:
+			pSaturn->dsky2.NumberPressed(8);
+			break;
+		case CSM_BUTTON_DSKY2_NUM_9:
+			pSaturn->dsky2.NumberPressed(9);
+			break;
+		case CSM_BUTTON_DIR_ULL:
+			pSaturn->DirectUllageButton.VesimSwitchTo(1);
+			break;
+		case CSM_BUTTON_THR_ON:
+			pSaturn->ThrustOnButton.VesimSwitchTo(1);
+			break;
+		case CSM_BUTTON_DVTA_NORM:
+			pSaturn->dVThrust1Switch.VesimSwitchTo(TOGGLESWITCH_UP);
+			break;
+		case CSM_BUTTON_DVTA_OFF:
+			pSaturn->dVThrust1Switch.VesimSwitchTo(TOGGLESWITCH_DOWN);
+			break;
+		case CSM_BUTTON_DVTB_NORM:
+			pSaturn->dVThrust2Switch.VesimSwitchTo(TOGGLESWITCH_UP);
+			break;
+		case CSM_BUTTON_DVTB_OFF:
+			pSaturn->dVThrust2Switch.VesimSwitchTo(TOGGLESWITCH_DOWN);
+			break;
+		}
+	}
+	else if (eventType == VESIM_EVTTYPE_BUTTON_OFF) {
+		switch (inputID) {		
+		case CSM_BUTTON_DSKY1_PRO:
+			pSaturn->dsky.ProceedReleased();
+			break;
+		case CSM_BUTTON_DSKY2_PRO:
+			pSaturn->dsky2.ProceedReleased();
+			break;
+		case CSM_BUTTON_DIR_ULL:
+			pSaturn->DirectUllageButton.VesimSwitchTo(0);
+			break;
+		case CSM_BUTTON_THR_ON:
+			pSaturn->ThrustOnButton.VesimSwitchTo(0);
+			break;
+		}
+	}
+}
 
 // DX8 callback for enumerating joysticks
 BOOL CALLBACK EnumJoysticksCallback(const DIDEVICEINSTANCE* pdidInstance, VOID* pSaturn)
@@ -131,13 +362,26 @@ BOOL CALLBACK EnumAxesCallback( const DIDEVICEOBJECTINSTANCE* pdidoi, VOID* pSat
 #pragma warning ( disable:4355 )
 
 Saturn::Saturn(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel (hObj, fmodel), 
-
-	agc(soundlib, dsky, dsky2, imu, Panelsdk, iuCommandConnector, sivbControlConnector), 
-	dsky(soundlib, agc, 015),
-	dsky2(soundlib, agc, 016), 
-	imu(agc, Panelsdk),
+	inertialData(this),
+	agc(soundlib, dsky, dsky2, imu, scdu, tcdu, Panelsdk),
+	dsky(soundlib, agc, Panelsdk, 015),
+	dsky2(soundlib, agc, Panelsdk, 016),
+	CMCDCBusFeeder("CMC-DCBus-Feeder", Panelsdk),
+	imu(agc, Panelsdk, inertialData),
+	scdu(agc, RegOPTX, 0140, 2),
+	tcdu(agc, RegOPTY, 0141, 2),
+	mechanicalAccelerometer(inertialData),
 	cws(SMasterAlarm, Bclick, Panelsdk),
 	dockingprobe(0, SDockingCapture, SDockingLatch, SDockingExtend, SUndock, CrashBumpS, Panelsdk),
+	LeftIntegralLights(Panelsdk, 11.0), //LH Integral Power (watts)
+	RightIntegralLights(Panelsdk, 13.1), //RH Integral Power (watts)
+	LEBIntegralLights(Panelsdk, 7.1), //LEB Integral Power (watts)
+	LeftNumericLights(Panelsdk),
+	LEBNumericLights(Panelsdk),
+	MissionTimerDisplay(Panelsdk),
+	MissionTimer306Display(Panelsdk),
+	EventTimerDisplay(Panelsdk),
+	EventTimer306Display(Panelsdk),
 	NonEssBus1("Non-Essential-Bus1", &NonessBusSwitch),
 	NonEssBus2("Non-Essential-Bus2", &NonessBusSwitch),
 	ACBus1PhaseA("AC-Bus1-PhaseA", 115, NULL),
@@ -148,7 +392,6 @@ Saturn::Saturn(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel (hObj,
 	ACBus2PhaseC("AC-Bus2-PhaseC", 115, NULL),
 	ACBus1("ACBus1", Panelsdk),
 	ACBus2("ACBus2", Panelsdk),
-	SIVBToCSMPowerSource("SIVBToCSMPower", Panelsdk),
 	CSMToLEMPowerDrain("CSMToLEMPower", Panelsdk),
 	MainBusAController("MainBusAController", Panelsdk),
 	MainBusBController("MainBusBController", Panelsdk),
@@ -166,8 +409,18 @@ Saturn::Saturn(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel (hObj,
 	FlightPostLandingBus("FlightPostLanding-Bus",&FlightPostLandingBusFeeder),
 	FlightPostLandingBusFeeder("FlightPostLanding-Bus-Feeder",Panelsdk, 5),
 	LMUmbilicalFeeder("LM-Umbilical-Feeder", Panelsdk),
+	SCSLogicBus1("SCS-Logic-Bus-1", &SCSLogicBus1Feeder),
+	SCSLogicBus1Feeder("SCS-Logic-Bus-1-Feeder", Panelsdk),
+	SCSLogicBus2("SCS-Logic-Bus-2", NULL),
+	SCSLogicBus2Feeder("SCS-Logic-Bus-2-Feeder", Panelsdk),
+	SCSLogicBus3("SCS-Logic-Bus-3", NULL),
+	SCSLogicBus3Feeder("SCS-Logic-Bus-3-Feeder", Panelsdk),
+	SCSLogicBus4("SCS-Logic-Bus-4", &SCSLogicBus4Feeder),
+	SCSLogicBus4Feeder("SCS-Logic-Bus-4-Feeder", Panelsdk),
 	SwitchPower("Switch-Power", Panelsdk),
 	GaugePower("Gauge-Power", Panelsdk),
+	CryoFanMotorsTank1Feeder("Cryo-Fan-Motors-Tank-1-Feeder", Panelsdk),
+	CryoFanMotorsTank2Feeder("Cryo-Fan-Motors-Tank-2-Feeder", Panelsdk),
 	SMQuadARCS(ph_rcs0, Panelsdk),
 	SMQuadBRCS(ph_rcs1, Panelsdk),
 	SMQuadCRCS(ph_rcs2, Panelsdk),
@@ -175,21 +428,41 @@ Saturn::Saturn(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel (hObj,
 	CMRCS1(ph_rcs_cm_1, Panelsdk),
 	CMRCS2(ph_rcs_cm_2, Panelsdk),
 	SPSPropellant(ph_sps, Panelsdk),
-	SPSEngine(th_main[0]),
+	SPSEngine(th_sps[0]),
 	CMSMPyros("CM-SM-Pyros", Panelsdk),
 	CMSMPyrosFeeder("CM-SM-Pyros-Feeder", Panelsdk),
 	CMDockingRingPyros("CM-DockingRing-Pyros", Panelsdk),
 	CMDockingRingPyrosFeeder("CM-DockingRing-Pyros-Feeder", Panelsdk),
 	CSMLVPyros("CSM-LV-Pyros", Panelsdk),
 	CSMLVPyrosFeeder("CSM-LV-Pyros-Feeder", Panelsdk),
+	ApexCoverPyros("Apex-Cover-Pyros", Panelsdk),
+	ApexCoverPyrosFeeder("Apex-Cover-Pyros-Feeder", Panelsdk),
+	DrogueChutesDeployPyros("Drogue-Chutes-Deploy-Pyros", Panelsdk),
+	DrogueChutesDeployPyrosFeeder("Drogue-Chutes-Deploy-Pyros-Feeder", Panelsdk),
+	MainChutesDeployPyros("Main-Chutes-Deploy-Pyros", Panelsdk),
+	MainChutesDeployPyrosFeeder("Main-Chutes-Deploy-Pyros-Feeder", Panelsdk),
+	MainChutesReleasePyros("Main-Chutes-Release-Pyros", Panelsdk),
+	MainChutesReleasePyrosFeeder("Main-Chutes-Release-Pyros-Feeder", Panelsdk),
+	CabinFan1Feeder("Cabin-Fan-1-Feeder", Panelsdk),
+	CabinFan2Feeder("Cabin-Fan-2-Feeder", Panelsdk),
 	EcsGlycolPumpsSwitch(Panelsdk),
+	GlycolPump1Feeder("Glycol-Pump-1-Feeder", Panelsdk),
+	GlycolPump2Feeder("Glycol-Pump-2-Feeder", Panelsdk),
 	SuitCompressor1Switch(Panelsdk),
 	SuitCompressor2Switch(Panelsdk),
+	SuitCompressor1Feeder("Suit-Compressor-1-Feeder", Panelsdk),
+	SuitCompressor2Feeder("Suit-Compressor-2-Feeder", Panelsdk),
+	RunEVAFeeder("Run-EVA-Feeder", Panelsdk),
 	BatteryCharger("BatteryCharger", Panelsdk),
 	timedSounds(soundlib),
 	iuCommandConnector(agc, this),
-	sivbControlConnector(agc, dockingprobe, this),
 	sivbCommandConnector(this),
+	lemECSConnector(this),
+	payloadCommandConnector(this),
+	CSM_RRTto_LM_RRConnector(this, &RRTsystem),
+	csm_vhfto_lm_vhfconnector(this, &vhftransceiver, &vhfranging),
+	CSMToLEMPowerConnector(this),
+	cdi(this),
 	checkControl(soundlib),
 	MFDToPanelConnector(MainPanel, checkControl),
 	ascp(ThumbClick),
@@ -200,26 +473,108 @@ Saturn::Saturn(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel (hObj,
 	CabinPressureReliefValve1(PostLandingVentSound),
 	CabinPressureReliefValve2(PostLandingVentSound),
 	CrewStatus(CrewDeadSound),
-	CSMDCVoltMeter(20.0, 45.0),
-	CSMACVoltMeter(90.0, 140.0),
+	CSMDCVoltMeter(19.0, 46.0),
+	CSMACVoltMeter(89.0, 131.0),
 	DCAmpMeter(0.0, 100.0),
-	SystemTestAttenuator("SystemTestAttenuator", 0.0, 256.0, 0.0, 5.0),
 	SystemTestVoltMeter(0.0, 5.0),
 	EMSDvSetSwitch(Sclick),
-	SideHatch(HatchOpenSound, HatchCloseSound)	// SDockingCapture
-
+	SideHatch(HatchOpenSound, HatchCloseSound),	// SDockingCapture
+	ForwardHatch(HatchOpenSound, HatchCloseSound),
+	omnia(_V(0.707108, -0.707108, 0.0)), //Orbiter Coordinate System
+	omnib(_V(-0.707108, -0.707108, 0.0)), //Orbiter Coordinate System
+	omnic(_V(-0.707108, 0.707108, 0.0)), //Orbiter Coordinate System
+	omnid(_V(0.707108, 0.707108, 0.0)), //Orbiter Coordinate System
+	vhfAntRight(_V(0.7716246, -0.63607822, 0.0)), //Orbiter Coordinate System
+	vhfAntLeft(_V(-0.7716246, 0.63607822, 0.0)), //Orbiter Coordinate System
+	LogicPowerSwitch(2),
+	H2Tank1TempSensor("H2Tank1-Temp-Sensor", -425.0, -200.0),
+	H2Tank2TempSensor("H2Tank2-Temp-Sensor", -425.0, -200.0),
+	O2Tank1TempSensor("O2Tank1-Temp-Sensor", -325.0, 80.0),
+	O2Tank2TempSensor("O2Tank2-Temp-Sensor", -325.0, 80.0),
+	H2Tank1PressSensor("H2Tank1-Press-Sensor", 0.0, 350.0),
+	H2Tank2PressSensor("H2Tank2-Press-Sensor", 0.0, 350.0),
+	O2Tank1PressSensor("O2Tank1-Press-Sensor", 50.0, 1050.0),
+	O2Tank2PressSensor("O2Tank2-Press-Sensor", 50.0, 1050.0),
+	H2Tank1QuantitySensor("H2Tank1-Quantity-Sensor", 0.0, 1.0, CSM_H2TANK_CAPACITY),
+	H2Tank2QuantitySensor("H2Tank2-Quantity-Sensor", 0.0, 1.0, CSM_H2TANK_CAPACITY),
+	O2Tank1QuantitySensor("O2Tank1-Quantity-Sensor", 0.0, 1.0, CSM_O2TANK_CAPACITY),
+	O2Tank2QuantitySensor("O2Tank2-Quantity-Sensor", 0.0, 1.0, CSM_O2TANK_CAPACITY),
+	FCO2PressureSensor1("FuelCell1-O2-Press-Sensor", 0.0, 75.0),
+	FCO2PressureSensor2("FuelCell2-O2-Press-Sensor", 0.0, 75.0),
+	FCO2PressureSensor3("FuelCell3-O2-Press-Sensor", 0.0, 75.0),
+	FCH2PressureSensor1("FuelCell1-H2-Press-Sensor", 0.0, 75.0),
+	FCH2PressureSensor2("FuelCell2-H2-Press-Sensor", 0.0, 75.0),
+	FCH2PressureSensor3("FuelCell3-H2-Press-Sensor", 0.0, 75.0),
+	FCN2PressureSensor1("FuelCell1-N2-Press-Sensor", 0.0, 75.0),
+	FCN2PressureSensor2("FuelCell2-N2-Press-Sensor", 0.0, 75.0),
+	FCN2PressureSensor3("FuelCell3-N2-Press-Sensor", 0.0, 75.0),
+	FCO2FlowSensor1("FuelCell1-O2-Flow-Sensor", 0.0, 1.6),
+	FCO2FlowSensor2("FuelCell2-O2-Flow-Sensor", 0.0, 1.6),
+	FCO2FlowSensor3("FuelCell3-O2-Flow-Sensor", 0.0, 1.6),
+	FCH2FlowSensor1("FuelCell1-H2-Flow-Sensor", 0.0, 0.2),
+	FCH2FlowSensor2("FuelCell2-H2-Flow-Sensor", 0.0, 0.2),
+	FCH2FlowSensor3("FuelCell3-H2-Flow-Sensor", 0.0, 0.2),
+	CabinPressSensor("Cabin-Press-Sensor", 0.0, 17.0),
+	ECSPressGroups1Feeder("ECS-Press-Groups1-Feeder", Panelsdk),
+	ECSPressGroups2Feeder("ECS-Press-Groups2-Feeder", Panelsdk),
+	CabinTempSensor("Cabin-Temp-Sensor", 40.0, 125.0),
+	ECSTempTransducerFeeder("ECS-Temp-Transducer-Feeder", Panelsdk),
+	InstrumentationPowerFeeder("Instrumentation-Power-Feeder", Panelsdk),
+	SuitCabinDeltaPressSensor("Suit-Cabin-Delta-Press-Sensor", -5.0, 5.0),
+	CO2PartPressSensor("CO2-Part-Press-Sensor", 0.0, 30.0),
+	O2SurgeTankPressSensor("O2-Surge-Tank-Press-Sensor", 50.0, 1050.0),
+	SuitTempSensor("Suit-Temp-Sensor", 20.0, 95.0),
+	ECSWastePotTransducerFeeder("ECS-Waste-Pot-Transducer-Feeder", Panelsdk),
+	WasteH2OQtySensor("Waste-H2O-Qty-Sensor", 0.0, 1.0, 25400.0),
+	PotH2OQtySensor("Pot-H2O-Qty-Sensor", 0.0, 1.0, 16330.0),
+	SuitPressSensor("SuitPressSensor", 0.0, 17.0),
+	SuitCompressorDeltaPSensor("Suit-Compressor-DeltaP-Sensor", 0.0, 1.0),
+	GlycolPumpOutPressSensor("Glycol-Pump-Out-Press-Sensor", 0.0, 60.0),
+	GlyEvapOutSteamTempSensor("Gly-Evap-Out-Steam-Temp-Sensor", 20.0, 95.0),
+	GlyEvapOutTempSensor("Gly-Evap-Out-Temp-Sensor", 25.0, 75.0),
+	GlycolAccumQtySensor("Glycol-Accum-Qty-Sensor", 0.0, 1.0, 10000.0),
+	ECSRadOutTempSensor("ECSRadOutTempSensor", -50.0, 100.0),
+	GlyEvapBackPressSensor("Gly-Evap-Back-Press-Sensor", 0.05, 0.25),
+	ECSO2FlowO2SupplyManifoldSensor("ECS-O2-Flow-O2-Supply-Manifold-Sensor", 0.2, 1.0),
+	O2SupplyManifPressSensor("O2-Supply-Manif-Press-Sensor", 0.0, 150.0),
+	ECSSecTransducersFeeder("ECS-Sec-Transducers-Feeder", Panelsdk),
+	SecGlyPumpOutPressSensor("Sec-Gly-Pump-Out-Press-Sensor", 0.0, 60.0),
+	SecEvapOutLiqTempSensor("Sec-Evap-Out-Liq-Temp-Sensor", 25.0, 75.0),
+	SecGlycolAccumQtySensor("Sec-Glycol-Accum-Qty-Sensor", 0.0, 1.0, 10000.0),
+	SecEvapOutSteamPressSensor("Sec-Evap-Out-Steam-Press-Sensor", 0.05, 0.25),
+	//PriGlycolFlowRateSensor("Pri-Glycol-Flow-Rate-Sensor", 150.0, 300.0)
+	PriEvapInletTempSensor("Pri-Evap-Inlet-Temp-Sensor", 35.0, 100.0),
+	PriRadInTempSensor("Pri-Rad-In-Temp-Sensor", 55.0, 120.0),
+	SecRadInTempSensor("Sec-Rad-In-Temp-Sensor", 55.0, 120.0),
+	SecRadOutTempSensor("Sec-Rad-Out-Temp-Sensor", 30.0, 70.0),
+	CMRCSEngine12TempSensor("CM-RCS-Engine-12-Sensor", -50.0, 50.0),
+	CMRCSEngine14TempSensor("CM-RCS-Engine-14-Sensor", -50.0, 50.0),
+	CMRCSEngine16TempSensor("CM-RCS-Engine-16-Sensor", -50.0, 50.0),
+	CMRCSEngine21TempSensor("CM-RCS-Engine-21-Sensor", -50.0, 50.0),
+	CMRCSEngine24TempSensor("CM-RCS-Engine-24-Sensor", -50.0, 50.0),
+	CMRCSEngine25TempSensor("CM-RCS-Engine-25-Sensor", -50.0, 50.0),
+	BatteryManifoldPressureSensor("Battery-Manifold-Pressure-Sensor", 0.0, 20.0),
+	WasteH2ODumpTempSensor("Waste-H2O-Dump-Temp-Sensor", 0.0, 100.0),
+	UrineDumpTempSensor("Urine-Dump-Temp-Sensor", 0.0, 100.0),
+	SPSFuelLineTempSensor("SPS-Fuel-Line-Temp-Sensor", 0.0, 200.0),
+	SPSOxidizerLineTempSensor("SPS-Oxidizer-Line-Temp-Sensor", 0.0, 200.0),
+	SPSFuelFeedTempSensor("SPS-Fuel-Feed-Temp-Sensor", 0.0, 200.0),
+	SPSOxidizerFeedTempSensor("SPS-Oxidizer-Feed-Temp-Sensor", 0.0, 200.0),
+	SPSEngVlvTempSensor("SPS-Engine-Valve-Temp-Sensor", 0.0, 200.0),
+	DockProbeTempSensor("Docking-Probe-Temp-Sensor", -100.0, 300.0),
+	vesim(&cbCSMVesim, this),
+	CueCards(vcidx, this, 17),
+	Failures(this),
+	pCore(gcGetCoreInterface())
 #pragma warning ( pop ) // disable:4355
 
 {	
 	//_CrtSetDbgFlag ( _CRTDBG_ALLOC_MEM_DF | _CRTDBG_LEAK_CHECK_DF|_CRTDBG_CHECK_ALWAYS_DF );
 	InitSaturnCalled = false;
-	autopilot = false;
-	LastTimestep = 0;
 
-	//
-	// VESSELSOUND initialisation
-	// 
-	soundlib.InitSoundLib(hObj, SOUND_DIRECTORY);
+	//Mission File
+	InitMissionManagementMemory();
+	pMission = paGetDefaultMission();
 
 	cws.MonitorVessel(this);
 	dockingprobe.RegisterVessel(this);
@@ -239,12 +594,20 @@ Saturn::Saturn(OBJHANDLE hObj, int fmodel) : ProjectApolloConnectorVessel (hObj,
 		debugString = &oapiDebugString;
 	}
 
+	// Clobber checklist variables
+	for (int i = 0; i < 16; i++) {
+		Checklist_Variable[i][0] = 0;
+	}
+
 	//
 	// Register visible connectors.
 	//
 	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &MFDToPanelConnector);
+	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &cdi);
 	RegisterConnector(0, &CSMToLEMConnector);
-	RegisterConnector(0, &CSMToSIVBConnector);
+	RegisterConnector(0, &lemECSConnector);
+	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &CSM_RRTto_LM_RRConnector);
+	RegisterConnector(VIRTUAL_CONNECTOR_PORT, &csm_vhfto_lm_vhfconnector);
 }
 
 Saturn::~Saturn()
@@ -252,13 +615,20 @@ Saturn::~Saturn()
 {
 	TRACESETUP("~Saturn");
 
-	if (LMPad) {
-		delete[] LMPad;
-		LMPad = 0;
+	ReleaseSurfaces();
+	ReleaseSurfacesVC();
+	ReleaseCustomCamera();
+
+	if (sivb)
+	{
+		delete sivb;
+		sivb = 0;
 	}
 
+	ClearMissionManagementMemory();
+
 	// Release DirectX joystick stuff
-	if(js_enabled > 0){
+	if(enableVESIM || js_enabled > 0){
 		// Release joysticks
 		while(js_enabled > 0){
 			js_enabled--;
@@ -268,6 +638,16 @@ Saturn::~Saturn()
 		dx8ppv->Release();
 		dx8ppv = NULL;
 	}
+
+	for (int i = 0; i < 2; i++) {
+		delete[] ReticleLineLen[i];
+		for (int k = 0; k < 2; k++)
+			delete[] ReticleLine[i][k];
+	}
+	delete[] ReticlePoint;
+
+	// Waste Disposal animation
+	if (wasteDisposalKnob) delete wasteDisposalKnob;
 
 	//fclose(PanelsdkLogFile);
 }
@@ -291,14 +671,16 @@ void Saturn::initSaturn()
 
 	InterstageAttached = true;
 	LESAttached = true;
+	LESLegsCut = false;
 	ApexCoverAttached = true;
 	ChutesAttached = true;
 	CSMAttached = true;
+	SIMBayPanelJett = false;
 
-	NosecapAttached = false;
-
-	TLICapableBooster = false;
 	TLISoundsLoaded = false;
+	IUSCContPermanentEnabled = true;
+
+	cmpeva = false;
 
 	//
 	// Do we have the Skylab-type SM and CM?
@@ -306,79 +688,44 @@ void Saturn::initSaturn()
 	SkylabSM = false;
 	SkylabCM = false;
 
-	//
-	// Do we have an HGA? This is a 'negative' variable for backward
-	// compatibility with old scenarios... otherwise it would default
-	// to having no HGA when the state was read from those files.
-	//
-	NoHGA = false;
+	CMdocktgt = false;
 
 	//
 	// Or the S1b panel with 8 engine lights?
 	//
 	S1bPanel = false;
 
-	// DS20070204 LVDC++ mode is off by default
-	use_lvdc = false;
-
-	bAbort = false;
-	ABORT_IND = false;
 	LEM_DISPLAY=false;
-	ASTPMission = false;
 
 	AutoSlow = false;
 	Crewed = true;
 	SIVBPayload = PAYLOAD_LEM;
-	CSMSepSet = false;
-	CSMSepTime = 0.0;
-
-	CMSepSet = false;
-	CMSepTime = 0.0;
-
-	CSMAccelSet = false;
-	CSMAccelTime = 0.0;
-	CSMAccelEnd = 0.0;
-	CSMAccelPitch = 0.0;
-
-	PayloadDeploySet = false;
-	PayloadDeployTime = 0.0;
-
-	SIVBBurnStart = 0.0;
-	SIVBApogee = 0.0;
-
-	CSMBurn = false;
-	CSMBurnStart = 0.0;
-	CSMApogee = 0.0;
-	CSMPerigee = 0.0;
 
 	PayloadDataTransfer = false;
 	PostSplashdownPlayed = false;
 	SplashdownPlayed = false;
 
+	FireLEM = false;
+	FireTJM = false;
+	FirePCM = false;
+
 	DeleteLaunchSite = true;
 
 	buildstatus = 6;
 
-	ThrustAdjust = 1.0;
-	MixtureRatio = 5.5;
-	SIVBCutoffTime = -MINUS_INFINITY;
-	J2IsActive = true;
-
 	DockAngle = 0;
-	SeparationSpeed = 0;
-
-	AtempP  = 0;
-	AtempY  = 0;
-	AtempR  = 0;
 
 	StopRot = false;
-	IGMEnabled = false;
 	HasProbe = false;
 
 	LowRes = false;
 
 	SLARotationLimit = 45;
 	SLAWillSeparate = true;
+
+	UseWideSLA = false;
+
+	SLAHasBeacons = false;
 
 	hStage1Mesh = 0;
 	hStage2Mesh = 0;
@@ -390,23 +737,17 @@ void Saturn::initSaturn()
 	hStageSLA4Mesh = 0;
 	SPSidx = 0;
 
-	refSaturn1B = 0;
-	refPREV = 0;
-	AltitudePREV = 0;
-
 	hstg1 = 0;
 	hstg2 = 0;
 	hintstg = 0;
 	hesc1 = 0;
 	hPROBE = 0;
-	hs4bM = 0;
 	hs4b1 = 0;
 	hs4b2 = 0;
 	hs4b3 = 0;
 	hs4b4 = 0;
 	habort = 0;
 	hSMJet = 0;
-	hLMV = 0;
 	hVAB = 0;
 	hML = 0;
 	hCrawler = 0;
@@ -415,6 +756,9 @@ void Saturn::initSaturn()
 	hDrogueChute = 0;
 	hMainChute = 0;
 	hOpticsCover = 0;
+	hLC34 = 0;
+	hLC37 = 0;
+	hLCC = 0;
 
 	//
 	// Apollo 13 flags.
@@ -425,28 +769,18 @@ void Saturn::initSaturn()
 	KranzPlayed = false;
 
 	//
-	// LM PAD data.
-	//
-
-	LMPadCount = 0;
-	LMPad = 0;
-	LMPadLoadCount = 0;
-	LMPadValueCount = 0;
-
-	//
 	// Default mission time to an hour prior to launch.
 	//
 
+	SimulatedTime = 0.0;
 	MissionTime = (-3600);
 	NextMissionEventTime = 0;
-	LastMissionEventTime = 0;
 
 	//
-	// No point trying to destroy things if we haven't launched.
+	// No point trying to destroy things if we haven't launched... unless we had a pad abort
 	//
 
 	NextDestroyCheckTime = 0;
-	NextFailureTime = MINUS_INFINITY;
 
 	//
 	// Panel flash.
@@ -456,59 +790,13 @@ void Saturn::initSaturn()
 	PanelFlashOn = false;
 
 	//
-	// Defaults.
-	//
-
-	agc.SetDesiredApogee(220);
-	agc.SetDesiredPerigee(215);
-	agc.SetDesiredAzimuth(45);
-	agc.SetVesselStats(SPS_ISP, SPS_THRUST, false);
-
-	IGMStartTime = 204.1 ;
-
-	//
-	// Typical center engine shutdown times.
-	//
-
-	FirstStageCentreShutdownTime = 135.0;
-	SecondStageCentreShutdownTime = 460.0;
-
-	//
-	// Stage shutdown times greater than stage burn times, to guarantee we burn all fuel.
-	//
-
-	FirstStageShutdownTime = 250.0;
-	SecondStageShutdownTime = 1000.0;
-
-	//
-	// Same for interstage and LES jettison.
-	//
-
-	InterstageSepTime = 1000.0;
-	LESJettisonTime = 1000.0;
-
-	//
-	// PU shift time. Default to 8:15
-	//
-
-	SecondStagePUShiftTime = 495.0;
-
-	//
-	// Failure modes.
-	//
-
-	LandFail.word = 0;
-	LaunchFail.word = 0;
-	SwitchFail.word = 0;
-
-	//
 	// Configure AGC and DSKY.
 	//
 
 	agc.ControlVessel(this);
 	imu.SetVessel(this, false);
-	dsky.Init(&LightingNumIntLMDCCB, &NumericRotarySwitch);
-	dsky2.Init(&LightingNumIntLEBCB, &Panel100NumericRotarySwitch);
+	dsky.Init(&LeftNumericLights.Variable_115_5VAC_Output, &CMCDCBusFeeder, &NumericRotarySwitch, &LeftIntegralLights.Variable_0_115VAC_Int_Output);
+	dsky2.Init(&LEBNumericLights.Variable_115_5VAC_Output, &CMCDCBusFeeder, &Panel100NumericRotarySwitch, &LEBIntegralLights.Variable_0_115VAC_Int_Output);
 
 	//
 	// Configure SECS.
@@ -520,9 +808,11 @@ void Saturn::initSaturn()
 	//
 	// Wire up timers.
 	//
+	MissionTimerDisplay.Init(&TimersMnACircuitBraker, &TimersMnBCircuitBraker, &LeftNumericLights.Variable_0_115VAC_Num_Output, &cte);
+	MissionTimer306Display.Init(&TimersMnACircuitBraker, &TimersMnBCircuitBraker, &LEBNumericLights.Variable_0_115VAC_Num_Output, &cte);
 
-	MissionTimerDisplay.WireTo(&GaugePower);
-	EventTimerDisplay.WireTo(&GaugePower);
+	EventTimerDisplay.Init(&TimersMnACircuitBraker, &TimersMnBCircuitBraker, NULL);
+	EventTimer306Display.Init(&TimersMnACircuitBraker, &TimersMnBCircuitBraker, NULL);
 
 	//
 	// Configure connectors.
@@ -530,15 +820,18 @@ void Saturn::initSaturn()
 
 	iuCommandConnector.SetSaturn(this);
 	sivbCommandConnector.SetSaturn(this);
+	CSM_RRTto_LM_RRConnector.SetSaturn(this);
+	csm_vhfto_lm_vhfconnector.SetSaturn(this);
 
-	CSMToSIVBConnector.SetType(CSM_SIVB_DOCKING);
-	SIVBToCSMPowerConnector.SetType(CSM_SIVB_POWER);
 
 	CSMToLEMConnector.SetType(CSM_LEM_DOCKING);
 	CSMToLEMPowerConnector.SetType(LEM_CSM_POWER);
+	lemECSConnector.SetType(LEM_CSM_ECS);
+	payloadCommandConnector.SetType(CSM_PAYLOAD_COMMAND);
 	CSMToLEMPowerConnector.SetPowerDrain(&CSMToLEMPowerDrain);
+	CSM_RRTto_LM_RRConnector.SetType(RADAR_RF_SIGNAL);
+	csm_vhfto_lm_vhfconnector.SetType(VHF_RNG);
 
-	SIVBToCSMPowerSource.SetConnector(&SIVBToCSMPowerConnector);
 
 	//
 	// Propellant sources.
@@ -593,23 +886,20 @@ void Saturn::initSaturn()
 	ISP_THIRD_VAC = 0.0;
 
 	//
-	// LET setup.
+	// TJM, LEM and PCM setup.
 	//
 
-	//
-	// ISPs are estimates.
-	//
+	ISP_TJM_SL = 1745.5837;
+	ISP_TJM_VAC = 1765.197;
+	THRUST_VAC_TJM = (135745.3 / 2.0)*ISP_TJM_VAC / ISP_TJM_SL / cos(30.0*RAD);
 
-	ISP_LET_SL   = 2200.0;
-	ISP_LET_VAC  = 2600.0;
+	ISP_LEM_SL = 1725.9704;
+	ISP_LEM_VAC = 1922.1034;
+	THRUST_VAC_LEM = (533786.6 / 4.0)*ISP_LEM_VAC / ISP_LEM_SL / cos(35.0*RAD);
 
-	//
-	// I'm not sure whether the thrust values quoted are for sea level
-	// or vacuum. If they're sea-level then we should multiply them by
-	// (ISP_VAC / ISP_SL) to get vacuum thrust.
-	//
-
-	THRUST_VAC_LET  = (653888.6 / 4.0);
+	ISP_PCM_SL = 1931.91005;
+	ISP_PCM_VAC = 1971.13665;
+	THRUST_VAC_PCM = 12542.8;
 
 	//
 	// Propellant handles.
@@ -625,25 +915,32 @@ void Saturn::initSaturn()
 	ph_rcs_cm_1 = 0;
 	ph_rcs_cm_2 = 0;
 	ph_sps = 0;
-	ph_let = 0;
+	ph_lem = 0;
+	//ph_tjm = 0;
+	ph_pcm = 0;
 	ph_sep = 0;
 	ph_sep2 = 0;
 	ph_o2_vent = 0;
 	ph_ullage1 = 0;
 	ph_ullage2 = 0;
 	ph_ullage3 = 0;
+	ph_aps1 = 0;
+	ph_aps2 = 0;
 
 	//
 	// Thruster groups.
 	//
 
-	thg_main = 0;
-	thg_let = 0;
+	thg_1st = 0;
+	thg_2nd = 0;
+	thg_3rd = 0;
+	thg_sps = 0;
+	thg_lem = 0;
+	//thg_tjm = 0;
 	thg_ull = 0;
 	thg_ver = 0;
 	thg_retro1 = 0;
 	thg_retro2 = 0;
-	thg_aps = 0;
 	th_o2_vent = 0;
 
 	//
@@ -677,14 +974,45 @@ void Saturn::initSaturn()
 	ViewOffsety = 0;
 	ViewOffsetz = 0;
 
+	NoiseOffsetx = 0;
+	NoiseOffsety = 0;
+	NoiseOffsetz = 0;
+
+	//
+	// VC Free Cam
+	//
+
+	vcFreeCamx = 0;
+	vcFreeCamy = 0;
+	vcFreeCamz = 0;
+	vcFreeCamSpeed = 0.2;
+	vcFreeCamMaxOffset = 0.5;
+
+
 	InVC = false;
 	InPanel = false;
 	CheckPanelIdInTimestep = false;
 	RefreshPanelIdInTimestep = false;
 	FovFixed = false;
-	FovExternal = 0;
+	FovExternal = false;
 	FovSave = 0;
-	FovSaveExternal = 0;
+
+	//
+	// Flashlight
+	//
+	flashlight = 0;
+	flashlightColor = { 1,1,1,0 };
+	flashlightColor2 = { 0,0,0,0 };
+	flashlightPos = { 0,0,0 };
+	flashlightDirLocal = { 0,0,1 };
+	flashlightOn = 0;
+
+	//
+	// FloodLight
+	//
+	floodLight_P5 = 0;
+	floodLight_P8 = 0;
+	floodLight_P100 = 0;
 
 	//
 	// Save the last view offset set.
@@ -702,39 +1030,53 @@ void Saturn::initSaturn()
 
 	ClearLVGuidLight();
 	ClearLVRateLight();
-	SetLESMotorLight(false);
-	ClearLiftoffLight();
-
-	for (i = 0; i < 8; i++)
-	{
-		LAUNCHIND[i] = false;
-	}
 
 	for (i = 0; i < nsurf; i++)
 	{
 		srf[i] = 0;
 	}
 
+	for (i = 0; i < 8; i++)
+	{
+		th_1st[i] = 0;
+	}
+
 	for (i = 0; i < 5; i++)
 	{
-		th_main[i] = 0;
+		th_2nd[i] = 0;
 	}
+
+	th_3rd[0] = 0;
+	th_sps[0] = 0;
+
+	/*for (i = 0; i < 2; i++)
+	{
+		th_tjm[i] = 0;
+	}*/
 
 	for (i = 0; i < 4; i++)
 	{
-		th_let[i] = 0;
+		th_lem[i] = 0;
 	}
+
+	th_pcm = 0;
 
 	for (i = 0; i < 8; i++) {
 		th_ull[i] = 0;
 		th_sep[i] = 0;
 		th_sep2[i] = 0;
-		stagingvent[i] = NULL;
 	}
 
 	for (i = 0; i < 3; i++) {
 		th_ver[i] = 0;
-		th_aps[i] = 0;
+	}
+
+	for (i = 0; i < 6; i++) {
+		th_aps_rot[i] = 0;
+	}
+
+	for (i = 0; i < 2; i++) {
+		th_aps_ull[i] = 0;
 	}
 
 	//
@@ -773,15 +1115,19 @@ void Saturn::initSaturn()
 
 	PayloadName[0] = 0;
 	LEMCheck[0] = 0;
-	LEMCheckAuto = 0;
 	LMDescentFuelMassKg = 8375.0;
 	LMAscentFuelMassKg = 2345.0;
+	LMAscentEmptyMassKg = 2150.0;
+	LMDescentEmptyMassKg = 2224.0;
+
+	customPayloadMass = 0;
+	customPayloadClass[0] = 0;
 
 	UseATC = false;
-	Realism = REALISM_DEFAULT;
 
 	SIISepState = false;
 	bRecovery = false;
+	DontDeleteIU = false;
 
 	stage = 0;
 
@@ -795,23 +1141,9 @@ void Saturn::initSaturn()
 	KEY8=false;
 	KEY9=false;
 
-	actualVEL = 0;
-	actualALT = 0;
-	actualFUEL = 0;
-	aVAcc = 0;
-	aVSpeed = 0;
-	aHAcc = 0;
-	aZAcc = 0;
-
-	for (i = 0; i < LASTVELOCITYCOUNT; i++) {
-		LastVelocity[i] = _V(0, 0, 0);
-		LastVerticalVelocity[i] = 0;
-		LastSimt[i] = 0;
-	}
-	LastVelocityFilled = -1;
-
 	viewpos = SATVIEW_LEFTSEAT;
 
+	dockringidx = -1;
 	probeidx = -1;
 	probeextidx = -1;
 	crewidx = -1;
@@ -820,18 +1152,24 @@ void Saturn::initSaturn()
 	sidehatchopenidx = -1;
 	sidehatchburnedidx = -1;
 	sidehatchburnedopenidx = -1;
+	fwdhatchidx = -1;
 	opticscoveridx = -1;
+	cmdocktgtidx = -1;
+	simbaypanelidx = -1;
+	vcidx = -1;
+	seatsfoldedidx = -1;
+	seatsunfoldedidx = -1;
+	coascdridx = -1;
+	coascdrreticleidx = -1;
+	smidx = -1;
+	cmvccuecardsarrowsidx = -1;
+	hcmPointingArrowidx = -1;
+	hCMVCOpticsidx = -1;
+
+	vcmesh = NULL;
+	vis = NULL;
 
 	Scorrec = false;
-
-	//
-	// Quickstart Mode settings
-	//
-
-	ChecklistAutoSlow = false;
-	ChecklistAutoDisabled = false;
-	OrbiterAttitudeDisabled = false;
-	SequencerSwitchLightingDisabled = false;
 
 	//
 	// VAGC Mode settings
@@ -839,37 +1177,6 @@ void Saturn::initSaturn()
 
 	VAGCChecklistAutoSlow = false;
 	VAGCChecklistAutoEnabled = false;
-
-	//
-	// LM landing data.
-	//
-
-	LMLandingLatitude = 0;
-	LMLandingLongitude = 0;
-	LMLandingAltitude = 0;
-	LMLandingBase[0] = 0;
-	LMLandingMJD = 0;
-
-	//
-	// Earth landing data.
-	//
-
-	SplashdownLatitude = 0;
-	SplashdownLongitude = 0;
-	EntryInterfaceMJD = 0;
-
-	//
-	// Mission TLI and LOI parameters
-	//
-
-	TransLunarInjectionMJD = 0;			
-	LunarOrbitInsertionMJD = 0;	
-	FreeReturnPericynthionMJD = 0;		
-	FreeReturnPericynthionAltitude = 0;	
-	TransLunarInjectionOffsetLon = 0;	
-	TransLunarInjectionOffsetLat = 0;	
-	TransLunarInjectionOffsetRad = 0;	
-
 
 	//
 	// Load textures that are used a lot. Should these be global
@@ -885,6 +1192,15 @@ void Saturn::initSaturn()
 
 	hEVA = 0;
 
+	pMCC = NULL;
+
+	iu = NULL;
+	sivb = NULL;
+
+	Panel181 = NULL;
+    Panel277 = NULL;
+	Panel278J = NULL;
+
 	//
 	// Timestep tracking for debugging.
 	//
@@ -892,6 +1208,35 @@ void Saturn::initSaturn()
 	LongestTimestep = 0;
 	LongestTimestepLength = 0.0;
 	CurrentTimestep = 0;
+
+	// VC Seats status
+	VCSeatsfolded = false;
+
+	COASreticlevisible = false;
+	ViewCueCardArrows = false;
+
+	CurrentFuelWeight = 0;
+	LastFuelWeight = numeric_limits<double>::infinity(); // Ensure update at first opportunity
+	currentCoG = _V(0, 0, 0);
+
+	// New keyboard control values
+	for (auto i = 0; i < 6; ++i) {
+		rhc_keyboard_deflection[i] = 0.0;
+	}
+
+	//Crew equipment animations (set moving to trigger animation update)
+	wasteDisposalState.Set(AnimState::CLOSING, 0.0);
+	panel382CoverState.Set(AnimState::CLOSING, 0.0);
+	altimeterCoverState.Set(AnimState::OPENING, 1.0);
+	ordealState.Set(AnimState::OPENING, 1.0);
+	DSKY_GlareshadeState.Set(AnimState::OPENING, 1.0);
+	EMSDV_GlareshadeState.Set(AnimState::OPENING, 1.0);
+	AccelerometerCoverState.Set(AnimState::OPENING, 1.0);
+	MissionTimer_GlareshadeState.Set(AnimState::OPENING, 1.0);
+	Sextant_EyepieceState.Set(AnimState::OPENING, 1.0);
+	Telescope_EyepieceState.Set(AnimState::OPENING, 1.0);
+
+	wasteDisposalKnob = NULL;
 
 	// call only once 
 	if (!InitSaturnCalled) {
@@ -902,10 +1247,13 @@ void Saturn::initSaturn()
 		// Initialize the internal systems
 		SystemsInit();
 
+		InitVCAnimations();
+		InitReticle();
+		pointingArrow.Init(this);
+
 		// Initialize the panel
 		fdaiDisabled = false;
 		fdaiSmooth = false;
-		hBmpFDAIRollIndicator = 0;
 
 		PanelId = SATPANEL_MAIN; 		// default panel
 		MainPanelSplit = false;
@@ -918,11 +1266,17 @@ void Saturn::initSaturn()
 		// Switch to compatible dock mode 
 		SetDockMode(0);
 	}
+
+	for (int i = 0;i < 8;i++)
+	{
+		runningLightsPos[i] = _V(0, 0, 0);
+	}
+
 	InitSaturnCalled = true;
 }
 
-void Saturn::clbkPostCreation() {
-
+void Saturn::clbkPostCreation()
+{
 	//
 	// Check propellants
 	//
@@ -935,35 +1289,155 @@ void Saturn::clbkPostCreation() {
 	CMRCS2.CheckPropellantMass();
 	SPSPropellant.CheckPropellantMass();
 
-	//
-	// IMFD5 communication support
-	//
-	
-	IMFD_Client.SetVessel(this);
-	// Set constant configuration
-	IMFDConstantConfiguration cc;
-	strcpy(cc.LandingBase, LMLandingBase);
-	strcpy(cc.TargetCelbody, "Moon");
-	cc.AZIMUTCOR = agc.GetDesiredAzimuth() - 90.0;
-	cc.MJDTLI = TransLunarInjectionMJD;
-	cc.MJDLOI = LunarOrbitInsertionMJD;
-	cc.MJDPEC = FreeReturnPericynthionMJD;
-	cc.ALTPEC = FreeReturnPericynthionAltitude;
-	cc.TLIOffsetLon = TransLunarInjectionOffsetLon; 
-	cc.TLIOffsetLat = TransLunarInjectionOffsetLat; 
-	cc.TLIOffsetRad = TransLunarInjectionOffsetRad; 
-	cc.MJDLDG = LMLandingMJD;
-	cc.MJDSPL = EntryInterfaceMJD;
-	cc.SPL_lon = SplashdownLongitude;
-	cc.SPL_lat = SplashdownLatitude;
-	cc.ApolloP30Mode = true;
-	IMFD_Client.SetConstantConfiguration(cc);
+	//Set Animation States
+	hga.clbkPostCreation();
+	SPSEngine.clbkPostCreation();
 
-	// Connect to IMFD
-	IMFD_Client.Connect();
+	//Set up systems
+	imu.clbkPostCreation();
 
 	// Connect to the Checklist controller.
 	checkControl.linktoVessel(this);
+
+	//Find MCC, if it exists
+	pMCC = NULL;
+	hMCC = oapiGetVesselByName("MCC");
+	if (hMCC != NULL) {
+		VESSEL* pVessel = oapiGetVesselInterface(hMCC);
+		if (pVessel) {
+			if (utils::IsVessel(pVessel, utils::MCC))
+			{
+				MCCVessel *pMCCVessel = static_cast<MCCVessel*>(pVessel);
+				if (pMCCVessel->mcc)
+				{
+					pMCC = pMCCVessel->mcc;
+				}
+			}
+		}
+	}
+
+
+	//
+	// VESSELSOUND initialisation
+	// 
+	soundlib.InitSoundLib(this, SOUND_DIRECTORY);
+	soundlib.SetLanguage(AudioLanguage);
+	LoadDefaultSounds();
+
+	//
+	// Load mission-based sound files. Some of these are just being
+	// preloaded here for the CSM computer.
+	//
+
+	char MissionName[24];
+
+	_snprintf(MissionName, 23, "Apollo%d", ApolloNo);
+	soundlib.SetSoundLibMissionPath(MissionName);
+
+	timedSounds.LoadFromFile("csmsound.csv", MissionTime);
+
+
+	//
+	// Set up options for prelaunch stage.
+	//
+
+	if (MissionTime < 0) {
+
+		//
+		// Open the countdown sound file.
+		//
+
+		if (!UseATC) {
+			soundlib.LoadMissionSound(LaunchS, LAUNCH_SOUND, LAUNCH_SOUND);
+			if (SaturnType == SAT_SATURNV)
+				soundlib.LoadMissionSound(CabincloseoutS, CABINCLOSEOUT_SOUND, CABINCLOSEOUT_SOUND);
+			LaunchS.setFlags(SOUNDFLAG_1XORLESS | SOUNDFLAG_COMMS);
+		}
+	}
+
+	//
+	// Load the window sound if the launch escape tower is attached.
+	//
+
+	if (LESAttached)
+		soundlib.LoadMissionSound(SwindowS, WINDOW_SOUND, POST_TOWER_JET_SOUND);
+
+	if (stage < LAUNCH_STAGE_TWO) {
+		soundlib.LoadMissionSound(SShutS, SI_CUTOFF_SOUND, SISHUTDOWN_SOUND);
+	}
+
+	if (stage < STAGE_ORBIT_SIVB) {
+
+		soundlib.LoadMissionSound(S2ShutS, SII_CUTOFF_SOUND, SIISHUTDOWN_SOUND);
+		soundlib.LoadMissionSound(S4CutS, GO_FOR_ORBIT_SOUND, SIVBSHUTDOWN_SOUND);
+
+		SwindowS.setFlags(SOUNDFLAG_COMMS);
+		S4CutS.setFlags(SOUNDFLAG_COMMS);
+		S2ShutS.setFlags(SOUNDFLAG_COMMS);
+	}
+
+	if (stage < CSM_LEM_STAGE) {
+		soundlib.LoadSound(TowerJS, TOWERJET_SOUND);
+		soundlib.LoadSound(SepS, SEPMOTOR_SOUND, INTERNAL_ONLY);
+		soundlib.LoadMissionSound(Scount, LAUNCH_COUNT_10_SOUND, DEFAULT_LAUNCH_COUNT_SOUND);
+		Scount.setFlags(SOUNDFLAG_1XORLESS | SOUNDFLAG_COMMS);
+	}
+
+	if (!TLISoundsLoaded)
+	{
+		LoadTLISounds();
+	}
+
+	if (stage <= CSM_LEM_STAGE) {
+		soundlib.LoadMissionSound(SMJetS, SM_SEP_SOUND, DEFAULT_SM_SEP_SOUND);
+	}
+
+	if (stage >= CM_ENTRY_STAGE_SEVEN)
+	{
+		soundlib.LoadSound(Swater, WATERLOOP_SOUND);
+		soundlib.LoadMissionSound(PostSplashdownS, POSTSPLASHDOWN_SOUND, POSTSPLASHDOWN_SOUND);
+	}
+
+	//
+	// Load Apollo-13 specific sounds.
+	//
+
+	if (pMission->DoApollo13Failures()) {
+		if (!KranzPlayed)
+			soundlib.LoadMissionSound(SKranz, A13_KRANZ, NULL, INTERNAL_ONLY);
+		if (!CryoStir)
+			soundlib.LoadMissionSound(SApollo13, A13_CRYO_STIR, NULL);
+		if (!ApolloExploded)
+			soundlib.LoadMissionSound(SExploded, A13_PROBLEM, NULL);
+
+		if (stage <= CSM_LEM_STAGE) {
+			soundlib.LoadMissionSound(SSMSepExploded, A13_SM_SEP_SOUND, NULL);
+		}
+
+		SKranz.setFlags(SOUNDFLAG_1XORLESS | SOUNDFLAG_COMMS);
+		SApollo13.setFlags(SOUNDFLAG_1XORLESS | SOUNDFLAG_COMMS);
+		SExploded.setFlags(SOUNDFLAG_1XORLESS | SOUNDFLAG_COMMS);
+	}
+
+	//
+	// Check Saturn devices.
+	//
+	CheckSaturnSystemsState();
+
+	//
+	// Initialize the IU
+	//
+
+	if (stage < CSM_LEM_STAGE)
+	{
+		iu->SetMissionInfo(Crewed, IUSCContPermanentEnabled);
+	}
+
+	//
+	// Disable master alarm sound on unmanned flights.
+	//
+
+	cws.SetPlaySounds(Crewed);
 }
 
 void Saturn::GetPayloadName(char *s)
@@ -983,68 +1457,17 @@ void Saturn::GetApolloName(char *s)
 	sprintf(s, "AS-%d", VehicleNo);
 }
 
-void Saturn::UpdateLaunchTime(double t)
-
+void Saturn::UpdateLaunchTime(double dt)
 {
-	if (t < 0)
+	//Don't allow earlier launch
+	if (dt < 0.0)
+		return;
+	//Don't allow during terminal countdown
+	if (MissionTime >= -186.0)
 		return;
 
-	if (MissionTime < 0) {
-		MissionTime = (-t);
-	}
-}
-
-//
-// Pitch program.
-//
-
-double Saturn::GetCPitch(double t)
-{
-	int i = 1;
-
-	//
-	// Make sure we don't run off the end.
-	//
-
-	if (t>met[PITCH_TABLE_SIZE - 1]) return cpitch[PITCH_TABLE_SIZE - 1];
-
-	//
-	// Find the first MET that's greater than our current time.
-	//
-
-	while (met[i]<t) i++;
-
-	//
-	// And calculate pitch as appropriate between those two times.
-	//
-
-	return cpitch[i-1]+(cpitch[i]-cpitch[i-1])/(met[i]-met[i-1])*(t-met[i-1]);
-}
-
-double Saturn::SetPitchApo()
-
-{
-	double cpitch;
-	double SatApo1;
-	double DiffApo;
-
-	OBJHANDLE hbody = GetGravityRef();
-	double bradius = oapiGetSize(hbody);
-
-	GetApDist(SatApo1);
-	DiffApo = SatApo1 - (agc.GetDesiredApogee() * 1000. + bradius);
-	cpitch = (GetPitch() * DEG) - aVAcc - (aVSpeed / 50.) + ((agc.GetDesiredApogee() * 1000. - GetAltitude()) / 8000.);
-
-
-	if (cpitch > 35){
-		cpitch=35;
-	}
-	else if(cpitch < -35){
-		cpitch = -35;
-	}
-
-	//sprintf(oapiDebugString(), "diff %f", cpitch );
-	return cpitch;
+	//Update time
+	MissionTime -= dt;
 }
 
 //
@@ -1097,32 +1520,6 @@ void Saturn::KillAlt(OBJHANDLE &hvessel, double altVS)
 	}
 }
 
-void Saturn::LookForSIVb()
-
-{
-	if (!hs4bM)
-	{
-		char VName[256];
-		char ApolloName[64];
-
-		GetApolloName(ApolloName);
-
-		strcpy (VName, ApolloName); strcat (VName, "-S4BSTG");
-		hs4bM = oapiGetVesselByName(VName);
-	}
-}
-
-void Saturn::LookForLEM()
-
-{
-	if (!hLMV)
-	{
-		char VName[256];
-		GetPayloadName(VName);
-		hLMV = oapiGetVesselByName(VName);
-	}
-}
-
 void Saturn::clbkDockEvent(int dock, OBJHANDLE connected)
 
 {
@@ -1156,6 +1553,31 @@ void Saturn::Undocking(int port)
 	UndockConnectors(port);
 }
 
+void Saturn::DoMeshAnimation(AnimState &state, UINT &anim, double speed, double simdt)
+{
+	if (state.Moving()) {
+		state.Move(simdt / speed);
+		SetAnimation(anim, state.pos);
+	}
+}
+
+void Saturn::SetAnimations(double simdt)
+{
+	// By Jordan
+	// ANIMATED MESHES
+	DoMeshAnimation(panel382CoverState, panel382CoverAnim, 0.5, simdt);
+	DoMeshAnimation(altimeterCoverState, altimeterCoverAnim, 2.0, simdt);
+	DoMeshAnimation(wasteDisposalState, wasteDisposalAnim, 1.0, simdt);
+	DoMeshAnimation(ordealState, ordealMeshAnim, 3.0, simdt);
+	DoMeshAnimation(DSKY_GlareshadeState, DSKY_GlareshadeAnim, 2.0, simdt);
+	DoMeshAnimation(EMSDV_GlareshadeState, EMSDV_GlareshadeAnim, 2.0, simdt);
+	DoMeshAnimation(AccelerometerCoverState, AccelerometerCoverAnim, 2.0, simdt);
+	DoMeshAnimation(MissionTimer_GlareshadeState, MissionTimer_GlareshadeAnim, 2.5, simdt);
+	DoMeshAnimation(Sextant_EyepieceState, Sextant_EyepieceAnim, 2.0, simdt);
+	DoMeshAnimation(Telescope_EyepieceState, Telescope_EyepieceAnim, 2.0, simdt);
+	// By Jordan End
+}
+
 void Saturn::clbkPreStep(double simt, double simdt, double mjd)
 
 {
@@ -1163,6 +1585,11 @@ void Saturn::clbkPreStep(double simt, double simdt, double mjd)
 	TRACESETUP("Saturn::clbkPreStep");
 	sprintf(buffer, "MissionTime %f, simt %f, simdt %f, time(0) %lld", MissionTime, simt, simdt, time(0)); 
 	TRACE(buffer);
+
+	SetAnimations(simdt);
+	if (viewpos == SATVIEW_OPTICS_SXT || viewpos == SATVIEW_OPTICS_SCT)	optics.UpdateCMVCOptics();
+//	UpdatePointingArrow();
+//	UpdateOpticsCustomCam();
 
 	//
 	// We die horribly if you set 100x or higher acceleration during launch.
@@ -1198,45 +1625,17 @@ void Saturn::clbkPreStep(double simt, double simdt, double mjd)
 	}
 
 	//
-	// Check FOV for external view
+	// Internal/External view check
 	//
 
-	// The current FOV hack doesn't work in external view, 
-	// so we need to switch back to internal view for one
-	// time step and switch then back outside again.
-	if (FovExternal == 3) {
-		oapiCameraAttach(oapiCameraTarget(), 1);
-		FovExternal = 4;
-	}
-	if (FovExternal == 2) {
-		papiCameraSetAperture(FovSave);
-		FovExternal = 3;
-	}
-	if (FovExternal == 1) {
-		oapiCameraAttach(oapiCameraTarget(), 0);
-		FovExternal = 2;
-	}
-	if ((!oapiCameraInternal() || (oapiGetFocusInterface() != this)) && FovFixed && FovExternal == 0) {
-		FovSaveExternal = papiCameraAperture();
-		FovExternal = 1;
+	if (!FovExternal && !oapiCameraInternal()) {
+		FovExternal = true;
+		if (FovFixed) oapiCameraSetAperture(FovSave);
 	}
 
-	if ((oapiGetFocusInterface() == this) && oapiCameraInternal() && FovFixed && FovExternal == 4) {
-		FovSave = papiCameraAperture();
-		papiCameraSetAperture(FovSaveExternal);
-		FovExternal = 0;	
-	}
-
-	//
-	// dV because of staging
-	//
-
-	if (SeparationSpeed > 0) {
-		// For unknown reasons we need twice the force. 
-		// This may be related to the staging event.
-		double F = 2. * GetMass() * SeparationSpeed / simdt;
-		AddForce(_V(0, 0, F), _V(0,0,0));
-		SeparationSpeed = 0;
+	if (FovExternal && oapiCameraInternal()) {
+		FovExternal = false;
+		SetView();
 	}
 
 	//
@@ -1245,42 +1644,78 @@ void Saturn::clbkPreStep(double simt, double simdt, double mjd)
 
 	Timestep(simt, simdt, mjd);
 
+	if (oapiGetFocusObject() == GetHandle()) {
+		dsky.SendNetworkPacketDSKY();
+	}
+
+	if ((oapiGetFocusObject() == GetHandle()) && (oapiCockpitMode() == COCKPIT_VIRTUAL) && (oapiCameraMode() == CAM_COCKPIT)) {
+		//We have focus on this vessel, and are in the VC
+		MoveFlashlight();
+	}
+
+	if (cmpeva)UpdateEVA(); //if cmp eva active (vessel created), enables EVA Timestep
+
+	// Autosave (checks focus internally, reads config from file)
+	NASSPAutosave::Update(GetHandle(), GetName(), pMission->GetMissionName().c_str(), MissionTime);
+
 	sprintf(buffer, "End time(0) %lld", time(0)); 
 	TRACE(buffer);
 }
 
-void Saturn::clbkPostStep (double simt, double simdt, double mjd)
+void Saturn::clbkPostStep(double simt, double simdt, double mjd)
 
 {
 	char buffer[100];
 	TRACESETUP("Saturn::clbkPostStep");
-	sprintf(buffer, "MissionTime %f, simt %f, simdt %f, time(0) %lld", MissionTime, simt, simdt, time(0)); 
+	sprintf(buffer, "MissionTime %f, simt %f, simdt %f, time(0) %lld", MissionTime, simt, simdt, time(0));
 	TRACE(buffer);
+
+	// Set the docking target for VC or 2D
+	SetCMdocktgtMesh();
 
 	if (debugConnected == false)
 	{
 		sprintf(debugString(), "Please enable the Project Apollo MFD on the modules tab of the launchpad.");
 		debugConnected = true;
 	}
+
+	inertialData.Timestep(simdt);
+
 	if (stage >= PRELAUNCH_STAGE && !GenericFirstTimestep) {
 
 		//
 		// The SPS engine must be in post time step 
 		// to inhibit Orbiter's thrust control
 		//
-		
-		SPSEngine.Timestep(MissionTime, simdt);
+
+		SPSEngine.Timestep(SimulatedTime, simdt);
 
 		// Better acceleration measurement stability
-		imu.Timestep(MissionTime);		
-		ems.TimeStep(MissionTime, simdt);
+		imu.Timestep(simdt);
+		tcdu.Timestep(simdt);
+		scdu.Timestep(simdt);
+		ems.TimeStep(simdt);
 		CrewStatus.Timestep(simdt);
 
-		iu.PostStep(simt, simdt, mjd);
+		if (stage < CSM_LEM_STAGE)
+		{
+			iu->PostStep(simt, simdt, mjd);
+		}
 	}
 	// Order is important, otherwise delayed springloaded switches are reset immediately
 	MainPanel.timestep(MissionTime);
-	checkControl.timestep(MissionTime,eventControl);
+	checkControl.timestep(MissionTime, eventControl);
+
+	// Update VC animations
+	if (oapiCameraInternal() && oapiCockpitMode() == COCKPIT_VIRTUAL)
+	{
+		MainPanelVC.OnPostStep(simt, simdt, mjd);
+	}
+
+	// Do this last to override previous debug strings
+	if (nasspver != NASSP_VERSION) {
+		sprintf(oapiDebugString(), "The scenario you are using is too old (Scenario: %d, NASSP: %d). Please go here for more info: https://nassp.space/index.php/Scenario_File_Updates", nasspver, NASSP_VERSION);
+	}
 
 	sprintf(buffer, "End time(0) %lld", time(0)); 
 	TRACE(buffer);
@@ -1289,36 +1724,49 @@ void Saturn::clbkPostStep (double simt, double simdt, double mjd)
 void Saturn::clbkSaveState(FILEHANDLE scn)
 
 {
-	VESSEL2::clbkSaveState (scn);
+	// set CoG to center of mesh before saving scenario; otherwise, CSM position will change slightly when saved scenario is loaded
+	if (stage == CSM_LEM_STAGE)
+	{
+		ShiftCG(-currentCoG);
+	}
+	// save default vessel parameters
+	VESSEL4::clbkSaveState(scn);
+	// reset CoG to correct position
+	if (stage == CSM_LEM_STAGE)
+	{
+		ShiftCG(currentCoG);
+	}
 
 	int i = 1;
 	char str[256];
 
-	oapiWriteScenario_int (scn, "NASSPVER", NASSP_VERSION);
+	oapiWriteScenario_int (scn, "NASSPVER", nasspver);
 	oapiWriteScenario_int (scn, "STAGE", stage);
 	oapiWriteScenario_int(scn, "VECHNO", VehicleNo);
-	oapiWriteScenario_int (scn, "APOLLONO", ApolloNo);
+
+	if (ApolloNo == 0)
+	{
+		//New system, save mission name
+		strcpy(str, pMission->GetMissionName().c_str());
+		oapiWriteScenario_string(scn, "MISSION", str);
+	}
+	else
+	{
+		//Old system, remove at some point
+		oapiWriteScenario_int(scn, "APOLLONO", ApolloNo);
+	}
+
 	oapiWriteScenario_int (scn, "SATTYPE", SaturnType);
 	oapiWriteScenario_int (scn, "PANEL_ID", PanelId);
+	oapiWriteScenario_int(scn, "VIEWPOS", viewpos);
 	papiWriteScenario_double (scn, "TCP", TCPO);
+	papiWriteScenario_double(scn, "SIMULATEDTIME", SimulatedTime);
 	papiWriteScenario_double (scn, "MISSNTIME", MissionTime);
 	papiWriteScenario_double (scn, "NMISSNTIME", NextMissionEventTime);
-	papiWriteScenario_double (scn, "LMISSNTIME", LastMissionEventTime);
-	papiWriteScenario_double (scn, "NFAILTIME", NextFailureTime);
-	papiWriteScenario_double (scn, "MTD", MissionTimerDisplay.GetTime());
-	papiWriteScenario_double (scn, "ETD", EventTimerDisplay.GetTime());
-	papiWriteScenario_double (scn, "THRUSTA", ThrustAdjust);
-	papiWriteScenario_double (scn, "MR", MixtureRatio);
-	papiWriteScenario_double (scn, "SIVBCUTOFFTIME", SIVBCutoffTime);
-	papiWriteScenario_bool (scn, "J2ISACTIVE", J2IsActive);
 
 //	oapiWriteScenario_string (scn, "STAGECONFIG", StagesString);
 
 	oapiWriteScenario_int (scn, "DLS", DeleteLaunchSite ? 1 : 0);
-
-	if (Realism != REALISM_DEFAULT) {
-		oapiWriteScenario_int (scn, "REALISM", Realism);
-	}
 
 	if (buildstatus < 6) {
 		oapiWriteScenario_int (scn, "BUILDSTATUS", buildstatus);
@@ -1333,6 +1781,7 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 	oapiWriteScenario_int (scn, "MAINSTATE",  GetMainState());
 	oapiWriteScenario_int (scn, "ATTACHSTATE",  GetAttachState());
 	oapiWriteScenario_int (scn, "LIGHTSTATE",  GetLightState());
+	oapiWriteScenario_int(scn, "CREWEQUIPMENTSTATE", GetCrewEquipmentState());
 
 	//
 	// Save vessel-specific stats.
@@ -1344,8 +1793,6 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 		oapiWriteScenario_int (scn, "PRELAUNCHATC",  int(UseATC));
 
 	if (stage < LAUNCH_STAGE_TWO) {
-		papiWriteScenario_double (scn, "SICSHUT", FirstStageCentreShutdownTime);
-		papiWriteScenario_double (scn, "SISHUT", FirstStageShutdownTime);
 		papiWriteScenario_double (scn, "T1V", THRUST_FIRST_VAC);
 		papiWriteScenario_double (scn, "I1S", ISP_FIRST_SL);
 		papiWriteScenario_double (scn, "I1V", ISP_FIRST_VAC);
@@ -1353,44 +1800,18 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 	}
 
 	if (stage < STAGE_ORBIT_SIVB) {
-		char fname[64];
 
-		papiWriteScenario_double (scn, "SIICSHUT", SecondStageCentreShutdownTime);
-		papiWriteScenario_double (scn, "SIIPUT", SecondStagePUShiftTime);
-		papiWriteScenario_double (scn, "SIISHUT", SecondStageShutdownTime);
 		papiWriteScenario_double (scn, "T2V", THRUST_SECOND_VAC);
 		papiWriteScenario_double (scn, "I2S", ISP_SECOND_SL);
 		papiWriteScenario_double (scn, "I2V", ISP_SECOND_VAC);
 		papiWriteScenario_double (scn, "T3V", THRUST_THIRD_VAC);
 		papiWriteScenario_double (scn, "I3V", ISP_THIRD_VAC);
-		papiWriteScenario_double (scn, "ISTGJT", InterstageSepTime);
-		papiWriteScenario_double (scn, "LESJT", LESJettisonTime);
 		oapiWriteScenario_int (scn, "SIIENG", SII_EngineNum);
 
-		//
-		// Save pitch program.
-		//
-
-		for (i = 0; i < PITCH_TABLE_SIZE; i++) {
-			sprintf(fname, "PMET%03d", i);
-			papiWriteScenario_double (scn, fname, met[i]);
-		}
-
-		for (i = 0; i < PITCH_TABLE_SIZE; i++) {
-			sprintf(fname, "CPITCH%03d", i);
-			papiWriteScenario_double (scn, fname, cpitch[i]);
-		}
-
-		//
-		// IGM start time.
-		//
-
-		papiWriteScenario_double (scn, "IGMST", IGMStartTime);
 	}
 
 	if (stage < CSM_LEM_STAGE) {
 		oapiWriteScenario_int (scn, "SIIIENG", SIII_EngineNum);
-		oapiWriteScenario_int (scn, "LAUNCHSTATE", GetLaunchState());
 		oapiWriteScenario_int (scn, "SLASTATE", GetSLAState());
 	}
 
@@ -1402,91 +1823,43 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 	papiWriteScenario_double (scn, "CMFUELLOAD", CM_FuelMass);
 	papiWriteScenario_double (scn, "CMMASS", CM_EmptyMass);
 
-	papiWriteScenario_double (scn, "MOONLAT", LMLandingLatitude);
-	papiWriteScenario_double (scn, "MOONLONG", LMLandingLongitude);
-	papiWriteScenario_double (scn, "MOONALT", LMLandingAltitude);
-	papiWriteScenario_double (scn, "MOONMJD", LMLandingMJD);	
-	if (LMLandingBase[0])
-		oapiWriteScenario_string (scn, "MOONBASE", LMLandingBase);
-
 	if (!PayloadDataTransfer) {
-		if (LMPadCount > 0) {
-			oapiWriteScenario_int (scn, "LMPADCNT", LMPadCount);
-			for (i = 0; i < LMPadCount; i++) {
+		if (LMPad.size() > 0) {
+			for (unsigned i = 0; i < LMPad.size() / 2; i++) {
 				sprintf(str, "%04o %05o", LMPad[i * 2], LMPad[i * 2 + 1]);
-				oapiWriteScenario_string (scn, "LMPAD", str);
+				oapiWriteScenario_string(scn, "LMPAD", str);
 			}
 		}
 	}
 
-	papiWriteScenario_double (scn, "SPLASHLAT", SplashdownLatitude);
-	papiWriteScenario_double (scn, "SPLASHLONG", SplashdownLongitude);
-	papiWriteScenario_double (scn, "EARTHEIMJD", EntryInterfaceMJD);
-
-	papiWriteScenario_double (scn, "TLIMJD", TransLunarInjectionMJD);
-	papiWriteScenario_double (scn, "LOIMJD", LunarOrbitInsertionMJD);
-	papiWriteScenario_double (scn, "FREERETURNPECMJD", FreeReturnPericynthionMJD);
-	papiWriteScenario_double (scn, "FREERETURNPECALT", FreeReturnPericynthionAltitude);
-	papiWriteScenario_double (scn, "TLIOFFSETLON", TransLunarInjectionOffsetLon);
-	papiWriteScenario_double (scn, "TLIOFFSETLAT", TransLunarInjectionOffsetLat);
-	papiWriteScenario_double (scn, "TLIOFFSETRAD", TransLunarInjectionOffsetRad);
+	if (!PayloadDataTransfer) {
+		if (AEAPad.size() > 0) {
+			for (unsigned i = 0; i < AEAPad.size() / 2; i++) {
+				sprintf(str, "%04o %06o", AEAPad[i * 2], AEAPad[i * 2 + 1]);
+				oapiWriteScenario_string(scn, "AEAPAD", str);
+			}
+		}
+	}
 
 	if (!Crewed) {
 		oapiWriteScenario_int (scn, "UNMANNED", 1);
-
-		if (CSMSepSet && (CSMSepTime >= MissionTime))
-		{
-			papiWriteScenario_double (scn, "CSMSEP", CSMSepTime);
-		}
-
-		if (CMSepSet && (CMSepTime >= MissionTime))
-		{
-			papiWriteScenario_double (scn, "CMSEP", CMSepTime);
-		}
-
-		if (PayloadDeploySet && (PayloadDeployTime >= MissionTime))
-		{
-			papiWriteScenario_double (scn, "PLSEP", PayloadDeployTime);
-		}
-
-		if (stage <= CSM_LEM_STAGE) {
-			papiWriteScenario_double (scn, "S4APO", SIVBApogee);
-			papiWriteScenario_double (scn, "S4BURN", SIVBBurnStart);
-		}
-
-		if (CSMBurn && (stage <= CM_STAGE)) {
-			papiWriteScenario_double (scn, "CSMAPO", CSMApogee);
-			papiWriteScenario_double (scn, "CSMPER", CSMPerigee);
-			papiWriteScenario_double (scn, "CSMBURN", CSMBurnStart);
-		}
-
-		if (CSMAccelSet && (stage <= CM_STAGE))
-		{
-			papiWriteScenario_double (scn, "CSMACCEL", CSMAccelTime);
-			papiWriteScenario_double (scn, "CSMACCEND", CSMAccelEnd);
-			papiWriteScenario_double (scn, "CSMACCPITCH", CSMAccelPitch);
-		}
 	}
 
 	if (AutoSlow) {
 		oapiWriteScenario_int (scn, "AUTOSLOW", 1);
 	}
-	if (LandFail.word) {
-		oapiWriteScenario_int (scn, "LANDFAIL", LandFail.word);
-	}
-	if (LaunchFail.word) {
-		oapiWriteScenario_int (scn, "LAUNCHFAIL", LaunchFail.word);
-	}
-	if (SwitchFail.word) {
-		oapiWriteScenario_int (scn, "SWITCHFAIL", SwitchFail.word);
-	}
-	if (ApolloNo == 13) {
+	if (pMission->DoApollo13Failures()) {
 		oapiWriteScenario_int (scn, "A13STATE", GetA13State());
 	}
 	if (SIVBPayload != PAYLOAD_LEM) {
 		oapiWriteScenario_int (scn, "S4PL", SIVBPayload);
 	}
-	if (use_lvdc){oapiWriteScenario_string(scn,"USE_LVDC","PLEASE");};
+	oapiWriteScenario_int(scn, "WIDESLA", UseWideSLA);
+	oapiWriteScenario_int(scn, "SLABEACONS", SLAHasBeacons);
+	oapiWriteScenario_float(scn, "CUSTOMPAYLOADMASS", customPayloadMass);
+	if (customPayloadClass[0])
+		oapiWriteScenario_string(scn, "CUSTOMPAYLOADCLASS", customPayloadClass);
+
 	oapiWriteScenario_string (scn, "LANG", AudioLanguage);
 	
 	if (PayloadName[0])
@@ -1495,42 +1868,77 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 	if (!PayloadDataTransfer) {
 		if (LEMCheck[0]) {
 			oapiWriteScenario_string(scn, "LEMCHECK", LEMCheck);
-			oapiWriteScenario_int(scn, "LEMCHECKAUTO", int(LEMCheckAuto));
 		}
 		oapiWriteScenario_float (scn, "LMDSCFUEL", LMDescentFuelMassKg);
 		oapiWriteScenario_float (scn, "LMASCFUEL", LMAscentFuelMassKg);
+		oapiWriteScenario_float(scn, "LMDSCEMPTY", LMDescentEmptyMassKg);
+		oapiWriteScenario_float(scn, "LMASCEMPTY", LMAscentEmptyMassKg);
 	}
 	oapiWriteScenario_int (scn, "COASENABLED", coasEnabled);
 	oapiWriteScenario_int (scn, "ORDEALENABLED", ordealEnabled);
 	oapiWriteScenario_int (scn, "OPTICSDSKYENABLED", opticsDskyEnabled);
 	oapiWriteScenario_int (scn, "HATCHPANEL600ENABLED", hatchPanel600EnabledLeft);
 	oapiWriteScenario_int (scn, "PANEL382ENABLED", panel382Enabled);
-	oapiWriteScenario_int (scn, "FOVFIXED", (FovFixed ? 1 : 0));
-	oapiWriteScenario_int (scn, "FOVEXTERNAL", FovExternal);
+	papiWriteScenario_bool(scn, "FOVFIXED", FovFixed);
 	papiWriteScenario_double(scn, "FOVSAVE", FovSave);
-	papiWriteScenario_double(scn, "FOVSAVEEXTERNAL", FovSaveExternal);
 
+	for (int i = 0; i < 16; i++) {
+		if (Checklist_Variable[i][0] != 0) {
+			char name[16];
+			sprintf(name, "CHKVAR_%d", i);
+			oapiWriteScenario_string(scn, name, Checklist_Variable[i]);
+		}
+	}
+
+	Failures.SaveState(scn);
+	inertialData.SaveState(scn);
 	dsky.SaveState(scn, DSKY_START_STRING, DSKY_END_STRING);
 	dsky2.SaveState(scn, DSKY2_START_STRING, DSKY2_END_STRING);
 	agc.SaveState(scn);
 	imu.SaveState(scn);
+	scdu.SaveState(scn, "SCDU_START", "CDU_END");
+	tcdu.SaveState(scn, "TCDU_START", "CDU_END");
 	cws.SaveState(scn);
 	secs.SaveState(scn);
 	els.SaveState(scn);
 
+	if (LESAttached)
+	{
+		qball.SaveState(scn, QBALL_START_STRING, QBALL_END_STRING);
+		canard.SaveState(scn, CANARD_START_STRING, CANARD_END_STRING);
+	}
+
+	if (stage < LAUNCH_STAGE_TWO)
+	{
+		SaveSI(scn);
+	}
+	if (stage < LAUNCH_STAGE_SIVB && SaturnType == SAT_SATURNV)
+	{
+		SaveSII(scn);
+	}
 	//
 	// If we've seperated from the SIVb, the IU is history.
 	//
 	if (stage < CSM_LEM_STAGE)
 	{
-		iu.SaveState(scn);
+		sivb->SaveState(scn);
+		SaveIU(scn);
+		SaveLVDC(scn);
 	}
 
 	gdc.SaveState(scn);
 	rjec.SaveState(scn);
+	tvsa.SaveState(scn);
 	ascp.SaveState(scn);
+	eda.SaveState(scn);
 	ems.SaveState(scn);
 	ordeal.SaveState(scn);
+
+	MissionTimerDisplay.SaveState(scn, MISSIONTIMER_2_START_STRING, MISSIONTIMER_END_STRING, false);
+	MissionTimer306Display.SaveState(scn, MISSIONTIMER_306_START_STRING, MISSIONTIMER_END_STRING, false);
+	EventTimerDisplay.SaveState(scn, EVENTTIMER_2_START_STRING, EVENTTIMER_END_STRING, true);
+	EventTimer306Display.SaveState(scn, EVENTTIMER_306_START_STRING, EVENTTIMER_END_STRING, true);
+
 	dockingprobe.SaveState(scn);
 	SPSPropellant.SaveState(scn);
 	SPSEngine.SaveState(scn);
@@ -1568,23 +1976,8 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 
 	oapiWriteLine(scn, BMAG2_START_STRING);
 	bmag2.SaveState(scn);
-	SaveLVDC(scn);
-	mcc.SaveState(scn);
-	mcc.rtcc->SaveState(scn);
 
-	//
-	// This has to be after the AGC otherwise the AGC state will override it.
-	// Both should be saving the same information, but this is human-readable
-	// and the AGC data isn't.
-	//
-
-	if (stage < STAGE_ORBIT_SIVB)
-	{
-		papiWriteScenario_double (scn, "TOAPO", agc.GetDesiredApogee());
-		papiWriteScenario_double (scn, "TOPER", agc.GetDesiredPerigee());
-		papiWriteScenario_double (scn, "TOHDG", agc.GetDesiredAzimuth());
-		papiWriteScenario_double (scn, "TOINCLINATION", agc.GetDesiredInclination());
-	}
+	sce.SaveState(scn);
 
 	// save the internal systems 
 	oapiWriteScenario_int(scn, "SYSTEMSSTATE", systemsState);
@@ -1596,10 +1989,19 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 	CabinPressureReliefValve2.SaveState(2, scn);
 	O2SMSupply.SaveState(scn);
 	CrewStatus.SaveState(scn);
+	ForwardHatch.SaveState(scn);
 	SideHatch.SaveState(scn);
+	H2CryoPressureSwitch.SaveState(scn, "H2PRESSSWITCHES");
+	O2CryoPressureSwitch.SaveState(scn, "O2PRESSSWITCHES");
 	usb.SaveState(scn);
-	hga.SaveState(scn);
+	if (pMission->CSMHasHGA()) hga.SaveState(scn);
+	vhftransceiver.SaveState(scn);
+	if (pMission->CSMHasVHFRanging()) vhfranging.SaveState(scn);
 	dataRecorder.SaveState(scn);
+	RRTsystem.SaveState(scn);
+	udl.SaveState(scn);
+
+	CueCards.SaveState(scn);
 
 	Panelsdk.Save(scn);	
 
@@ -1617,6 +2019,43 @@ void Saturn::clbkSaveState(FILEHANDLE scn)
 
 	checkControl.save(scn);
 	eventControl.save(scn);
+
+	//Save EVA State in scn file
+	char buffer[100];
+	sprintf(buffer, "%d", cmpeva);
+	oapiWriteScenario_string(scn, "CMPEVA", buffer);
+}
+
+void Saturn::QuicksaveScenario()
+{
+	double time = MissionTime;
+	VECTOR3 hhhmmss = _V(0, 0, 0);
+	char timeSign = '+';
+
+	if (time < 0) {
+		time = abs(time);
+		timeSign = '-';
+	}
+
+	time = round(time / 0.01) * 0.01;
+
+	hhhmmss.x = (int)trunc(time / 3600.0);
+	hhhmmss.y = (int)trunc((time - 3600.0 * hhhmmss.x) / 60.0);
+	hhhmmss.z = time - (double)(3600 * hhhmmss.x + 60 * hhhmmss.y);
+
+	char scnPath[64] = "";
+	char scnMission[128] = "";
+	char scnTime[64] = "";
+	strcpy(scnPath, "/Quicksave/");
+	strcpy(scnMission, pMission->GetMissionName().c_str());
+	sprintf(scnTime, " %c%03dh %02dm %05.2fs", timeSign, (int)hhhmmss.x, (int)hhhmmss.y, hhhmmss.z);
+
+	char scnName[256] = "";
+	strcat(scnName, scnPath);
+	strcat(scnName, scnMission);
+	strcat(scnName, scnTime);
+
+	oapiSaveScenario(scnName, "");
 }
 
 //
@@ -1628,25 +2067,24 @@ int Saturn::GetMainState()
 {
 	MainState state;
 
-	state.MissionTimerRunning = MissionTimerDisplay.IsRunning();
-	state.MissionTimerEnabled = MissionTimerDisplay.IsEnabled();
-	state.EventTimerRunning = EventTimerDisplay.IsRunning();
-	state.EventTimerEnabled = EventTimerDisplay.IsEnabled();
-	state.EventTimerCountUp = EventTimerDisplay.GetCountUp();
+	state.IUSCContPermanentEnabled = IUSCContPermanentEnabled;
 	state.SIISepState = SIISepState;
 	state.Scorrec = Scorrec;
 	state.Burned = Burned;
-	state.ABORT_IND = ABORT_IND;
+	state.FireLEM = FireLEM;
+	state.FireTJM = FireTJM;
 	state.viewpos = viewpos;
 	state.PayloadDataTransfer = PayloadDataTransfer;
 	state.SplashdownPlayed = SplashdownPlayed;
+	state.FirePCM = FirePCM;
 	state.PostSplashdownPlayed = PostSplashdownPlayed;
-	state.IGMEnabled = IGMEnabled;
 	state.SkylabSM = SkylabSM;
 	state.SkylabCM = SkylabCM;
 	state.S1bPanel = S1bPanel;
-	state.NoHGA = NoHGA;
 	state.TLISoundsLoaded = TLISoundsLoaded;
+	state.CMdocktgt = CMdocktgt;
+	state.VCSeatsfolded = VCSeatsfolded;
+	state.COASreticlevisible = COASreticlevisible;
 
 	return state.word;
 }
@@ -1657,25 +2095,24 @@ void Saturn::SetMainState(int s)
 	MainState state;
 
 	state.word = s;
+	IUSCContPermanentEnabled = state.IUSCContPermanentEnabled;
 	SIISepState = state.SIISepState;
 	Scorrec = state.Scorrec;
 	Burned = state.Burned;
-	ABORT_IND = state.ABORT_IND;
+	FireLEM = state.FireLEM;
+	FireTJM = state.FireTJM;
 	viewpos = state.viewpos;
 	PayloadDataTransfer = (state.PayloadDataTransfer != 0);
 	SplashdownPlayed = (state.SplashdownPlayed != 0);
+	FirePCM = state.FirePCM;
 	PostSplashdownPlayed = (state.PostSplashdownPlayed != 0);
-	IGMEnabled = (state.IGMEnabled != 0);
-	MissionTimerDisplay.SetRunning(state.MissionTimerRunning != 0);
-	MissionTimerDisplay.SetEnabled(state.MissionTimerEnabled != 0);
-	EventTimerDisplay.SetRunning(state.EventTimerRunning != 0);
-	EventTimerDisplay.SetEnabled(state.EventTimerEnabled != 0);
-	EventTimerDisplay.SetCountUp(state.EventTimerCountUp);
 	SkylabSM = (state.SkylabSM != 0);
 	SkylabCM = (state.SkylabCM != 0);
 	S1bPanel = (state.S1bPanel != 0);
-	NoHGA = (state.NoHGA != 0);
 	TLISoundsLoaded = (state.TLISoundsLoaded != 0);
+	CMdocktgt = (state.CMdocktgt != 0);
+	VCSeatsfolded = (state.VCSeatsfolded != 0);
+	COASreticlevisible = (state.COASreticlevisible != 0);
 }
 
 int Saturn::GetSLAState()
@@ -1699,18 +2136,69 @@ void Saturn::SetSLAState(int s)
 	SLAWillSeparate = state.SLAWillSeparate;
 }
 
+int Saturn::GetCrewEquipmentState()
+{
+	//Save as open in the scenario if the animation is more than halfway to open
+	CrewEquipmentState state;
+
+	state.wasteDisposalStatus = wasteDisposalState.pos > 0.5;
+	state.panel382CoverStatus = panel382CoverState.pos > 0.5;
+	state.altimeterCoverStowed = altimeterCoverState.pos > 0.5;
+	state.ordealStowed = ordealState.pos > 0.5;
+	state.DSKY_GlareshadeStowed = DSKY_GlareshadeState.pos > 0.5;
+	state.EMSDV_GlareshadeStowed = EMSDV_GlareshadeState.pos > 0.5;
+	state.AccelerometerCoverStowed = AccelerometerCoverState.pos > 0.5;
+	state.MissionTimer_GlareshadeStowed = MissionTimer_GlareshadeState.pos > 0.5;
+	state.Sextant_EyepieceStowed = Sextant_EyepieceState.pos > 0.5;
+	state.Telescope_EyepieceStowed = Telescope_EyepieceState.pos > 0.5;
+
+	return state.word;
+}
+
+void LoadAnimation(int state, AnimState &Anim)
+{
+	//Utility function to load an animation that is only saved as opened/closed in the scenario
+	if (state == 0)
+	{
+		Anim.Set(AnimState::CLOSING, 0.0);
+	}
+	else
+	{
+		Anim.Set(AnimState::OPENING, 1.0);
+	}
+}
+
+void Saturn::SetCrewEquipmentState(int s)
+{
+	CrewEquipmentState state;
+	
+	state.word = s;
+
+	LoadAnimation(state.wasteDisposalStatus, wasteDisposalState);
+	LoadAnimation(state.panel382CoverStatus, panel382CoverState);
+	LoadAnimation(state.altimeterCoverStowed, altimeterCoverState);
+	LoadAnimation(state.ordealStowed, ordealState);
+	LoadAnimation(state.DSKY_GlareshadeStowed, DSKY_GlareshadeState);
+	LoadAnimation(state.EMSDV_GlareshadeStowed, EMSDV_GlareshadeState);
+	LoadAnimation(state.AccelerometerCoverStowed, AccelerometerCoverState);
+	LoadAnimation(state.MissionTimer_GlareshadeStowed, MissionTimer_GlareshadeState);
+	LoadAnimation(state.Sextant_EyepieceStowed, Sextant_EyepieceState);
+	LoadAnimation(state.Telescope_EyepieceStowed, Telescope_EyepieceState);
+}
+
 int Saturn::GetAttachState()
 
 {
 	AttachState state;
 
 	state.CSMAttached = CSMAttached;
-	state.NosecapAttached = NosecapAttached;
 	state.InterstageAttached = InterstageAttached;
 	state.LESAttached = LESAttached;
 	state.HasProbe = HasProbe;
 	state.ApexCoverAttached = ApexCoverAttached;
 	state.ChutesAttached = ChutesAttached;
+	state.LESLegsCut = LESLegsCut;
+	state.SIMBayPanelJett = SIMBayPanelJett;
 
 	return state.word;
 }
@@ -1723,12 +2211,13 @@ void Saturn::SetAttachState(int s)
 	state.word = s;
 
 	CSMAttached = (state.CSMAttached != 0);
-	NosecapAttached = (state.NosecapAttached != 0);
 	LESAttached = (state.LESAttached != 0);
 	InterstageAttached = (state.InterstageAttached != 0);
 	HasProbe = (state.HasProbe != 0);
 	ApexCoverAttached = (state.ApexCoverAttached != 0);
 	ChutesAttached = (state.ChutesAttached != 0);
+	LESLegsCut = (state.LESLegsCut != 0);
+	SIMBayPanelJett = (state.SIMBayPanelJett != 0);
 }
 
 int Saturn::GetA13State()
@@ -1754,25 +2243,6 @@ void Saturn::SetA13State(int s)
 	KranzPlayed = (state.KranzPlayed != 0);
 }
 
-int Saturn::GetLaunchState()
-
-{
-	LaunchState state;
-
-	state.autopilot = autopilot;
-
-	return state.word;
-}
-
-void Saturn::SetLaunchState(int s)
-
-{
-	LaunchState state;
-
-	state.word = s;
-	autopilot = (state.autopilot != 0);
-}
-
 int Saturn::GetLightState()
 
 {
@@ -1788,14 +2258,6 @@ int Saturn::GetLightState()
 	state.Engind7 = ENGIND[7];
 	state.Engind8 = ENGIND[8];
 	state.LVGuidLight = LVGuidLight;
-	state.Launchind0 = LAUNCHIND[0];
-	state.Launchind1 = LAUNCHIND[1];
-	state.Launchind2 = LAUNCHIND[2];
-	state.Launchind3 = LAUNCHIND[3];
-	state.Launchind4 = LAUNCHIND[4];
-	state.Launchind5 = LAUNCHIND[5];
-	state.Launchind6 = LAUNCHIND[6];
-	state.Launchind7 = LAUNCHIND[7];
 	state.LVRateLight = LVRateLight;
 
 	return state.word;
@@ -1817,14 +2279,6 @@ void Saturn::SetLightState(int s)
 	ENGIND[7] = (state.Engind7 != 0);
 	ENGIND[8] = (state.Engind8 != 0);
 	LVGuidLight = (state.LVGuidLight != 0);
-	LAUNCHIND[0] = (state.Launchind0 != 0);
-	LAUNCHIND[1] = (state.Launchind1 != 0);
-	LAUNCHIND[2] = (state.Launchind2 != 0);
-	LAUNCHIND[3] = (state.Launchind3 != 0);
-	LAUNCHIND[4] = (state.Launchind4 != 0);
-	LAUNCHIND[5] = (state.Launchind5 != 0);
-	LAUNCHIND[6] = (state.Launchind6 != 0);
-	LAUNCHIND[7] = (state.Launchind7 != 0);
 	LVRateLight = (state.LVRateLight != 0);
 }
 
@@ -1832,11 +2286,11 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 
 {
 	float ftcp;
-	double autopTime, d;
 	int SwitchState = 0;
-	int nasspver = 0, status = 0;
-	int n, DummyLoad, i;
+	int status = 0;
+	int DummyLoad, i;
 	bool found;
+	char tempBuffer[256];
 
 	found = true;
 
@@ -1846,23 +2300,14 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	else if (!strnicmp (line, "NASSPVER", 8)) {
 		sscanf (line + 8, "%d", &nasspver);
 	}
-	else if (!strnicmp (line, "TOALT", 5)) {
-        int toalt;
-		sscanf (line+5, "%d", &toalt);
-		agc.SetDesiredApogee(toalt);
-		agc.SetDesiredPerigee(toalt * 0.98);
-	}
-	else if (papiReadScenario_double(line, "TOAPO", d)) { 
-		agc.SetDesiredApogee(d);
-	}
-	else if (papiReadScenario_double(line, "TOPER", d)) { 
-		agc.SetDesiredPerigee(d);
-	}
 	else if (!strnicmp (line, "BUILDSTATUS", 11)) {
 		sscanf (line+11, "%d", &buildstatus);
 	}
 	else if (!strnicmp (line, "PANEL_ID", 8)) {
 		sscanf (line+8, "%d", &PanelId);
+	}
+	else if (!strnicmp(line, "VIEWPOS", 7)) {
+		sscanf(line + 7, "%d", &viewpos);
 	}
 	else if (!strnicmp (line, "STAGESTATUS", 11)) {
 		sscanf (line+11, "%d", &StageState);
@@ -1870,9 +2315,6 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	else if (papiReadScenario_double(line, "DOCKANGLE", DockAngle));
 	else if (!strnicmp(line, "STAGECONFIG", 11)) {
 		strncpy (StagesString, line + 12, 256);
-	}
-	else if (papiReadScenario_double(line, "TOHDG", d)) { 
-		agc.SetDesiredAzimuth(d);
 	}
 	else if (!strnicmp (line, "VECHNO", 6)) {
         int numb;
@@ -1889,10 +2331,6 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
         sscanf (line+6, "%d", &DummyLoad);
 		LowRes = (DummyLoad != 0);
 	}
-	else if (papiReadScenario_double(line, "SICSHUT", FirstStageCentreShutdownTime)); 
-	else if (papiReadScenario_double(line, "SIICSHUT", SecondStageCentreShutdownTime)); 
-	else if (papiReadScenario_double(line, "SISHUT", FirstStageShutdownTime)); 
-	else if (papiReadScenario_double(line, "SIISHUT", SecondStageShutdownTime)); 
 	else if (!strnicmp (line, "SIENG", 5)) {
 		sscanf (line + 5, "%d", &SI_EngineNum);
 	}
@@ -1904,26 +2342,6 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	}
 	else if (!strnicmp (line, "SIIENG", 6)) {
 		sscanf (line + 6, "%d", &SII_EngineNum);
-	}
-	else if (!strnicmp (line, "ISTGJT", 6)) {
-		sscanf (line + 6, "%f", &ftcp);
-		InterstageSepTime = ftcp;
-	}
-	else if (!strnicmp (line, "LESJT", 5)) {
-		sscanf (line + 5, "%f", &ftcp);
-		LESJettisonTime = ftcp;
-	}
-	else if (!strnicmp (line, "SIIPUT", 6)) {
-		sscanf (line + 6, "%f", &ftcp);
-		SecondStagePUShiftTime = ftcp;
-	}
-	else if (!strnicmp (line, "IGMST", 5)) {
-		sscanf (line + 5, "%f", &ftcp);
-		IGMStartTime = ftcp;
-	}
-	else if (!strnicmp (line, "THRUSTA", 7)) {
-		sscanf (line + 7, "%f", &ftcp);
-		ThrustAdjust = ftcp;
 	}
 	else if (!strnicmp (line, "LEM_DISPLAY", 11)) {
 		LEM_DISPLAY = true;
@@ -1948,32 +2366,33 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		sscanf (line+8, "%d", &SwitchState);
 		SetSLAState(SwitchState);
 	}
-	else if (!strnicmp (line, "LAUNCHSTATE", 11)) {
-        SwitchState = 0;
-		sscanf (line+11, "%d", &SwitchState);
-		SetLaunchState(SwitchState);
-	}
 	else if (!strnicmp (line, "LIGHTSTATE", 10)) {
         SwitchState = 0;
 		sscanf (line+10, "%d", &SwitchState);
 		SetLightState(SwitchState);
 	}
+	else if (!strnicmp(line, "CREWEQUIPMENTSTATE", 18)) {
+		SwitchState = 0;
+		sscanf(line + 18, "%d", &SwitchState);
+		SetCrewEquipmentState(SwitchState);
+	}
 	else if (!strnicmp (line, "LMPADCNT", 8)) {
-		if (!LMPad) {
-			sscanf (line+8, "%d", &LMPadCount);
-			if (LMPadCount > 0) {
-				LMPad = new unsigned int[LMPadCount * 2];
-			}
-		}
+		//For backwards compatibilty to not overload LMPAD
 	}
 	else if (!strnicmp (line, "LMPAD", 5)) {
 		unsigned int addr, val;
 		sscanf (line+5, "%o %o", &addr, &val);
-		LMPadValueCount++;
-		if (LMPad && LMPadLoadCount < (LMPadCount * 2)) {
-			LMPad[LMPadLoadCount++] = addr;
-			LMPad[LMPadLoadCount++] = val;
-		}
+		LMPad.push_back(addr);
+		LMPad.push_back(val);
+	}
+	else if (!strnicmp(line, "AEAPADCNT", 9)) {
+		//For backwards compatibilty to not overload AEAPAD
+	}
+	else if (!strnicmp(line, "AEAPAD", 6)) {
+		unsigned int addr, val;
+		sscanf(line + 6, "%o %o", &addr, &val);
+		AEAPad.push_back(addr);
+		AEAPad.push_back(val);
 	}
 	else if (!strnicmp (line, "CMPAD", 5)) {
 		unsigned int addr, val;
@@ -1989,42 +2408,40 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		sscanf (line+5, "%o %o", &addr, &val);
 		agc.PadLoad(addr, val);
 	}
-	else if (!strnicmp (line, "REALISM", 7)) {
-		sscanf (line+7, "%d", &Realism);
-	}
 	else if (!strnicmp (line, "APOLLONO", 8)) {
-		sscanf (line+8, "%d", &ApolloNo);
+		
+		//APOLLONO is going to be removed!
+
+		sscanf(line + 8, "%d", &ApolloNo);
+
+		pMission->LoadMission(ApolloNo);
+		
+		//Create mission specific systems
+		CreateMissionSpecificSystems();
+	}
+	else if (papiReadScenario_string(line,"MISSION", tempBuffer)) {
+
+		//New missions should load a mission name!
+		pMission->LoadMission(tempBuffer);
+
+		//Create mission specific systems
+		CreateMissionSpecificSystems();
+		
 	}
 	else if (!strnicmp (line, "SATTYPE", 7)) {
 		sscanf (line+7, "%d", &SaturnType);
 	}
-	else if (!strnicmp (line, "AUTOTIMER", 9)) {
-        sscanf (line+9, "%f", &ftcp);
-		autopTime = ftcp;
+	else if (!strnicmp(line, "SIMULATEDTIME", 13)) {
+		sscanf(line + 13, "%f", &ftcp);
+		SimulatedTime = ftcp;
 	}
 	else if (!strnicmp(line, "MISSNTIME", 9)) {
         sscanf (line+9, "%f", &ftcp);
 		MissionTime = ftcp;
 	}
-	else if (!strnicmp(line, "MTD", 3)) {
-        sscanf (line + 3, "%f", &ftcp);
-		MissionTimerDisplay.SetTime(ftcp);
-	}
-	else if (!strnicmp(line, "ETD", 3)) {
-        sscanf (line + 3, "%f", &ftcp);
-		EventTimerDisplay.SetTime(ftcp);
-	}
 	else if (!strnicmp(line, "NMISSNTIME", 10)) {
         sscanf (line + 10, "%f", &ftcp);
 		NextMissionEventTime = ftcp;
-	}
-	else if (!strnicmp(line, "LMISSNTIME", 10)) {
-        sscanf (line + 10, "%f", &ftcp);
-		LastMissionEventTime = ftcp;
-	}
-	else if (!strnicmp(line, "NFAILTIME", 9)) {
-        sscanf (line + 9, "%f", &ftcp);
-		NextFailureTime = ftcp;
 	}
 	else if (!strnicmp(line, "SIFUELMASS", 10)) {
         sscanf (line + 10, "%f", &ftcp);
@@ -2052,6 +2469,10 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
         sscanf (line + 12, "%f", &ftcp);
 		SII_EmptyMass = ftcp;
 		SII_MassLoaded = true;
+	}
+	else if (!strnicmp(line, "INTERSTAGE", 10)) {
+		sscanf(line + 10, "%f", &ftcp);
+		Interstage_Mass = ftcp;
 	}
 	else if (!strnicmp(line, "T1V", 3)) {
         sscanf (line + 3, "%f", &ftcp);
@@ -2093,32 +2514,6 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		sscanf (line + 12, "%d", &i);
 		UseATC = (i != 0);
 	}
-	else if (!strnicmp (line, "PMET", 4)) {
-		sscanf(line+4, "%d", &n);
-		sscanf(line+8, "%f", &ftcp);
-		if (n >= 0 && n < PITCH_TABLE_SIZE) {
-			met[n] = ftcp;
-		}
-	}
-	else if (!strnicmp (line, "CPITCH", 6)) {
-		sscanf(line+6, "%d", &n);
-		sscanf(line+10, "%f", &ftcp);
-		if (n >= 0 && n < PITCH_TABLE_SIZE) {
-			cpitch[n] = ftcp;
-		}
-	}
-	else if (!strnicmp(line, "MOONLAT", 7)) {
-		sscanf(line + 7, "%f", &ftcp);
-		LMLandingLatitude = ftcp;
-	}
-	else if (!strnicmp(line, "MOONLONG", 8)) {
-		sscanf(line + 8, "%f", &ftcp);
-		LMLandingLongitude = ftcp;
-	}
-	else if (!strnicmp(line, "MOONALT", 7)) {
-		sscanf(line + 7, "%f", &ftcp);
-		LMLandingAltitude = ftcp;
-	}
 	else if (!strnicmp(line, "UNMANNED", 8)) {
 		int i;
 		sscanf(line + 8, "%d", &i);
@@ -2141,53 +2536,22 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	else if (!strnicmp(line, "S4PL", 4)) {
 		sscanf(line + 4, "%d", &SIVBPayload);
 	}
-	else if (!strnicmp(line, "CSMSEP", 6)) {
-		sscanf(line + 6, "%f", &ftcp);
-		CSMSepTime = ftcp;
-		CSMSepSet = true;
+	else if (!strnicmp(line, "WIDESLA", 7)) {
+		int i;
+		sscanf(line + 7, "%d", &i);
+		UseWideSLA = (i != 0);
 	}
-	else if (!strnicmp(line, "CMSEP", 5)) {
-		sscanf(line + 5, "%f", &ftcp);
-		CMSepTime = ftcp;
-		CMSepSet = true;
+	else if (!strnicmp(line, "SLABEACONS", 10)) {
+		int i;
+		sscanf(line + 10, "%d", &i);
+		SLAHasBeacons = (i != 0);
 	}
-	else if (!strnicmp(line, "PLSEP", 5)) {
-		sscanf(line + 5, "%f", &ftcp);
-		PayloadDeployTime = ftcp;
-		PayloadDeploySet = true;
+	else if (!strnicmp(line, "CUSTOMPAYLOADMASS", 17)) {
+		sscanf(line + 17, "%f", &ftcp);
+		customPayloadMass = ftcp;
 	}
-	else if (!strnicmp(line, "S4APO", 5)) {
-		sscanf(line + 5, "%f", &ftcp);
-		SIVBApogee = ftcp;
-	}
-	else if (!strnicmp(line, "S4BURN", 6)) {
-		sscanf(line + 6, "%f", &ftcp);
-		SIVBBurnStart = ftcp;
-	}
-	else if (!strnicmp(line, "CSMAPO", 6)) {
-		sscanf(line + 6, "%f", &ftcp);
-		CSMApogee = ftcp;
-	}
-	else if (!strnicmp(line, "CSMPER", 6)) {
-		sscanf(line + 6, "%f", &ftcp);
-		CSMPerigee = ftcp;
-	}
-	else if (!strnicmp(line, "CSMBURN", 7)) {
-		sscanf(line + 7, "%f", &ftcp);
-		CSMBurnStart = ftcp;
-	}
-	else if (!strnicmp(line, "CSMACCEL", 8)) {
-		sscanf(line + 8, "%f", &ftcp);
-		CSMAccelSet = true;
-		CSMAccelTime = ftcp;
-	}
-	else if (!strnicmp(line, "CSMACCEND", 9)) {
-		sscanf(line + 9, "%f", &ftcp);
-		CSMAccelEnd = ftcp;
-	}
-	else if (!strnicmp(line, "CSMACCPITCH", 11)) {
-		sscanf(line + 11, "%f", &ftcp);
-		CSMAccelPitch = ftcp;
+	else if (!strnicmp(line, "CUSTOMPAYLOADCLASS", 18)) {
+		strncpy(customPayloadClass, line + 19, 256);
 	}
 	else if (!strnicmp(line, "SMFUELLOAD", 10)) {
 		sscanf(line + 10, "%f", &ftcp);
@@ -2205,15 +2569,6 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		sscanf(line + 6, "%f", &ftcp);
 		CM_EmptyMass = ftcp;
 	}
-	else if (!strnicmp(line, "LANDFAIL", 8)) {
-		sscanf(line + 8, "%d", &LandFail.word);
-	}
-	else if (!strnicmp(line, "LAUNCHFAIL", 10)) {
-		sscanf(line + 10, "%d", &LaunchFail.word);
-	}
-	else if (!strnicmp(line, "SWITCHCHFAIL", 10)) {
-		sscanf(line + 10, "%d", &SwitchFail.word);
-	}
 	else if (!strnicmp(line, "LANG", 4)) {
 		strncpy (AudioLanguage, line + 5, 64);
 	}
@@ -2226,11 +2581,16 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	else if (!strnicmp(line, "PAYN", 4)) {
 		strncpy (PayloadName, line + 5, 64);
 	}
-	else if (!strnicmp(line, "MISSIONTRACKING", 15)) {
-		int i;
-		sscanf(line + 15, "%d", &i);
-		if (i)
-			mcc.enableMissionTracking();
+	else if (!strnicmp(line, "CMPEVA", 6)) {
+		//Load EVA State from scn file
+		sscanf(line + 6, "%d", &i);
+		cmpeva = i;
+	}
+	else if (!strnicmp(line, FAILURES_START_STRING, sizeof(FAILURES_START_STRING))) {
+		Failures.LoadState(scn);
+	}
+	else if (!strnicmp(line, INERTIAL_DATA_START_STRING, sizeof(INERTIAL_DATA_START_STRING))) {
+		inertialData.LoadState(scn);
 	}
 	else if (!strnicmp(line, DSKY_START_STRING, sizeof(DSKY_START_STRING))) {
 		dsky.LoadState(scn, DSKY_END_STRING);
@@ -2250,6 +2610,12 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	else if (!strnicmp(line, IMU_START_STRING, sizeof(IMU_START_STRING))) {
 		imu.LoadState(scn);
 	}
+	else if (!strnicmp(line, "SCDU_START", sizeof("SCDU_START"))) {
+		scdu.LoadState(scn, "CDU_END");
+	}
+	else if (!strnicmp(line, "TCDU_START", sizeof("TCDU_START"))) {
+		tcdu.LoadState(scn, "CDU_END");
+	}
 	else if (!strnicmp(line, GDC_START_STRING, sizeof(GDC_START_STRING))) {
 		gdc.LoadState(scn);
 	}
@@ -2259,20 +2625,32 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	else if (!strnicmp(line, BMAG2_START_STRING, sizeof(BMAG2_START_STRING))) {
 		bmag2.LoadState(scn);
 	}
-	else if (!strnicmp(line, MCC_START_STRING, sizeof(MCC_START_STRING))) {
-		mcc.LoadState(scn);
-	}
-	else if (!strnicmp(line, RTCC_START_STRING, sizeof(RTCC_START_STRING))) {
-		mcc.rtcc->LoadState(scn);
-	}
-	else if (!strnicmp(line, LVDC_START_STRING, sizeof(LVDC_START_STRING))) {
-		LoadLVDC(scn);
-	}
 	else if (!strnicmp(line, ASCP_START_STRING, sizeof(ASCP_START_STRING))) {
 		ascp.LoadState(scn);
 	}
+	else if (!strnicmp(line, EDA_START_STRING, sizeof(EDA_START_STRING))) {
+		eda.LoadState(scn);
+	}
+	else if (!strnicmp(line, QBALL_START_STRING, sizeof(QBALL_START_STRING))) {
+		qball.LoadState(scn, QBALL_END_STRING);
+	}
+	else if (!strnicmp(line, CANARD_START_STRING, sizeof(CANARD_START_STRING))) {
+		canard.LoadState(scn, CANARD_END_STRING);
+	}
+	else if (!strnicmp(line, SISYSTEMS_START_STRING, sizeof(SISYSTEMS_START_STRING))) {
+		LoadSI(scn);
+	}
+	else if (!strnicmp(line, SIISYSTEMS_START_STRING, sizeof(SIISYSTEMS_START_STRING))) {
+		LoadSII(scn);
+	}
+	else if (!strnicmp(line, SIVBSYSTEMS_START_STRING, sizeof(SIVBSYSTEMS_START_STRING))) {
+		LoadSIVB(scn);
+	}
 	else if (!strnicmp(line, IU_START_STRING, sizeof(IU_START_STRING))) {
-		iu.LoadState(scn);
+		LoadIU(scn);
+	}
+	else if (!strnicmp(line, LVDC_START_STRING, sizeof(LVDC_START_STRING))) {
+		LoadLVDC(scn);
 	}
 	else if (!strnicmp(line, CWS_START_STRING, sizeof(CWS_START_STRING))) {
 		cws.LoadState(scn);
@@ -2302,9 +2680,15 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	else if (!strnicmp (line, "COASENABLED", 11)) {
 		sscanf (line + 11, "%i", &coasEnabled);
 	}
-	else if (!strnicmp (line, "MR", 2)) {
-		sscanf (line + 2, "%f", &ftcp);
-		MixtureRatio = ftcp;
+	else if (!strnicmp(line, "CHKVAR_", 7)) {
+		for (int i = 0; i < 16; i++) {
+			char name[16];
+			sprintf(name, "CHKVAR_%d", i);
+			if(!strnicmp(line,name,strlen(name))){
+				strncpy(Checklist_Variable[i], line + (strlen(name) + 1), 32);
+				break;
+			}
+		}
 	}
 	else
 		found = false;
@@ -2333,6 +2717,8 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		}
 		else if (!strnicmp (line, "STAGE", 5)) {
 			sscanf (line+5, "%d", &stage);
+
+			CreateStageSpecificSystems();
 		}
 		else if (!strnicmp (line, "MAXTIMEACC", 10)) {
 			sscanf (line+10, "%d", &maxTimeAcceleration);
@@ -2342,14 +2728,13 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 			sscanf (line+11, "%d", &value);
 			IsMultiThread=(value>0)?true:false;
 		}
-
-		else if (!strnicmp(line, "NOHGA", 5)) {
+		else if (!strnicmp(line, "NOMANUALTLI", 11)) {
 			//
-			// NOHGA isn't saved in the scenario, this is solely to allow you
-			// to override the default NOHGA state in startup scenarios.
+			// NOMANUALTLI isn't saved in the scenario, this is solely to allow you
+			// to override the default NOMANUALTLI state in startup scenarios.
 			//
-			sscanf(line + 5, "%d", &i);
-			NoHGA = (i != 0);
+			sscanf(line + 11, "%d", &i);
+			IUSCContPermanentEnabled = (i != 1);
 		}
 		else if (!strnicmp(line, SPSGIMBALACTUATOR_PITCH_START_STRING, sizeof(SPSGIMBALACTUATOR_PITCH_START_STRING))) {
 			SPSEngine.pitchGimbalActuator.LoadState(scn);
@@ -2378,10 +2763,9 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		else if (!strnicmp(line, CMRCSPROPELLANT_2_START_STRING, sizeof(CMRCSPROPELLANT_2_START_STRING))) {
 			CMRCS2.LoadState(scn);
 		}
-		// DS20070204 LVDC++ MODE
-	    else if (!strnicmp (line, "USE_LVDC", 8)) {
-		    use_lvdc = true;
-	    }
+		else if (!strnicmp(line, SCE_START_STRING, sizeof(SCE_START_STRING))) {
+			sce.LoadState(scn);
+		}
 	    else if (!strnicmp (line, "CABINPRESSUREREGULATOR", 22)) {
 		    CabinPressureRegulator.LoadState(line);
 	    }
@@ -2400,28 +2784,44 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 	    else if (!strnicmp (line, "CREWSTATUS", 10)) {
 		    CrewStatus.LoadState(line);
 	    }
+		else if (!strnicmp(line, "FORWARDHATCH", 12)) {
+			ForwardHatch.LoadState(line);
+		}
 	    else if (!strnicmp (line, "SIDEHATCH", 9)) {
 		    SideHatch.LoadState(line);
 	    }
+		else if (!strnicmp(line, "H2PRESSSWITCHES", 15)) {
+			H2CryoPressureSwitch.LoadState(line, 15);
+		}
+		else if (!strnicmp(line, "O2PRESSSWITCHES", 15)) {
+			O2CryoPressureSwitch.LoadState(line, 15);
+		}
 	    else if (!strnicmp (line, "UNIFIEDSBAND", 12)) {
 		    usb.LoadState(line);
 	    }
-	    else if (!strnicmp (line, "HIGHGAINANTENNA", 12)) {
+	    else if (!strnicmp (line, "HIGHGAINANTENNA", 15)) {
 		    hga.LoadState(line);
 	    }
+		else if (!strnicmp(line, "VHFTRANSCEIVER", 14)) {
+			vhftransceiver.LoadState(line);
+		}
+		else if (!strnicmp(line, "VHFRANGING", 10)) {
+			vhfranging.LoadState(line);
+		}
 	    else if (!strnicmp (line, "DATARECORDER", 12)) {
 		    dataRecorder.LoadState(line);
 	    }
+		else if (!strnicmp(line, "RNDZXPDRSystem", 14)) {
+			RRTsystem.LoadState(line);
+		}
+		else if (!strnicmp(line, UDL_START_STRING, sizeof(UDL_START_STRING))) {
+			udl.LoadState(scn);
+		}
+		else if (!strnicmp(line, CUECARDS_START_STRING, sizeof(CUECARDS_START_STRING))) {
+			CueCards.LoadState(scn);
+		}
 		else if (!strnicmp(line, CMOPTICS_START_STRING, sizeof(CMOPTICS_START_STRING))) {
 			optics.LoadState(scn);
-		} 
-		else if (!strnicmp (line, "CHECKLISTAUTOSLOW", 17)) {
-			sscanf (line + 17, "%i", &i);
-			ChecklistAutoSlow = (i != 0);
-		} 
-		else if (!strnicmp (line, "CHECKLISTAUTODISABLED", 21)) {
-			sscanf (line + 21, "%i", &i);
-			ChecklistAutoDisabled = (i != 0);
 		} 
 		else if (!strnicmp (line, "VAGCCHECKLISTAUTOSLOW", 21)) {
 			sscanf (line + 21, "%i", &i);
@@ -2431,14 +2831,6 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 			sscanf (line + 24, "%i", &i);
 			VAGCChecklistAutoEnabled = (i != 0);
 		} 
-		else if (!strnicmp (line, "ORBITERATTITUDEDISABLED", 23)) {
-			sscanf (line + 23, "%i", &i);
-			OrbiterAttitudeDisabled = (i != 0);
-		} 
-		else if (!strnicmp (line, "SEQUENCERSWITCHLIGHTINGDISABLED", 31)) {
-			sscanf (line + 31, "%i", &i);
-			SequencerSwitchLightingDisabled = (i != 0);
-		}
 		else if (!strnicmp (line, "OPTICSDSKYENABLED", 17)) {
 			sscanf (line + 17, "%i", &opticsDskyEnabled);
 		}
@@ -2452,21 +2844,13 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 		else if (!strnicmp (line, "PANEL382ENABLED", 15)) {
 			sscanf (line + 15, "%i", &panel382Enabled);
 		}
-		else if (!strnicmp (line, "FOVFIXED", 8)) {
-			sscanf (line + 8, "%i", &i);
-			FovFixed = (i != 0);
-		}
-		else if (!strnicmp (line, "FOVEXTERNAL", 11)) {
-			sscanf (line + 11, "%i", &FovExternal);
-		}
-		else if (!strnicmp (line, "FOVSAVEEXTERNAL", 15)) {
-			sscanf (line + 15, "%lf", &FovSaveExternal);
+		else if (!strnicmp(line, "FOVFIXED", 8)) {
+		int i;
+		sscanf(line + 8, "%d", &i);
+		FovFixed = (i == 1);
 		}
 		else if (!strnicmp (line, "FOVSAVE", 7)) {
 			sscanf (line + 7, "%lf", &FovSave);
-		}
-		else if (papiReadScenario_double(line, "TOINCLINATION", d)) { 
-			agc.SetDesiredInclination(d);
 		}
 		else if (!strnicmp (line, "JOYSTICK_RHC", 12)) {
 			sscanf (line + 12, "%i", &rhc_id);
@@ -2515,44 +2899,42 @@ bool Saturn::ProcessConfigFileLine(FILEHANDLE scn, char *line)
 			thc_auto = 1;
 		}
 		else if (!strnicmp (line, "JOYSTICK_RTT", 12)) {
-			rhc_thctoggle = true;
+			sscanf(line + 12, "%i", &i);
+			rhc_thctoggle = (i != 0);
 		}
-		else if (papiReadScenario_double(line, "MOONMJD", LMLandingMJD)); 
+		else if (!strnicmp(line, "JOYSTICK_VESIM", 14)) {
+			int tmp;
+			sscanf(line + 14, "%i", &tmp);
+			enableVESIM = (tmp!= 0);
+		}
+		else if (!strnicmp(line, "VIBRATIONVISUALIZED", 19)) {
+			sscanf(line + 19, "%i", &i);
+			VibrationVisualizationMultiplier = 0.01*(double)i;
+		}
 		else if (papiReadScenario_double(line, "LMDSCFUEL", LMDescentFuelMassKg)); 
-		else if (papiReadScenario_double(line, "LMASCFUEL", LMAscentFuelMassKg)); 
-		else if (!strnicmp(line, "MOONBASE", 8)) {
-			strncpy (LMLandingBase, line + 9, 256);
-		}
-		else if (papiReadScenario_double(line, "SPLASHLAT", SplashdownLatitude)); 
-		else if (papiReadScenario_double(line, "SPLASHLONG", SplashdownLongitude)); 
-		else if (papiReadScenario_double(line, "EARTHEIMJD", EntryInterfaceMJD)); 
-		else if (papiReadScenario_double(line, "TLIMJD", TransLunarInjectionMJD)); 
-		else if (papiReadScenario_double(line, "LOIMJD", LunarOrbitInsertionMJD)); 
-		else if (papiReadScenario_double(line, "FREERETURNPECMJD", FreeReturnPericynthionMJD)); 
-		else if (papiReadScenario_double(line, "FREERETURNPECALT", FreeReturnPericynthionAltitude)); 
-		else if (papiReadScenario_double(line, "TLIOFFSETLON", TransLunarInjectionOffsetLon)); 
-		else if (papiReadScenario_double(line, "TLIOFFSETLAT", TransLunarInjectionOffsetLat)); 
-		else if (papiReadScenario_double(line, "TLIOFFSETRAD", TransLunarInjectionOffsetRad)); 
-		else if (papiReadScenario_double(line, "SIVBCUTOFFTIME", SIVBCutoffTime)); 
-		else if (papiReadScenario_bool(line, "J2ISACTIVE", J2IsActive)); 
+		else if (papiReadScenario_double(line, "LMASCFUEL", LMAscentFuelMassKg));
+		else if (papiReadScenario_double(line, "LMDSCEMPTY", LMDescentEmptyMassKg));
+		else if (papiReadScenario_double(line, "LMASCEMPTY", LMAscentEmptyMassKg));
 		else if (!strnicmp(line, ChecklistControllerStartString, strlen(ChecklistControllerStartString))) {
 			checkControl.load(scn);
-		}
-		else if (!strnicmp(line, "LEMCHECKAUTO", 12)) {
-			int temp = 0;
-			sscanf(line+12, "%i", &temp);
-			if (temp != 0)
-				LEMCheckAuto = true;
-			else
-				LEMCheckAuto = false;
 		} else if (!strnicmp(line, "LEMCHECK", 8)) {
 			strcpy(LEMCheck, line + 9);
 		} else if (!strnicmp(line, SaturnEventStartString, strlen(SaturnEventStartString))) {
 			eventControl.load(scn);
 		} else if (!strnicmp(line, RJEC_START_STRING, sizeof(RJEC_START_STRING))) {
 			rjec.LoadState(scn);
+		} else if (!strnicmp(line, TVSA_START_STRING, sizeof(TVSA_START_STRING))) {
+			tvsa.LoadState(scn);
 		} else if (!strnicmp(line, ORDEAL_START_STRING, sizeof(ORDEAL_START_STRING))) {
 			ordeal.LoadState(scn);
+		} else if (!strnicmp(line, MISSIONTIMER_2_START_STRING, sizeof(MISSIONTIMER_2_START_STRING))) {
+			MissionTimerDisplay.LoadState(scn, MISSIONTIMER_END_STRING);
+		} else if (!strnicmp(line, MISSIONTIMER_306_START_STRING, sizeof(MISSIONTIMER_306_START_STRING))) {
+			MissionTimer306Display.LoadState(scn, MISSIONTIMER_END_STRING);
+		} else if (!strnicmp(line, EVENTTIMER_2_START_STRING, sizeof(EVENTTIMER_2_START_STRING))) {
+			EventTimerDisplay.LoadState(scn, EVENTTIMER_END_STRING);
+		} else if (!strnicmp(line, EVENTTIMER_306_START_STRING, sizeof(EVENTTIMER_306_START_STRING))) {
+			EventTimer306Display.LoadState(scn, EVENTTIMER_END_STRING);
 		} else {
 			found = false;
 		}
@@ -2565,19 +2947,14 @@ void Saturn::GetPayloadSettings(PayloadSettings &ls)
 {
 	ls.AutoSlow = AutoSlow;
 	ls.Crewed = Crewed;
-	ls.LandingAltitude = LMLandingAltitude;
-	ls.LandingLatitude = LMLandingLatitude;
-	ls.LandingLongitude = LMLandingLongitude;
 	ls.AscentFuelKg = LMAscentFuelMassKg;
 	ls.DescentFuelKg = LMDescentFuelMassKg;
-	strncpy (ls.language, AudioLanguage, 63);
+	ls.AscentEmptyKg = LMAscentEmptyMassKg;
+	ls.DescentEmptyKg = LMDescentEmptyMassKg;
 	strncpy (ls.CSMName, GetName(), 63);
 	ls.MissionNo = ApolloNo;
 	ls.MissionTime = MissionTime;
-	ls.Realism = Realism;
-	ls.Yaagc = agc.IsVirtualAGC();
 	strncpy (ls.checklistFile, LEMCheck, 100);
-	ls.checkAutoExecute = LEMCheckAuto;
 }
 
 void Saturn::GetScenarioState (FILEHANDLE scn, void *vstatus)
@@ -2619,12 +2996,11 @@ void Saturn::GetScenarioState (FILEHANDLE scn, void *vstatus)
         }
     }
 
-	if (!Crewed && (CSMApogee > 0.0) && (CSMBurnStart > 0) && (stage < CM_STAGE)) {
-		CSMBurn = true;
+	//Backwards compatibility for simulated time
+	if (SimulatedTime == 0.0)
+	{
+		SimulatedTime = MissionTime;
 	}
-
-	soundlib.SetLanguage(AudioLanguage);
-	LoadDefaultSounds();
 
 	//
 	// Recalculate stage masses.
@@ -2637,22 +3013,16 @@ void Saturn::GetScenarioState (FILEHANDLE scn, void *vstatus)
 	// And pass it the mission number and realism settings.
 	//
 
-	agc.SetMissionInfo(ApolloNo, Realism, PayloadName);
+	agc.SetMissionInfo(pMission->GetCMCVersion(), PayloadName);
+	imu.SetDriftRates(pMission->GetCM_IMU_Drift());
+	imu.SetPIPABias(pMission->GetCM_PIPA_Bias());
+	imu.SetPIPAScale(pMission->GetCM_PIPA_Scale());
+	secs.SetSaturnType(SaturnType);
 
 	//
-	// Tell various systems the realism setting
+	// Give the vehicle number to S-IVB systems
 	//
-
-	MainPanel.SetRealism(Realism);
-	dockingprobe.SetRealism(Realism);
-
-	//
-	// Set random failures if appropriate.
-	//
-
-	if (!ApolloNo && (Realism > 4)) {
-		SetRandomFailures();
-	}
+	if (sivb) sivb->SetVehicleNumber(VehicleNo);
 
 	//
 	// Realism Mode Settings
@@ -2662,8 +3032,6 @@ void Saturn::GetScenarioState (FILEHANDLE scn, void *vstatus)
 	// as long as they rely on Orbiter's navmodes (killrot etc.)
 
 	if (!Crewed) {
-		OrbiterAttitudeDisabled = false;
-
 		checkControl.autoExecute(true);
 		checkControl.autoExecuteSlow(false);
 		checkControl.autoExecuteAllItemsAutomatic(true);
@@ -2672,21 +3040,21 @@ void Saturn::GetScenarioState (FILEHANDLE scn, void *vstatus)
 	// Disable it and do some other settings when not in 
 	// Quickstart mode
 
-	else if (Realism) {
-		OrbiterAttitudeDisabled = true;
-		SequencerSwitchLightingDisabled = true;
-
+	else {
 		checkControl.autoExecute(VAGCChecklistAutoEnabled);
 		checkControl.autoExecuteSlow(VAGCChecklistAutoSlow);
 		checkControl.autoExecuteAllItemsAutomatic(false);
 	
-	// Quickstart mode
-
-	} else {
-		checkControl.autoExecute(!ChecklistAutoDisabled);
-		checkControl.autoExecuteSlow(ChecklistAutoSlow);
-		checkControl.autoExecuteAllItemsAutomatic(true);
 	}
+}
+
+void Saturn::SaveLVDC(FILEHANDLE scn) {
+	if (iu != NULL) { iu->SaveLVDC(scn); }
+}
+
+void Saturn::SaveIU(FILEHANDLE scn)
+{
+	if (iu != NULL) { iu->SaveState(scn); }
 }
 
 //
@@ -2699,18 +3067,18 @@ void Saturn::UpdatePayloadMass()
 {
 	switch (SIVBPayload) {
 	case PAYLOAD_LEM:
-		S4PL_Mass = 4374.0 + LMAscentFuelMassKg + LMDescentFuelMassKg;
+		S4PL_Mass = LMAscentEmptyMassKg + LMDescentEmptyMassKg + LMAscentFuelMassKg + LMDescentFuelMassKg + 2.0*LM_RCS_FUEL_PER_TANK;
 		break;
 
 	case PAYLOAD_ASTP:
 		S4PL_Mass = 2012;
 		break;
 
-	case PAYLOAD_LTA:
+	case PAYLOAD_LTA10R:
 		S4PL_Mass = 13381;
 		break;
 
-	case PAYLOAD_LTA6:
+	case PAYLOAD_LTA2R:
 		S4PL_Mass = 11794;
 		break;
 
@@ -2718,7 +3086,7 @@ void Saturn::UpdatePayloadMass()
 		S4PL_Mass = 14360;
 		break;
 
-	case PAYLOAD_LTA8:
+	case PAYLOAD_LTAB:
 		S4PL_Mass = 9026;
 		break;
 
@@ -2728,6 +3096,10 @@ void Saturn::UpdatePayloadMass()
 
 	case PAYLOAD_DOCKING_ADAPTER:
 		S4PL_Mass = 4700.0; // see http://www.ibiblio.org/mscorbit/mscforum/index.php?topic=2064.0
+		break;
+
+	case PAYLOAD_CUSTOM:
+		S4PL_Mass = customPayloadMass;
 		break;
 
 	default:
@@ -2821,6 +3193,18 @@ void Saturn::DestroyStages(double simt)
 		if (hMSS) {
 			KillDist(hMSS, 50000.0);
 		}
+
+		if (hLC34) {
+			KillDist(hLC34, 50000.0);
+		}
+
+		if (hLC37) {
+			KillDist(hLC37, 50000.0);
+		}
+
+		if (hLCC) {
+			KillDist(hLCC, 50000.0);
+		}
 	}
 
 	//
@@ -2839,7 +3223,8 @@ void Saturn::SetStage(int s)
 	StageState = 0;
 
 	CheckSMSystemsState();
-	
+	CheckSaturnSystemsState();
+
 	//
 	// Event management
 	//
@@ -2866,105 +3251,28 @@ void Saturn::SetStage(int s)
 		break;
 	}
 
+	// Start doing checks if obsolete stages should be deleted in the case of a pad abort
+	if (NextDestroyCheckTime == 0.0 && stage >= CM_STAGE)
+	{
+		NextDestroyCheckTime = SimulatedTime;
+	}
+
 	//
-	// CSM/LV separation
+	// CSM/LV separation or Mode I abort
 	//
 
-	if (stage == CSM_LEM_STAGE) {
-		SetCSMLVSepLight(true);
+	if (stage >= CSM_LEM_STAGE) {
 
-		// Set LM landing site in the AGC for Simple AGC P16 etc.
-		agc.SetDesiredLanding(LMLandingLatitude, LMLandingLongitude, LMLandingAltitude);
-
-		soundlib.SoundOptionOnOff(PLAYWHENATTITUDEMODECHANGE, TRUE);
 		ClearTLISounds();
 
 		iuCommandConnector.Disconnect();
 		sivbCommandConnector.Disconnect();
-		sivbControlConnector.Disconnect();
-
-		CSMToSIVBConnector.AddTo(&iuCommandConnector);
-		CSMToSIVBConnector.AddTo(&sivbControlConnector);
 	}
-}
-
-void Saturn::DoLaunch(double simt)
-
-{
-	//
-	// Uncage IMU
-	//
-	IMUGuardedCageSwitch.SwitchTo(TOGGLESWITCH_DOWN); 
-
-	//
-	// Light the liftoff indicator for the crew.
-	//
-
-	SetLiftoffLight();
-
-	//
-	// Switch to the first launch stage.
-	//
-
-	SetStage(LAUNCH_STAGE_ONE);
-
-	//
-	// For now, we'll reset the mission timer to zero and enable it.
-	//
-	// The people on the ProjectApollo mailing list believe that this is the correct
-	// behaviour for the Mission Timer, and it shouldn't run at all until liftoff.
-	//
-	// However, others believe it should free run. We haven't found a definitive
-	// answer yet.
-	//
-	// Meanwhile we have a definite answer, the prelaunch procedures in the AOH clearly 
-	// state that it runs free. Additionally do NOT call MissionTimerDisplay.SetRunning(true) here,
-	// either it's already running (which it should) or it's not, but when you let it run here, you have
-	// a running mission timer and the mission timer start switch is at stop or reset, which is not 
-	// possible electrically.
-	//
-
-	MissionTimerDisplay.Reset();
-	MissionTimerDisplay.SetEnabled(true);
-	EventTimerDisplay.Reset();
-	EventTimerDisplay.SetEnabled(true);
-	EventTimerDisplay.SetRunning(true);
-
-	//
-	// Tell the AGC that we've lifted off.
-	//
-
-	agc.SetInputChannelBit(030, LiftOff, true);
-
-	//
-	// Set full thrust, just in case.
-	//
-
-	SetThrusterGroupLevel(thg_main, 1.0);
-	contrailLevel = 1.0;
-
-	//
-	// And play the launch sound.
-	//
-
-	if (LaunchS.isValid() && !LaunchS.isPlaying())
-	{
-		LaunchS.play(NOLOOP,255);
-		LaunchS.done();
-	}
-
-	//
-	// Ensure autopilot is on at launch.
-	//
-
-	autopilot = true;
 }
 
 void Saturn::GenericTimestep(double simt, double simdt, double mjd)
 
 {
-	int i;
-
 	if (GenericFirstTimestep) {
 		//
 		// Do any generic setup.
@@ -2978,26 +3286,28 @@ void Saturn::GenericTimestep(double simt, double simdt, double mjd)
 		hMSS = oapiGetVesselByName("MSS");
 		hCrawler = oapiGetVesselByName("Crawler-Transporter");
 		hVAB = oapiGetVesselByName("VAB");
+		hLC34 = oapiGetVesselByName("LC34");
+		hLC37 = oapiGetVesselByName("LC37");
+		hLCC = oapiGetVesselByName("LCC");
 
 		GenericFirstTimestep = false;
 		SetView();
 	}
 
 	//
-	// Update mission time and mission timer.
+	// Update mission time.
 	//
 
+	SimulatedTime += simdt;
 	MissionTime += simdt;
-	MissionTimerDisplay.Timestep(simt, simdt);
-	EventTimerDisplay.Timestep(simt, simdt);
 
 	//
 	// Panel flash counter.
 	//
 
-	if (MissionTime >= NextFlashUpdate) {
+	if (SimulatedTime >= NextFlashUpdate) {
 		PanelFlashOn = !PanelFlashOn;
-		NextFlashUpdate = MissionTime + 0.25;
+		NextFlashUpdate = SimulatedTime + 0.25;
 	}
 
 	//
@@ -3012,24 +3322,171 @@ void Saturn::GenericTimestep(double simt, double simdt, double mjd)
 	}
 #endif // TRACK_TIMESTEPS
 
+	// Visualizing vibration
+	// The visualized vibration is a superposition of three factors:
+	//  - G-load based offset of the viewpoint(practically head movement due to
+	//    the G-load caused by thrust and aerodynamic forces)
+	//  - Noise-like viewpoint jostling of viewpoint depending on altitude
+	//    (reflected shockwaves); on dynamic pressure(aerodynamic vibration)
+	//    and on thruster activity(engine vibration carried to the cockpit by
+	//    the structure)
+	//  - longitudinal oscillation(POGO effect) depending on the phase of the
+	//    launch.
 	//
-	// Reduce jostle.
+    //  The simulation of noise and longitudinal oscillation is based on Mission
+	//  Reports, Launch Vehicle Flight Evaluation Reports and other sources (the
+	//  most useful ones were "Saturn V Launch Vehicle Flight Evaluation Report - 
+	//  AS-506, Apollo 11 Mission" and the formal and informal crew reports found
+	//  in Apollo Flight Journal).
 	//
+	//  This model of vibration is visual only and has no effect on other parts of the simulation.
+	double dynpress = GetDynPressure();
+	VECTOR3 vAccel;
 
-	ViewOffsetx *= 0.95;
-	ViewOffsety *= 0.95;
-	ViewOffsetz *= 0.95;
+	inertialData.getAcceleration(vAccel);
+	vAccel = -vAccel;
+	THRUSTER_HANDLE *tharr;
+	VECTOR3 seatacc = vAccel;
+	double thsum = 0.0;
+	int nth=0;
+	double noiseth = 0.0, noisedp = 0.0, noisefreq = 0.0, latlonratio = 1.0;
+	double pogoamp = 0.0, pogofreq = 0.0;
+	double proplev = GetTotalPropellantMass(), propratio = 0.0;
+	if (stage < PRELAUNCH_STAGE)
+	{
+		//Nothing
+	}
+	else if (stage <= LAUNCH_STAGE_ONE) {
+		double groundcoeff = max((300.0 - GetAltitude(ALTMODE_GROUND)) / 300.0, 0.0);
+		if (SaturnType == SAT_SATURNV) {
+			nth = 5;
+			tharr = th_1st;
+			propratio = proplev / 2147000.0;
+			noiseth = 0.006*groundcoeff +0.003;
+			noisedp = 5.0e-7;
+			noisefreq = 6.0;
+			latlonratio = 0.2;
 
-	//
-	// And update for acceleration.
-	//
+			pogofreq = 5.6 - 1.4*propratio;
+			if (propratio > 0.9)
+				pogoamp = 2.0 - 18.0*(1.0 - propratio);
+			else if (propratio > 0.5)
+				pogoamp = 0.5;
+			else if (propratio > 0.4)
+				pogoamp = 0.5 + 10.0*(0.5 - propratio);
+			else if (propratio > 0.2)
+				pogoamp = 1.5 - 5.0*(0.4 - propratio);
+			else if (propratio > 0.15)
+				pogoamp = 0.5 + 30.0*(0.2 - propratio);
+			else 
+				pogoamp = 2.0;
+		}
+		else if (SaturnType == SAT_SATURN1B) {
+			nth = 8;
+			tharr = th_1st;
+			propratio = proplev / 413000.0;
+			noiseth = 0.002*groundcoeff + 0.001;
+			noisedp = 5.0e-7;
+			noisefreq = 6.0;
+		}
+	}
+	else if (stage <= LAUNCH_STAGE_TWO_ISTG_JET) {
+		nth = 5;
+		tharr = th_2nd;
+		propratio = proplev / 444000.0;
+		noiseth = 0.0015;
+		noisefreq = 30.0;
+		latlonratio = 0.2;
 
-	double amt = fabs(aHAcc / 25.0) - 0.1;
-	if (amt > 0.25)
-		amt = 0.25;
+		if (StageUnloadState > 0 && StageUnloadState <= 3)
+			pogofreq = 4.2;
+		else {
+			pogofreq = 15.0;
+			if (propratio > 0.98)
+				pogoamp = 2.5*(1.0 - propratio);
+			else if (propratio > 0.9)
+				pogoamp = 0.05;
+			else if (propratio > 0.8)
+				pogoamp = 0.05+9.5*(0.9- propratio);
+			else if (propratio > 0.75)
+				pogoamp = 1.0 - 18.0*(0.8 - propratio);
+		}
+	}
+	else if (stage <= STAGE_ORBIT_SIVB) {
+		nth = 1;
+		tharr = th_3rd;
+		propratio = proplev / 108000.0;
+		noiseth = 0.0075;
+		noisefreq = 30.0;
+	}
+	else if (stage <= CSM_LEM_STAGE) {
+		nth = 1;
+		tharr = th_sps;
+		noisedp = 12.0e-7;
+		noiseth = 0.0075;
+		noisefreq = 15.0;
+	}
+	else if (stage >= CM_STAGE) {
+		noisedp = 4.0e-7;
+		noisefreq = 15.0;
+	}
 
-	if (amt > 0)
-		JostleViewpoint(amt);
+	for (int i = 0; i < nth; i++)
+		thsum += GetThrusterLevel(tharr[i]);
+	
+	if (stage >= LAUNCH_STAGE_ONE &&  stage <= STAGE_ORBIT_SIVB) {
+		if (SaturnType == SAT_SATURNV) {
+			switch (StageUnloadState) {
+			case 0:
+				if (stage== LAUNCH_STAGE_ONE &&  thsum > 4.9)
+					StageUnloadState = 1;
+				break;
+			case 1:
+				if (thsum < 4.8) {
+					StageUnloadTime = MissionTime;
+					StageUnloadState = 2;
+				}
+				break;
+			case 2:
+				pogoamp = 4.0*exp((StageUnloadTime - MissionTime)*0.2);
+				if (thsum < 3.8) {
+					StageUnloadTime = MissionTime;
+					StageUnloadState = 3; //Get ready for a little jolt, fellas!				
+				}
+				break;
+			case 3:
+				pogoamp = 10.0*exp((StageUnloadTime - MissionTime)*1.0);
+				if ((MissionTime- StageUnloadTime) > 5.0) {
+					StageUnloadState = 0;
+					StageUnloadTime = -1;
+				}
+				break;
+			default:
+				break;
+			}
+		}
+		seatacc.z = vAccel.z - pogoamp * sin(6.28*pogofreq*MissionTime);
+	}
+	else if (stage < LAUNCH_STAGE_ONE) {
+		seatacc.x = 0.0;
+		seatacc.y = 0.0;
+		seatacc.z = 9.81;
+	}
+
+	double noiselat = thsum*noiseth + dynpress*noisedp;
+	double noiselong = noiselat*latlonratio;
+	//sprintf(oapiDebugString(), "stage=%d AX=%8.4lf AY=%8.4lf AZ=%8.4lf thsum=%5.2lf dynpress=%9.1lf proplev=%9.0lf propratio=%6.2lf pogofreq=%6.1lf pogoamp=%6.2lf voffs=(%5.2lf, %5.2lf, %5.2lf)", stage, vAccel.x, vAccel.y, vAccel.z, thsum, dynpress, proplev, propratio, pogofreq, pogoamp, ViewOffsetx, ViewOffsety, ViewOffsetz);
+
+	if (noiselat > 0.0 || (vAccel.x*vAccel.x + vAccel.y*vAccel.y + vAccel.z*vAccel.z) > 0.01) {
+		JostleViewpoint(noiselat, noiselong, noisefreq, simdt, -seatacc.x / 200.0, -seatacc.y / 200.0, -seatacc.z / 300.0);
+		LastVPAccelTime = SimulatedTime;
+	}
+	else if (SimulatedTime <LastVPAccelTime + 5.0){
+		ViewOffsetx *= 0.95;
+		ViewOffsety *= 0.95;
+		ViewOffsetz *= 0.95;
+		SetView();
+	}
 
 	//
 	// Velocity calculations
@@ -3037,79 +3494,8 @@ void Saturn::GenericTimestep(double simt, double simdt, double mjd)
 
 	VESSELSTATUS status;
 	GetStatus(status);
-	
-	double aSpeed = length(status.rvel);
-	actualVEL = (aSpeed / 1000.0 * 3600.0);
-	actualALT = GetAltitude();
-	actualFUEL = ((GetFuelMass() * 100.0) / GetMaxFuelMass());
-		
-	VECTOR3 hvel;
-	GetHorizonAirspeedVector(hvel);
-	aVSpeed = hvel.y;
-
-	// Manage velocity cache
-	for (i = LASTVELOCITYCOUNT - 1; i > 0; i--) {
-		LastVelocity[i] = LastVelocity[i - 1];
-		LastVerticalVelocity[i] = LastVerticalVelocity[i -1];
-		LastSimt[i] = LastSimt[i - 1];
-	}
-	if (LastVelocityFilled < LASTVELOCITYCOUNT - 1)	LastVelocityFilled++;
-
-	// Store current velocities
-	LastVelocity[0] = status.rvel;
-	LastVerticalVelocity[0] = aVSpeed;
-	LastSimt[0] = simt;
-
-	// Calculate accelerations
-	if (LastVelocityFilled > 0) {
-		aHAcc = (aSpeed - length(LastVelocity[LastVelocityFilled])) / (simt - LastSimt[LastVelocityFilled]);
-		aVAcc = (aVSpeed - LastVerticalVelocity[LastVelocityFilled]) / (simt - LastSimt[LastVelocityFilled]);
-
-		//  This stuff is to compute the component of the total acceleration
-		//	along the z axis. This supports the "ACCEL G meter" on the panel.
-		double agrav, radius, mass, calpha, salpha, cbeta, sbeta, radius2, DVX, DVY, DVZ;
-		OBJHANDLE hPlanet;
-
-		calpha = cos(status.arot.x);
-		cbeta = cos(status.arot.y);
-		salpha = sin(status.arot.x);
-		sbeta = sin(status.arot.y);
-
-		DVX = status.rvel.x - LastVelocity[LastVelocityFilled].x;
-		DVY = status.rvel.y - LastVelocity[LastVelocityFilled].y;
-		DVZ = status.rvel.z - LastVelocity[LastVelocityFilled].z;
-		DVZ = cbeta * (DVY * salpha + DVZ * calpha) - DVX * sbeta;
-		aZAcc = DVZ / (simt - LastSimt[LastVelocityFilled]);
-
-		hPlanet = GetSurfaceRef();
-		mass = oapiGetMass(hPlanet);
-		radius2 = status.rpos.x * status.rpos.x + status.rpos.y * status.rpos.y + status.rpos.z * status.rpos.z;
-		radius = sqrt(radius2);
-		agrav = cbeta * (status.rpos.y * salpha + status.rpos.z * calpha) - status.rpos.x * sbeta;
-		agrav *= GKSI * mass / (radius * radius2);
-		aZAcc += agrav;
-	}
-
-	//
-	// Update parameters for AGC processing? Should these be here?
-	//
-
-	agc.SetFuel(actualFUEL);
-	agc.SetRVel(aSpeed);
 
 	SystemsTimestep(simt, simdt, mjd);
-
-	//
-	// Check for LES jettison.
-	//
-
-	if (LESAttached)
-	{
-		if (TowerJett1Switch.GetState() == THREEPOSSWITCH_UP || TowerJett2Switch.GetState() == THREEPOSSWITCH_UP)
-		{
-			JettisonLET();
-		}
-	}
 
 	if(stage < LAUNCH_STAGE_SIVB) {
 		if (GetNavmodeState(NAVMODE_KILLROT)) {
@@ -3121,18 +3507,10 @@ void Saturn::GenericTimestep(double simt, double simdt, double mjd)
 	// Only the SM has linear thrusters.
 	//
 
-	if (stage != CSM_LEM_STAGE) {
+	if (stage > CSM_LEM_STAGE || stage < PRELAUNCH_STAGE) {
 		if (GetAttitudeMode() == ATTMODE_LIN){
 			SetAttitudeMode(ATTMODE_ROT);
 		}
-	}
-
-	if (GetAltitude() < 1470) {
-		actualVEL = actualVEL-1470+GetAltitude();
-	}
-
-	if (GroundContact()) {
-		actualVEL = 0;
 	}
 
 	if (habort) {
@@ -3141,63 +3519,43 @@ void Saturn::GenericTimestep(double simt, double simdt, double mjd)
 
 		getIT = oapiGetAltitude(habort,&altabort);
 
-		if (altabort < 100 && getIT > 0) {
+		if (altabort < 30 && getIT > 0) {
 			oapiDeleteVessel(habort,GetHandle());
 			habort = NULL;
 		}
 	}
 
 	//
-	// Docking radar sound only for CSM_LEM_STAGE when nothing docked
-	//
-
-	if (stage == CSM_LEM_STAGE) {
-		if (!dockingprobe.IsDocked())
-			soundlib.SoundOptionOnOff(PLAYRADARBIP, TRUE);
-		else
-			soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-	}
-	else {
-		soundlib.SoundOptionOnOff(PLAYRADARBIP, FALSE);
-	}
-
-	//
 	// Destroy obsolete stages
 	//
 
-	if (MissionTime >= NextDestroyCheckTime) {
+	if (SimulatedTime >= NextDestroyCheckTime) {
 		DestroyStages(simt);
-		NextDestroyCheckTime = MissionTime + 1.0;
+		NextDestroyCheckTime = SimulatedTime + 1.0;
 	}
 
 	//
 	// Actualize timed sounds
 	//
 
+	//Countdown
+	if (stage == PRELAUNCH_STAGE && MissionTime > -10.9)
+	{
+		if (!UseATC && Scount.isValid()) {
+			Scount.play();
+			Scount.done();
+		}
+	}
+
 	if (stage >= ONPAD_STAGE) {
 		timedSounds.Timestep(MissionTime, simdt, AutoSlow);
 	}
 
 	//
-	// Play RCS sound in case of Orbiter's attitude control is disabled
+	// Play engines sound in case of Orbiter's attitude control is disabled
 	//
 
-	RCSSoundTimestep();
-
-	//
-	// IMFD5 communication support
-	//
-
-	IMFDVariableConfiguration vc;
-	// Set GET
-	if (MissionTime >= 0) {
-		vc.GET = MissionTime;
-	} else {
-		vc.GET = -1;
-	}
-	vc.DataTimeStamp = simt;
-	IMFD_Client.SetVariableConfiguration(vc);
-	IMFD_Client.TimeStep(); 
+	EnginesSoundTimestep();
 }
 
 void StageTransform(VESSEL *vessel, VESSELSTATUS *vs, VECTOR3 ofs, VECTOR3 vel)
@@ -3221,9 +3579,9 @@ void StageTransform(VESSEL *vessel, VESSELSTATUS *vs, VECTOR3 ofs, VECTOR3 vel)
 int Saturn::clbkConsumeDirectKey(char *kstate)
 
 {
-	if (KEYMOD_SHIFT(kstate) || KEYMOD_ALT(kstate)) {
-		return 0; 
-	}
+	//if (KEYMOD_SHIFT(kstate) || KEYMOD_ALT(kstate)) {
+	//	return 0; 
+	//}
 
 	// position test
 	/*
@@ -3275,6 +3633,95 @@ int Saturn::clbkConsumeDirectKey(char *kstate)
 	sprintf(oapiDebugString(), "GetCOG_elev %f", GetCOG_elev());
 	*/
 	
+	bool camSlow = false;
+	VECTOR3 camDir = _V(0, 0, 0);
+	bool setFreeCam = false;
+
+	if (KEYMOD_SHIFT(kstate)) {
+		camSlow = true;
+	}
+
+	if (!KEYDOWN(kstate, OAPI_KEY_GRAVE)) {
+		if (KEYDOWN(kstate, OAPI_KEY_LEFT)) {
+			camDir.x = -1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_RIGHT)) {
+			camDir.x = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_UP)) {
+			camDir.y = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_DOWN)) {
+			camDir.y = -1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_INSERT)) {
+			camDir.z = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_DELETE)) {
+			camDir.z = -1;
+			setFreeCam = true;
+		}
+	}
+	else {
+		if (KEYDOWN(kstate, OAPI_KEY_UP)) {
+			camDir.z = 1;
+			setFreeCam = true;
+		}
+		if (KEYDOWN(kstate, OAPI_KEY_DOWN)) {
+			camDir.z = -1;
+			setFreeCam = true;
+		}
+	}
+
+	if ((!KEYMOD_CONTROL(kstate)) && (!KEYMOD_ALT(kstate))) {
+		if ((oapiCockpitMode() == COCKPIT_VIRTUAL) && (oapiCameraMode() == CAM_COCKPIT)) {
+			if (setFreeCam == true) {
+				VCFreeCam(camDir, camSlow);
+			}
+			//return 1;
+		}
+	}
+
+	// Override attitude controls, but only if that wouldn't interfere with our DSKY shortcuts.
+	// I'm using the Orbiter thruster group enum for this but the attitude thruster group
+	// starts at a non-zero value. So I subtract the first enum from each entry
+	// to get a zero-based index.
+	// Only override these keys if the user is holding no modifier keys, Alt only, or Ctrl + Alt.
+	if (GetAttitudeMode() == ATTITUDEMODE::ATTMODE_ROT && !(KEYMOD_CONTROL(kstate) && !KEYMOD_ALT(kstate)) && !KEYMOD_SHIFT(kstate)) {
+		// Possible deflection amounts are:
+		// No key modifiers: 10.5° (max proportional rate, but not hardover)
+		// Alt: 11.5° (full deflection, triggering direct switches)
+		// Ctrl + Alt: 1.51° (triggering breakout switches)
+		double deflectionDegrees = KEYMOD_ALT(kstate) ? KEYMOD_CONTROL(kstate) ? 1.51 : 11.5 : 10.5;
+		double deflectionPercent = deflectionDegrees / 11.5;
+
+		rhc_keyboard_deflection[THGROUP_ATT_PITCHUP - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD2) ? deflectionPercent : 0.0;
+		rhc_keyboard_deflection[THGROUP_ATT_PITCHDOWN - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD8) ? deflectionPercent : 0.0;
+		rhc_keyboard_deflection[THGROUP_ATT_BANKLEFT - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD4) ? deflectionPercent : 0.0;
+		rhc_keyboard_deflection[THGROUP_ATT_BANKRIGHT - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD6) ? deflectionPercent : 0.0;
+		rhc_keyboard_deflection[THGROUP_ATT_YAWLEFT - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD1) ? deflectionPercent : 0.0;
+		rhc_keyboard_deflection[THGROUP_ATT_YAWRIGHT - THGROUP_ATT_PITCHUP] =
+			KEYDOWN(kstate, OAPI_KEY_NUMPAD3) ? deflectionPercent : 0.0;
+
+		// Prevent Orbiter from acting upon the attitude control keys
+		RESETKEY(kstate, OAPI_KEY_NUMPAD2);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD8);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD4);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD6);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD1);
+		RESETKEY(kstate, OAPI_KEY_NUMPAD3);
+	}
+
 	return 0;
 }
 
@@ -3282,116 +3729,182 @@ int Saturn::clbkConsumeBufferedKey(DWORD key, bool down, char *kstate) {
 
 	if (FirstTimestep) return 0;
 
-	if (KEYMOD_SHIFT(kstate)){
-		// Do DSKY stuff
-		if(down){
-			switch(key){
-				case OAPI_KEY_DECIMAL:
-					dsky.ClearPressed();
-					break;
-				case OAPI_KEY_PRIOR:
-					dsky.ResetPressed();
-					break;
-				case OAPI_KEY_HOME:
-					dsky.KeyRel();
-					break;
-				case OAPI_KEY_NUMPADENTER:
-					dsky.EnterPressed();
-					break;
-				case OAPI_KEY_DIVIDE:
-					dsky.VerbPressed();
-					break;
-				case OAPI_KEY_MULTIPLY:
-					dsky.NounPressed();
-					break;
-				case OAPI_KEY_ADD:
-					dsky.PlusPressed();
-					break;
-				case OAPI_KEY_SUBTRACT:
-					dsky.MinusPressed();
-					break;
-				case OAPI_KEY_END:
-					dsky.ProgPressed();
-					break;
-				case OAPI_KEY_NUMPAD1:
-					dsky.NumberPressed(1);
-					break;
-				case OAPI_KEY_NUMPAD2:
-					dsky.NumberPressed(2);
-					break;
-				case OAPI_KEY_NUMPAD3:
-					dsky.NumberPressed(3);
-					break;
-				case OAPI_KEY_NUMPAD4:
-					dsky.NumberPressed(4);
-					break;
-				case OAPI_KEY_NUMPAD5:
-					dsky.NumberPressed(5);
-					break;
-				case OAPI_KEY_NUMPAD6:
-					dsky.NumberPressed(6);
-					break;
-				case OAPI_KEY_NUMPAD7:
-					dsky.NumberPressed(7);
-					break;
-				case OAPI_KEY_NUMPAD8:
-					dsky.NumberPressed(8);
-					break;
-				case OAPI_KEY_NUMPAD9:
-					dsky.NumberPressed(9);
-					break;
-				case OAPI_KEY_NUMPAD0:
-					dsky.NumberPressed(0);
-					break;
-				case OAPI_KEY_W: // Minimum impulse controller, pitch down
-					agc.SetInputChannelBit(032, MinusPitchMinImpulse,1);
-					break;
-				case OAPI_KEY_S: // Minimum impulse controller, pitch up
-					agc.SetInputChannelBit(032, PlusPitchMinImpulse,1);
-					break;
-				case OAPI_KEY_A: // Minimum impulse controller, yaw left
-					agc.SetInputChannelBit(032, MinusYawMinimumImpulse,1);
-					break;
-				case OAPI_KEY_D: // Minimum impulse controller, yaw right
-					agc.SetInputChannelBit(032, PlusYawMinimumImpulse,1);
-					break;
-				case OAPI_KEY_Q: // Minimum impulse controller, roll left
-					agc.SetInputChannelBit(032, MinusRollMinimumImpulse,1);
-					break;
-				case OAPI_KEY_E: // Minimum impulse controller, roll right
-					agc.SetInputChannelBit(032, PlusRollMinimumImpulse,1);
-					break;
+	if (enableVESIM) vesim.clbkConsumeBufferedKey(key, down, kstate);
+
+	// Help key for CueCard Arrows
+	if (KEYMOD_LCONTROL(kstate)) {
+		if (down) {
+			switch (key) {
+			case OAPI_KEY_H:
+				if (InVC && oapiCameraInternal())
+				{
+					if (ViewCueCardArrows == true) {
+						ViewCueCardArrows = false;
+					}
+					else {
+						ViewCueCardArrows = true;
+					}
+					return 1;
+				}
 			}
-		}else{
+		}
+	}
+
+	if (KEYMOD_SHIFT(kstate) && !KEYMOD_CONTROL(kstate) && !KEYMOD_ALT(kstate)){
+		// Do DSKY stuff
+		DSKYPushSwitch* dskyKeyChanged = nullptr;
+		switch (key) {
+			case OAPI_KEY_DECIMAL:
+				dskyKeyChanged = &DskySwitchClear;
+				break;
+			case OAPI_KEY_PRIOR:
+				dskyKeyChanged = &DskySwitchReset;
+				break;
+			case OAPI_KEY_HOME:
+				dskyKeyChanged = &DskySwitchKeyRel;
+				break;
+			case OAPI_KEY_NUMPADENTER:
+				dskyKeyChanged = &DskySwitchEnter;
+				break;
+			case OAPI_KEY_DIVIDE:
+				dskyKeyChanged = &DskySwitchVerb;
+				break;
+			case OAPI_KEY_MULTIPLY:
+				dskyKeyChanged = &DskySwitchNoun;
+				break;
+			case OAPI_KEY_ADD:
+				dskyKeyChanged = &DskySwitchPlus;
+				break;
+			case OAPI_KEY_SUBTRACT:
+				dskyKeyChanged = &DskySwitchMinus;
+				break;
+			case OAPI_KEY_END:
+				dskyKeyChanged = &DskySwitchProceed;
+				break;
+			case OAPI_KEY_NUMPAD1:
+				dskyKeyChanged = &DskySwitchOne;
+				break;
+			case OAPI_KEY_NUMPAD2:
+				dskyKeyChanged = &DskySwitchTwo;
+				break;
+			case OAPI_KEY_NUMPAD3:
+				dskyKeyChanged = &DskySwitchThree;
+				break;
+			case OAPI_KEY_NUMPAD4:
+				dskyKeyChanged = &DskySwitchFour;
+				break;
+			case OAPI_KEY_NUMPAD5:
+				dskyKeyChanged = &DskySwitchFive;
+				break;
+			case OAPI_KEY_NUMPAD6:
+				dskyKeyChanged = &DskySwitchSix;
+				break;
+			case OAPI_KEY_NUMPAD7:
+				dskyKeyChanged = &DskySwitchSeven;
+				break;
+			case OAPI_KEY_NUMPAD8:
+				dskyKeyChanged = &DskySwitchEight;
+				break;
+			case OAPI_KEY_NUMPAD9:
+				dskyKeyChanged = &DskySwitchNine;
+				break;
+			case OAPI_KEY_NUMPAD0:
+				dskyKeyChanged = &DskySwitchZero;
+				break;
+			case OAPI_KEY_W: // Minimum impulse controller, pitch down
+				agc.SetInputChannelBit(032, MinusPitchMinImpulse, down ? 1 : 0);
+				break;
+			case OAPI_KEY_S: // Minimum impulse controller, pitch up
+				agc.SetInputChannelBit(032, PlusPitchMinImpulse, down ? 1 : 0);
+				break;
+			case OAPI_KEY_A: // Minimum impulse controller, yaw left
+				agc.SetInputChannelBit(032, MinusYawMinimumImpulse, down ? 1 : 0);
+				break;
+			case OAPI_KEY_D: // Minimum impulse controller, yaw right
+				agc.SetInputChannelBit(032, PlusYawMinimumImpulse, down ? 1 : 0);
+				break;
+			case OAPI_KEY_Q: // Minimum impulse controller, roll left
+				agc.SetInputChannelBit(032, MinusRollMinimumImpulse, down ? 1 : 0);
+				break;
+			case OAPI_KEY_E: // Minimum impulse controller, roll right
+				agc.SetInputChannelBit(032, PlusRollMinimumImpulse, down ? 1 : 0);
+				break;
+		}
+
+		// Direction-specific code, handle DSKY key presses if any.
+		if (down) {
+			// KEY DOWN
+			if (dskyKeyChanged != nullptr) {
+				dskyKeyChanged->SetHeld(true);
+				dskyKeyChanged->SetState(PUSHBUTTON_PUSHED);
+			}
+
+			switch (key) {
+			case OAPI_KEY_K:
+				//kill rotation
+				SetAngularVel(_V(0, 0, 0));
+				break;
+			}
+		} else {
 			// KEY UP
-			switch(key){
-				case OAPI_KEY_END:
-					dsky.ProgReleased();
-					break;
-				case OAPI_KEY_W: // Minimum impulse controller, pitch down
-					agc.SetInputChannelBit(032, MinusPitchMinImpulse, 0);
-					break;
-				case OAPI_KEY_S: // Minimum impulse controller, pitch up
-					agc.SetInputChannelBit(032, PlusPitchMinImpulse, 0);
-					break;
-				case OAPI_KEY_A: // Minimum impulse controller, yaw left
-					agc.SetInputChannelBit(032, MinusYawMinimumImpulse, 0);
-					break;
-				case OAPI_KEY_D: // Minimum impulse controller, yaw right
-					agc.SetInputChannelBit(032, PlusYawMinimumImpulse, 0);
-					break;
-				case OAPI_KEY_Q: // Minimum impulse controller, roll left
-					agc.SetInputChannelBit(032, MinusRollMinimumImpulse, 0);
-					break;
-				case OAPI_KEY_E: // Minimum impulse controller, roll right
-					agc.SetInputChannelBit(032, PlusRollMinimumImpulse, 0);
-					break;
+			if (dskyKeyChanged != nullptr) {
+				// Doing SwitchTo instead of SetState prevents a second click on key up.
+				dskyKeyChanged->SetHeld(false);
+				dskyKeyChanged->SwitchTo(PUSHBUTTON_UNPUSHED);
 			}
 		}
 		return 0;
 	}
-	if (KEYMOD_CONTROL(kstate) || KEYMOD_ALT(kstate)) {
-		return 0; 
+
+	if (!KEYMOD_SHIFT(kstate) && KEYMOD_CONTROL(kstate) && KEYMOD_ALT(kstate))
+	{
+		if (down) {
+			switch (key) {
+			case OAPI_KEY_S:
+				QuicksaveScenario();
+				break;
+			}
+		}
+	}
+
+	if (KEYMOD_CONTROL(kstate)) {
+		switch (key) {
+			case OAPI_KEY_D:
+				// Orbiter undocking messes with our undocking system. We consume the keybind here to block it.
+				// This won't work if the user has changed this keybind. Unfortunately Orbiter does not export the keymap through the API (yet). :(
+				return 1;
+		}
+		return 0;
+	}
+
+	if (KEYMOD_ALT(kstate))
+	{
+		if (down) {
+			switch (key) {
+			case OAPI_KEY_R:
+				if (stage == CM_ENTRY_STAGE_SEVEN && SideHatch.IsOpen()) {
+					bRecovery = true;
+				}
+				return 1;
+			case OAPI_KEY_O:
+				if (ordealState.Closed()) {
+					ORDEALSlewSwitch.SwitchTo(THREEPOSSWITCH_UP, true);
+				}
+				return 1;
+			case OAPI_KEY_L:
+				if (ordealState.Closed()) {
+					ORDEALSlewSwitch.SwitchTo(THREEPOSSWITCH_DOWN, true);
+				}
+				return 1;
+			}
+		} else {
+			switch (key) {
+			case OAPI_KEY_O:
+			case OAPI_KEY_L:
+				ORDEALSlewSwitch.SwitchTo(THREEPOSSWITCH_CENTER, true);
+			}
+		}
+		return 0;
 	}
 
 	// OPTICS CONTROL
@@ -3418,6 +3931,18 @@ int Saturn::clbkConsumeBufferedKey(DWORD key, bool down, char *kstate) {
 			case OAPI_KEY_V: // Change Sextant View Mode to DualView
 				optics.SextDualView = !optics.SextDualView;
 				return 1;
+			case OAPI_KEY_MINUS:
+				MoveTHC(true);
+				return 1;
+			case OAPI_KEY_EQUALS:
+				MoveTHC(false);
+				return 1;
+			case OAPI_KEY_MULTIPLY:
+				dVThrust1Switch.SetState(0);
+				dVThrust1Switch.Guard();
+				dVThrust2Switch.SetState(0);
+				dVThrust2Switch.Guard();
+				return 1;
 		}
 	}else{
 		switch(key){
@@ -3442,9 +3967,13 @@ int Saturn::clbkConsumeBufferedKey(DWORD key, bool down, char *kstate) {
 		}
 	}
 
+	if ((down) && (key == OAPI_KEY_F)) {
+		ToggleFlashlight();
+	}
+
 	// MCC CAPCOM interface key handling                                                                                                
-	if(down && !InVC && !KEYMOD_SHIFT(kstate)){
-		switch(key){
+	if (down && !KEYMOD_SHIFT(kstate)) {
+		switch (key) {
 		case OAPI_KEY_TAB:
 		case OAPI_KEY_1:
 		case OAPI_KEY_2:
@@ -3456,123 +3985,12 @@ int Saturn::clbkConsumeBufferedKey(DWORD key, bool down, char *kstate) {
 		case OAPI_KEY_8:
 		case OAPI_KEY_9:
 		case OAPI_KEY_0:
-			mcc.keyDown(key);
+			if (pMCC != NULL)
+				pMCC->keyDown(key);
 			break;
 		}
 	}
 
-	// Separate stages and undock with keypress if REALISM 0
-	if (Crewed && !Realism && key == OAPI_KEY_J && down == true) {
-
-		if (stage < STAGE_ORBIT_SIVB) {
-			// Trigger abort
-			bAbort = true;
-			
-		} else if (stage < CSM_LEM_STAGE) {
-			// Raise checklist event
-			eventControl.CSM_LV_SEPARATION = MissionTime;
-
-		} else if (stage == CSM_LEM_STAGE) {			
-			// Raise checklist event
-			eventControl.CM_SM_SEPARATION = MissionTime;
-			
-		} else if (stage == CM_ENTRY_STAGE_SEVEN) {
-			if (!SideHatch.IsOpen()) {
-				SideHatch.Toggle(true);
-			} else {
-				bRecovery = true;
-			}
-		}
-		return 1;
-	}
-
-	if (key == OAPI_KEY_9 && down == true && InVC && (stage == CSM_LEM_STAGE || stage == CM_RECOVERY_STAGE)) {
-		if (viewpos == SATVIEW_LEFTDOCK){
-			viewpos = SATVIEW_RIGHTDOCK;
-		}else{
-			viewpos = SATVIEW_LEFTDOCK;
-		}
-		SetView(true);
-		return 1;
-	}
-
-	if (key == OAPI_KEY_8 && down == true && InVC ) {
-		viewpos = SATVIEW_RIGHTSEAT;
-		SetView(true);
-		return 1;
-	}
-
-	if (key == OAPI_KEY_7 && down == true && InVC ) {
-		viewpos = SATVIEW_CENTERSEAT;
-		SetView(true);
-		return 1;
-	}
-
-	if (key == OAPI_KEY_6 && down == true && InVC ) {
-		viewpos = SATVIEW_LEFTSEAT;
-		SetView(true);
-		return 1;
-	}
-
-	if (key == OAPI_KEY_5 && down == true && InVC ) {
-		viewpos = SATVIEW_GNPANEL;
-		SetView(true);
-		return 1;
-	}
-
-
-	//
-	// We only allow this switch in VC mode, as we need to disable the panel when selecting these
-	// cameras.
-	//
-	// For now this is limited to the Saturn V.
-	//
-
-	if (key == OAPI_KEY_1 && down == true && InVC && iu.IsTLICapable() && stage < LAUNCH_STAGE_TWO && stage >= LAUNCH_STAGE_ONE) {
-		viewpos = SATVIEW_ENG1;
-		SetView();
-		oapiCameraAttach(GetHandle(), CAM_COCKPIT);
-		return 1;
-	}
-
-	if (key == OAPI_KEY_2 && down == true && InVC && iu.IsTLICapable() && stage < LAUNCH_STAGE_SIVB && stage >= LAUNCH_STAGE_ONE) {
-		viewpos = SATVIEW_ENG2;
-		oapiCameraAttach(GetHandle(), CAM_COCKPIT);
-		SetView();
-		return 1;
-	}
-
-	if (key == OAPI_KEY_3 && down == true && InVC && iu.IsTLICapable() && stage < LAUNCH_STAGE_SIVB && stage >= PRELAUNCH_STAGE)
-	{
-		//
-		// Key 3 switches to position 3 by default, then cycles around them.
-		//
-		switch (viewpos)
-		{
-		case SATVIEW_ENG3:
-			viewpos = SATVIEW_ENG4;
-			break;
-
-		case SATVIEW_ENG4:
-			viewpos = SATVIEW_ENG5;
-			break;
-
-		case SATVIEW_ENG5:
-			viewpos = SATVIEW_ENG6;
-			break;
-
-		case SATVIEW_ENG6:
-			viewpos = SATVIEW_ENG3;
-			break;
-
-		default:
-			viewpos = SATVIEW_ENG3;
-			break;
-		}
-		oapiCameraAttach(GetHandle(), CAM_COCKPIT);
-		SetView();
-		return 1;
-	}
 	return 0;
 }
 
@@ -3629,46 +4047,30 @@ void Saturn::AddRCSJets(double TRANZ, double MaxThrust)
 
 	const double CENTEROFFS  = 0.25; 
 
-	th_att_lin[0]=th_att_rot[0]=CreateThruster (_V(-CENTEROFFS,ATTCOOR2,TRANZ+RCSOFFSET2), _V(0,-0.1,1), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[1]=th_att_rot[3]=CreateThruster (_V(CENTEROFFS,-ATTCOOR2,TRANZ+RCSOFFSET2), _V(0,0.1,1), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[2]=th_att_rot[4]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS,TRANZ+RCSOFFSET2), _V(0.1,0,1), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[3]=th_att_rot[7]=CreateThruster (_V(ATTCOOR2,CENTEROFFS,TRANZ+RCSOFFSET2), _V(-0.1,0,1), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[4]=th_att_rot[2]=CreateThruster (_V(-CENTEROFFS,ATTCOOR2,TRANZ+RCSOFFSET), _V(0,-0.1,-1), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[5]=th_att_rot[1]=CreateThruster (_V(CENTEROFFS,-ATTCOOR2,TRANZ+RCSOFFSET), _V(0,0.1,-1), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[6]=th_att_rot[6]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS,TRANZ+RCSOFFSET), _V(0.1,0,-1), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[7]=th_att_rot[5]=CreateThruster (_V(ATTCOOR2,CENTEROFFS,TRANZ+RCSOFFSET), _V(-0.1,0,-1), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[0]=th_att_rot[0]=CreateThruster (_V(-CENTEROFFS,ATTCOOR2,TRANZ+RCSOFFSET2), _V(0.021914, -0.172260, 0.984808), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL); //A4
+	th_att_lin[1]=th_att_rot[3]=CreateThruster (_V(CENTEROFFS,-ATTCOOR2,TRANZ+RCSOFFSET2), _V(-0.021914, 0.172260, 0.984808), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL); //C3
+	th_att_lin[2]=th_att_rot[4]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS,TRANZ+RCSOFFSET2), _V(0.172260, 0.021914, 0.984808), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL); //D3
+	th_att_lin[3]=th_att_rot[7]=CreateThruster (_V(ATTCOOR2,CENTEROFFS,TRANZ+RCSOFFSET2), _V(-0.172260, -0.021914, 0.984808), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL); //B4
+	th_att_lin[4]=th_att_rot[2]=CreateThruster (_V(-CENTEROFFS,ATTCOOR2,TRANZ+RCSOFFSET), _V(0.021914, -0.172260, -0.984808), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL); //A3
+	th_att_lin[5]=th_att_rot[1]=CreateThruster (_V(CENTEROFFS,-ATTCOOR2,TRANZ+RCSOFFSET), _V(-0.021914, 0.172260, -0.984808), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL); //C4
+	th_att_lin[6]=th_att_rot[6]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS,TRANZ+RCSOFFSET), _V(0.172260, 0.021914, -0.984808), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL); //D4
+	th_att_lin[7]=th_att_rot[5]=CreateThruster (_V(ATTCOOR2,CENTEROFFS,TRANZ+RCSOFFSET), _V(-0.172260, -0.021914, -0.984808), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL); //B3
 
-	th_att_lin[8]=th_att_rot[16]=th_att_rot[17]=CreateThruster (_V(-CENTEROFFS - 0.2,ATTCOOR2,TRANZ+RCSOFFSETM), _V(1,-0.1,0), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[9]=th_att_rot[8]=th_att_rot[9]=CreateThruster (_V(CENTEROFFS -0.2,-ATTCOOR3,TRANZ+RCSOFFSETM2), _V(1,0.1,0), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[8]=th_att_rot[16]=th_att_rot[17]=CreateThruster (_V(-CENTEROFFS - 0.2,ATTCOOR2,TRANZ+RCSOFFSETM), _V(0.998848, -0.047978, 0.0), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL); //A1
+	th_att_lin[9]=th_att_rot[8]=th_att_rot[9]=CreateThruster (_V(CENTEROFFS -0.2,-ATTCOOR3,TRANZ+RCSOFFSETM2), _V(0.955020, 0.296542, 0.0), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL); //C2
 
-	th_att_lin[12]=th_att_rot[10]=th_att_rot[11]=CreateThruster (_V(-CENTEROFFS + 0.2,ATTCOOR3,TRANZ+RCSOFFSETM2), _V(-1,-0.1,0), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[13]=th_att_rot[18]=th_att_rot[19]=CreateThruster (_V(CENTEROFFS + 0.2,-ATTCOOR2,TRANZ+RCSOFFSETM), _V(-1,0.1,0), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[12]=th_att_rot[10]=th_att_rot[11]=CreateThruster (_V(-CENTEROFFS + 0.2,ATTCOOR3,TRANZ+RCSOFFSETM2), _V(-0.955020, -0.296542, 0.0), RCS_Thrust, ph_rcs0, RCS_ISP, SM_RCS_ISP_SL); //A2
+	th_att_lin[13]=th_att_rot[18]=th_att_rot[19]=CreateThruster (_V(CENTEROFFS + 0.2,-ATTCOOR2,TRANZ+RCSOFFSETM), _V(-0.998848, 0.047978, 0.0), RCS_Thrust, ph_rcs2, RCS_ISP, SM_RCS_ISP_SL); //C1
 
-	th_att_lin[16]=th_att_rot[14]=th_att_rot[15]=CreateThruster (_V(ATTCOOR3,CENTEROFFS -0.2,TRANZ+RCSOFFSETM2), _V(-0.1,1,0), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[17]=th_att_rot[22]=th_att_rot[23]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS -0.2,TRANZ+RCSOFFSETM), _V(-0.1,1,0), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL);
+	th_att_lin[16]=th_att_rot[14]=th_att_rot[15]=CreateThruster (_V(ATTCOOR3,CENTEROFFS -0.2,TRANZ+RCSOFFSETM2), _V(-0.296542, 0.955020, 0.0), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL); //B2
+	th_att_lin[17]=th_att_rot[22]=th_att_rot[23]=CreateThruster (_V(-ATTCOOR2,-CENTEROFFS -0.2,TRANZ+RCSOFFSETM), _V(0.047978, 0.998848, 0.0), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL); //D1
 
-	th_att_lin[20]=th_att_rot[20]=th_att_rot[21]=CreateThruster (_V(ATTCOOR2,CENTEROFFS + 0.2,TRANZ+RCSOFFSETM), _V(-0.1,-1,0), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL);
-	th_att_lin[21]=th_att_rot[12]=th_att_rot[13]=CreateThruster (_V(-ATTCOOR3,-CENTEROFFS + 0.2,TRANZ+RCSOFFSETM2), _V(0.1,-1,0), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL);
-
-	if (!OrbiterAttitudeDisabled) { 
-		CreateThrusterGroup (th_att_lin,   4, THGROUP_ATT_FORWARD);
-		CreateThrusterGroup (th_att_lin+4, 4, THGROUP_ATT_BACK);
-		CreateThrusterGroup (th_att_lin+8,   2, THGROUP_ATT_RIGHT);
-		CreateThrusterGroup (th_att_lin+12, 2, THGROUP_ATT_LEFT);
-		CreateThrusterGroup (th_att_lin+16,   2, THGROUP_ATT_UP);
-		CreateThrusterGroup (th_att_lin+20,   2, THGROUP_ATT_DOWN);
-
-		CreateThrusterGroup (th_att_rot,   2, THGROUP_ATT_PITCHDOWN);
-		CreateThrusterGroup (th_att_rot+2,   2, THGROUP_ATT_PITCHUP);
-		CreateThrusterGroup (th_att_rot+4,   2, THGROUP_ATT_YAWRIGHT);
-		CreateThrusterGroup (th_att_rot+6,   2, THGROUP_ATT_YAWLEFT);
-		CreateThrusterGroup (th_att_rot+8,   8, THGROUP_ATT_BANKLEFT);
-		CreateThrusterGroup (th_att_rot+16,   8, THGROUP_ATT_BANKRIGHT);
-	}
+	th_att_lin[20]=th_att_rot[20]=th_att_rot[21]=CreateThruster (_V(ATTCOOR2,CENTEROFFS + 0.2,TRANZ+RCSOFFSETM), _V(-0.047978, -0.998848, 0.0), RCS_Thrust, ph_rcs1, RCS_ISP, SM_RCS_ISP_SL); //B1
+	th_att_lin[21]=th_att_rot[12]=th_att_rot[13]=CreateThruster (_V(-ATTCOOR3,-CENTEROFFS + 0.2,TRANZ+RCSOFFSETM2), _V(0.296542, -0.955020, 0.0), RCS_Thrust, ph_rcs3, RCS_ISP, SM_RCS_ISP_SL); //D2
 
 	for (i = 0; i < 24; i++) {
 		if (th_att_lin[i])
-			AddExhaust (th_att_lin[i], 1.2, 0.1, SMExhaustTex); 
+			AddExhaust (th_att_lin[i], 3.0, 0.15, SMExhaustTex);
 	}
 
 	//
@@ -3801,17 +4203,6 @@ void Saturn::AddRCS_CM(double MaxThrust, double offset, bool createThrusterGroup
 	cmrcsdump[11] = AddParticleStream(&cmrcsdump_spec, _V(ATTCOOR2/1.42 - 0.08, (ATTCOOR2/1.42) - 0.11, TRANZ + 0.11), _V(0.98, -0.17, -0.21), CMRCS1.GetPurgeLevelRef(5));	
 	AddExhaust(th_att_cm[11], 1.0, 0.1, SMExhaustTex); 
 
-
-	// Enable Orbter's attitude control after CM/SM separation
-	if (!OrbiterAttitudeDisabled && createThrusterGroups) {
-		CreateThrusterGroup(th_att_cm, 2, THGROUP_ATT_PITCHUP);
-		CreateThrusterGroup(th_att_cm + 2, 2, THGROUP_ATT_PITCHDOWN);
-		CreateThrusterGroup(th_att_cm + 4, 2, THGROUP_ATT_YAWRIGHT);
-		CreateThrusterGroup(th_att_cm + 6, 2, THGROUP_ATT_YAWLEFT);
-		CreateThrusterGroup(th_att_cm + 8, 2, THGROUP_ATT_BANKRIGHT);
-		CreateThrusterGroup(th_att_cm + 10, 2, THGROUP_ATT_BANKLEFT);
-	}
-
 	//
 	// Thruster helper arrays per system
 	//
@@ -3856,112 +4247,52 @@ void Saturn::AddRCS_S4B()
 	VECTOR3 m_exhaust_ref4 = {-0.1,0,-1};
 	VECTOR3 m_exhaust_ref5 = {0.1,0,-1};
 
-	double offset = 0.0;
+	double APSMass;
 	if (SaturnType == SAT_SATURN1B)
-		offset=7.7;
+	{
+		APSMass = S4B_APS_FUEL_PER_TANK_SIB;
+	}
+	else
+	{
+		APSMass = S4B_APS_FUEL_PER_TANK_SV;
+	}
 
-	th_att_rot[0] = CreateThruster(_V(0, ATTCOOR2 + 0.15, TRANZ - 0.25 + offset), _V(0, -1, 0), SIVB_RCS_PITCH_THRUST, ph_3rd,5000000, 4000000);
-	th_att_rot[1] = CreateThruster(_V(0, -ATTCOOR2 - 0.15, TRANZ - 0.25 + offset), _V(0, 1, 0), SIVB_RCS_PITCH_THRUST, ph_3rd,5000000, 4000000);
+	if (!ph_aps1)
+	{
+		ph_aps1 = CreatePropellantResource(APSMass);
+	}
+
+	if (!ph_aps2)
+	{
+		ph_aps2 = CreatePropellantResource(APSMass);
+	}
+
+	th_aps_rot[0] = CreateThruster(_V(0, ATTCOOR2 + 0.15, TRANZ - 0.25), _V(0, -1, 0), S4B_APS_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[1] = CreateThruster(_V(0, -ATTCOOR2 - 0.15, TRANZ - 0.25), _V(0, 1, 0), S4B_APS_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
 	
-	AddExhaust (th_att_rot[0], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[1], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[0], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[1], 0.6, 0.078, SIVBRCSTex);
 
-	th_att_rot[2] = CreateThruster (_V(RCSX,ATTCOOR2-0.2,TRANZ-0.25+offset), _V(-1,0,0),17400.0, ph_3rd,250000, 240000);
-	th_att_rot[3] = CreateThruster (_V(-RCSX,-ATTCOOR2+0.2,TRANZ-0.25+offset), _V( 1,0,0), 17400.0, ph_3rd,250000, 240000);
-	th_att_rot[4] = CreateThruster (_V(-RCSX,ATTCOOR2-.2,TRANZ-0.25+offset), _V( 1,0,0), 17400.0, ph_3rd,250000, 240000);
-	th_att_rot[5] = CreateThruster (_V(RCSX,-ATTCOOR2+.2,TRANZ-0.25+offset), _V(-1,0,0),17400.0, ph_3rd,250000, 240000);
+	th_aps_rot[2] = CreateThruster (_V(RCSX,ATTCOOR2-0.2,TRANZ-0.2), _V(-1,0,0), S4B_APS_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[3] = CreateThruster (_V(-RCSX,-ATTCOOR2+0.2,TRANZ-0.25), _V( 1,0,0), S4B_APS_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[4] = CreateThruster (_V(-RCSX,ATTCOOR2-.2,TRANZ-0.25), _V( 1,0,0), S4B_APS_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+	th_aps_rot[5] = CreateThruster (_V(RCSX,-ATTCOOR2+.2,TRANZ-0.25), _V(-1,0,0), S4B_APS_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
 
-	AddExhaust (th_att_rot[2], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[3], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[4], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[5], 0.6, 0.078, SIVBRCSTex);
-
-	th_att_rot[6] = CreateThruster (_V(-RCSX,ATTCOOR2-.2,TRANZ-0.25+offset), _V(1,0,0), 17400.0, ph_3rd,250000, 240000);
-	th_att_rot[7] = CreateThruster (_V(-RCSX,-ATTCOOR2+.2,TRANZ-0.25+offset), _V(1,0,0), 17400.0, ph_3rd,250000, 240000);
-	th_att_rot[8] = CreateThruster (_V(RCSX,-ATTCOOR2+.2,TRANZ-0.25+offset), _V(-1,0,0), 17400.0, ph_3rd,250000, 240000);
-	th_att_rot[9] = CreateThruster (_V(RCSX,ATTCOOR2-.2,TRANZ-0.25+offset), _V(-1,0,0), 17400.0, ph_3rd,250000, 240000);
-		
-	AddExhaust (th_att_rot[6], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[7], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[8], 0.6, 0.078, SIVBRCSTex);
-	AddExhaust (th_att_rot[9], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[2], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[3], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[4], 0.6, 0.078, SIVBRCSTex);
+	AddExhaust (th_aps_rot[5], 0.6, 0.078, SIVBRCSTex);
 
 	//
-	// APS thrusters are only 320N (72 pounds) thrust
+	// APS thrusters are only 310N (72 pounds) thrust
 	//
 
-	th_att_lin[0] = CreateThruster (_V(0,ATTCOOR2-0.15,TRANZ-.25+offset), _V(0,0,1), 320.0, ph_3rd,250000, 240000);
-	th_att_lin[1] = CreateThruster (_V(0,-ATTCOOR2+.15,TRANZ-.25+offset), _V(0,0,1), 320.0, ph_3rd,250000, 240000);
-	AddExhaust (th_att_lin[0], 7, 0.15, SIVBRCSTex);
-	AddExhaust (th_att_lin[1], 7, 0.15, SIVBRCSTex);
-
-	//
-	// Orbiter's attitude control
-	//
-
-	if (!OrbiterAttitudeDisabled) { 
-		CreateThrusterGroup (th_att_rot,   1, THGROUP_ATT_PITCHUP);
-		CreateThrusterGroup (th_att_rot+1, 1, THGROUP_ATT_PITCHDOWN);
-
-		CreateThrusterGroup (th_att_rot+2,   2, THGROUP_ATT_BANKLEFT);
-		CreateThrusterGroup (th_att_rot+4, 2, THGROUP_ATT_BANKRIGHT);
-
-		CreateThrusterGroup (th_att_rot+6,   2, THGROUP_ATT_YAWLEFT);
-		CreateThrusterGroup (th_att_rot+8, 2, THGROUP_ATT_YAWRIGHT);
-
-		thg_aps = CreateThrusterGroup (th_att_lin, 2, THGROUP_ATT_FORWARD);
-
-	} else {
-		thg_aps = CreateThrusterGroup (th_att_lin, 2, THGROUP_USER);
-	}
-}
-
-void Saturn::SetSaturnAttitudeRotLevel(VECTOR3 th) {
-
-	if ((stage == LAUNCH_STAGE_SIVB || stage == STAGE_ORBIT_SIVB) && OrbiterAttitudeDisabled) {
-		if (th_att_rot[0] != 0) {
-			if (th.x >= 0) {
-				SetThrusterLevel(th_att_rot[0], th.x);
-				SetThrusterLevel(th_att_rot[1], 0);
-			} else {
-				SetThrusterLevel(th_att_rot[0], 0);
-				SetThrusterLevel(th_att_rot[1], -th.x);
-			}
-			if (th.y >= 0) {
-				SetThrusterLevel(th_att_rot[6], th.y);
-				SetThrusterLevel(th_att_rot[7], th.y);
-				SetThrusterLevel(th_att_rot[8], 0);
-				SetThrusterLevel(th_att_rot[9], 0);
-			} else {
-				SetThrusterLevel(th_att_rot[6], 0);
-				SetThrusterLevel(th_att_rot[7], 0);
-				SetThrusterLevel(th_att_rot[8], -th.y);
-				SetThrusterLevel(th_att_rot[9], -th.y);
-			}
-			if (th.z >= 0) {
-				SetThrusterLevel(th_att_rot[5], th.z);
-				SetThrusterLevel(th_att_rot[4], th.z);
-				SetThrusterLevel(th_att_rot[3], 0);
-				SetThrusterLevel(th_att_rot[2], 0);
-			} else {
-				SetThrusterLevel(th_att_rot[5], 0);
-				SetThrusterLevel(th_att_rot[4], 0);
-				SetThrusterLevel(th_att_rot[3], -th.z);
-				SetThrusterLevel(th_att_rot[2], -th.z);
-			}
-		}
-	} else {
-		SetAttitudeRotLevel(th);
-	}
-}
-
-double Saturn::GetSaturnMaxThrust(ENGINETYPE eng) {
-
-	if (stage == STAGE_ORBIT_SIVB && OrbiterAttitudeDisabled && eng == ENGINE_ATTITUDE) { 
-		// thrust of the THGROUP_ATT_PITCHUP thruster (Orbiter API manual)
-		return SIVB_RCS_PITCH_THRUST;
-	} else {
-		return GetMaxThrust(eng);
+	if (SaturnType == SAT_SATURNV)
+	{
+		th_aps_ull[0] = CreateThruster(_V(0, ATTCOOR2 - 0.15, TRANZ - .25), _V(0, 0, 1), S4B_APS_ULL_THRUST, ph_aps1, S4B_APS_ISP, S4B_APS_ISP_SL);
+		th_aps_ull[1] = CreateThruster(_V(0, -ATTCOOR2 + .15, TRANZ - .25), _V(0, 0, 1), S4B_APS_ULL_THRUST, ph_aps2, S4B_APS_ISP, S4B_APS_ISP_SL);
+		AddExhaust(th_aps_ull[0], 7, 0.15, SIVBRCSTex);
+		AddExhaust(th_aps_ull[1], 7, 0.15, SIVBRCSTex);
 	}
 }
 
@@ -3976,138 +4307,6 @@ void Saturn::FireSeperationThrusters(THRUSTER_HANDLE *pth)
 	}
 }
 
-// ==============================================================
-// DLL entry point
-// ==============================================================
-
-BOOL WINAPI DllMain (HINSTANCE hModule,
-					 DWORD ul_reason_for_call,
-					 LPVOID lpReserved)
-{
-	switch (ul_reason_for_call) {
-	case DLL_PROCESS_ATTACH:
-		SetupgParam(hModule);
-		InitCollisionSDK();
-		break;
-
-	case DLL_PROCESS_DETACH:
-		DeletegParam();
-		break;
-	}
-	return TRUE;
-}
-
-void Saturn::LaunchCountdown(double simt)
-{
-	if (GetEngineLevel(ENGINE_MAIN) > 0 && MissionTime <= (-8.9)) {
-		SetThrusterGroupLevel(thg_main, 0);
-		contrailLevel = 0;
-	}
-
-	if (oapiGetTimeAcceleration() > 100)
-		oapiSetTimeAcceleration(100);
-
-	if (MissionTime >= 0) {
-		DoLaunch(simt);
-		return;
-	}
-
-	// Prelaunch tank venting between -3:00h and engine ignition
-	// No clue if the venting start time is correct
-	if (MissionTime < -10800 || MissionTime > -9) {
-		DeactivatePrelaunchVenting();
-	}
-	else {
-		ActivatePrelaunchVenting();
-	}
-
-	switch (StageState) {
-
-	case 0:
-		if (MissionTime >= -((4 * 60) + 10)) {
-			//
-			// Engine lights on.
-			//
-
-			SetEngineIndicators();
-			StageState++;
-		}
-		break;
-
-	case 1:
-
-		//
-		// Reset time acceleration to normal at
-		// 20 seconds, and reconnect the fuel to
-		// the main engines.
-		//
-
-		if (MissionTime >= -20.0) {
-			oapiSetTimeAcceleration (1);
-			for (int i = 0; i < 5; i++) {
-				SetThrusterResource(th_main[i], ph_1st);
-			}
-			CreateStageOne();
-			StageState++;
-		}
-		break;
-
-	case 2:
-
-		//
-		// Play the countdown sound at 10 seconds,
-		//
-
-		if (MissionTime >= -10.9) {
-			if (!UseATC && Scount.isValid()) {
-				Scount.play();
-				Scount.done();
-			}
-			StageState++;
-		}
-		break;
-
-	case 3:
-		if (MissionTime >= -4.9) {
-			StageState++;
-		}
-		break;
-
-	case 4:
-		//
-		// Build up engine thrust. Slower at first so we don't
-		// leave the ground before we should.
-		//
-
-		double thrst;
-
-		if (MissionTime > (-2.0)) {
-			thrst = 0.9 + (0.05 * (MissionTime + 2.0));
-
-			//
-			// Engine lights off. This should really be done per-engine,
-			// based on thrust level.
-			//
-			for (int i = 1; i <= SI_EngineNum; i++)
-			{
-				ClearEngineIndicator(i);
-			}
-		}
-		else
-		{
-			thrst = (0.9 / 2.9) * (MissionTime + 4.9);
-		}
-		SetThrusterGroupLevel(thg_main, thrst);
-		contrailLevel = thrst;
-
-		double amt = (thrst) * 0.1;
-		JostleViewpoint(amt);
-
-		AddForce(_V(0, 0, -10. * THRUST_FIRST_VAC), _V(0, 0, 0));
-		break;
-	}
-}
-
 void Saturn::GenericTimestepStage(double simt, double simdt)
 
 {
@@ -4115,33 +4314,15 @@ void Saturn::GenericTimestepStage(double simt, double simdt)
 	// Do stage-specific processing.
 	//
 
-	bool deploy = false;
-
 	switch (stage) {
-	case PRELAUNCH_STAGE:
-		LaunchCountdown(simt);
-		break;
-
 	case CSM_LEM_STAGE:
 		StageSix(simt);
 		break;
 
 	case CM_STAGE:
-		if (ELSAuto() && GetAtmPressure() > 37680 && !LandFail.CoverFail) {
-			// Deactivate Auto RCS Enable Relays
-			rjec.SetAutoRCSEnableRelayA(false);
-			rjec.SetAutoRCSEnableRelayB(false);
-			
-			// Deploy apex cover
-			deploy = true;
-		}
-
-		if (ELSActive() && ApexCoverJettSwitch.GetState())
-			deploy = true;
-
-		if (deploy && PyrosArmed()) {
+		if (ApexCoverPyros.Blown() && !HasProbe) {
+			ShiftCG(_V(0, 0, 1.2));
 			StageEight(simt);
-			ShiftCentreOfMass(_V(0, 0, 1.2));
 
 		} else {
 			// DS20070622 Do not run stage seven if we still have the LET.
@@ -4152,33 +4333,15 @@ void Saturn::GenericTimestepStage(double simt, double simdt)
 		break;
 
 	case CM_ENTRY_STAGE:
-		if (ELSAuto() && GetAtmPressure() > 37680 && !LandFail.DrogueFail) {
-			// Deactivate Auto RCS Enable Relays
-			rjec.SetAutoRCSEnableRelayA(false);
-			rjec.SetAutoRCSEnableRelayB(false);
-			
-			// Deploy apex cover
-			deploy = true;
-		}
-
-		if (ELSActive() && ApexCoverJettSwitch.GetState())
-			deploy = true;
-
-		if (deploy && PyrosArmed())	{
+		if (ApexCoverPyros.Blown() && !HasProbe) {
+			ShiftCG(_V(0, 0, 1.2));
 			StageEight(simt);
-			ShiftCentreOfMass(_V(0, 0, 1.2));
 		}
 		// sprintf(oapiDebugString(), "AtmPressure %f (37680)", GetAtmPressure());
 		break;
 
 	case CM_ENTRY_STAGE_TWO:
-		if (ELSAuto() && GetAtmPressure() > 39000 && !LandFail.DrogueFail && ChutesAttached)
-			deploy = true;
-
-		if (ELSActive() && DrogueDeploySwitch.GetState()) 
-			deploy = true;
-
-		if (deploy && PyrosArmed()) {
+		if (DrogueChutesDeployPyros.Blown()) {
 			DrogueS.play();
 			DrogueS.done();
 
@@ -4205,7 +4368,7 @@ void Saturn::GenericTimestepStage(double simt, double simdt)
 	//
 
 	case CM_ENTRY_STAGE_THREE:	// Drogue chute is attached
-		if (PyrosArmed() && ChutesAttached && ((ELSAuto() && GetAtmPressure() > 66000 && !LandFail.MainFail) || (ELSActive() && MainDeploySwitch.GetState()))) {
+		if (MainChutesDeployPyros.Blown() && ChutesAttached) {
 			// Detach drogue
 			ATTACHMENTHANDLE ah = GetAttachmentHandle(false, 1);
 			DetachChild(ah, 1);
@@ -4227,7 +4390,7 @@ void Saturn::GenericTimestepStage(double simt, double simdt)
 			NextMissionEventTime = MissionTime + 1.;
 		}
 		// Landing
-		if (GetAltitude() < 2.5) {
+		if (GetAltitude(ALTMODE_GROUND) < 2.5) {
 			// Detach drogue
 			ATTACHMENTHANDLE ah = GetAttachmentHandle(false, 1);
 			DetachChild(ah);
@@ -4256,8 +4419,8 @@ void Saturn::GenericTimestepStage(double simt, double simdt)
 		break;
 
 	case CM_ENTRY_STAGE_SIX:	// Main chute is attached		
-		if (!SplashdownPlayed && GetAltitude() < 2.5) {
-			SplashS.play(NOLOOP, 180);
+		if (!SplashdownPlayed && GetAltitude(ALTMODE_GROUND) < 2.5) {
+			SplashS.play(NOLOOP, 180.0 / 255.0);
 			SplashS.done();
 
 			SplashdownPlayed = true;
@@ -4268,8 +4431,7 @@ void Saturn::GenericTimestepStage(double simt, double simdt)
 			//
 			eventControl.SPLASHDOWN = MissionTime;
 		}
-		if ((MainReleasePyroACircuitBraker.IsPowered() || MainReleasePyroBCircuitBraker.IsPowered()) && ChutesAttached && ELSActive() && 
-			(MainReleaseSwitch.IsUp() || (!Realism && SplashdownPlayed && MissionTime >= NextMissionEventTime))) {
+		if (MainChutesReleasePyros.Blown() && ChutesAttached) {
 			// Detach Main 
 			ATTACHMENTHANDLE ah = GetAttachmentHandle(false, 1);
 			if (GetAttachmentStatus(ah) != NULL) {
@@ -4359,182 +4521,17 @@ void Saturn::GenericLoadStateSetup()
 	// Set up connectors.
 	//
 
-	if (stage >= CSM_LEM_STAGE)
+	if (stage < CSM_LEM_STAGE)
 	{
-		CSMToSIVBConnector.AddTo(&iuCommandConnector);
-		CSMToSIVBConnector.AddTo(&sivbControlConnector);
-	}
-	else
-	{
-		iu.ConnectToCSM(&iuCommandConnector);
-		iu.ConnectToLV(&sivbCommandConnector);
+		if (CSMAttached)
+		{
+			iu->ConnectToCSM(&iuCommandConnector);
+		}
+		iu->ConnectToLV(&sivbCommandConnector);
 	}
 
-	CSMToSIVBConnector.AddTo(&SIVBToCSMPowerConnector);
 	CSMToLEMConnector.AddTo(&CSMToLEMPowerConnector);
-
-	//
-	// Disable cabin fans.
-	//
-
-	soundlib.SoundOptionOnOff(PLAYCABINAIRCONDITIONING, FALSE);
-
-	//
-	// We do our own countdown, so ignore the standard one.
-	//
-
-	if (!UseATC)
-		soundlib.SoundOptionOnOff(PLAYCOUNTDOWNWHENTAKEOFF, FALSE);
-
-	//
-	// Load mission-based sound files. Some of these are just being
-	// preloaded here for the CSM computer.
-	//
-
-	char MissionName[24];
-
-	_snprintf(MissionName, 23, "Apollo%d", ApolloNo);
-	soundlib.SetSoundLibMissionPath(MissionName);
-
-    timedSounds.LoadFromFile("csmsound.csv", MissionTime);
-
-	//
-	// Set up options for prelaunch stage.
-	//
-
-	if (MissionTime < 0) {
-		agc.SetBurnTime(0);
-
-		//
-		// Open the countdown sound file.
-		//
-
-		if (!UseATC) {
-			soundlib.LoadMissionSound(LaunchS, LAUNCH_SOUND, LAUNCH_SOUND);
-			if (SaturnType == SAT_SATURNV)
-				soundlib.LoadMissionSound(CabincloseoutS, CABINCLOSEOUT_SOUND, CABINCLOSEOUT_SOUND);
-			LaunchS.setFlags(SOUNDFLAG_1XORLESS|SOUNDFLAG_COMMS);
-		}
-	}
-
-	//
-	// Load the window sound if the launch escape tower is attached.
-	//
-
-	if (LESAttached)
-		soundlib.LoadMissionSound(SwindowS, WINDOW_SOUND, POST_TOWER_JET_SOUND);
-
-	//
-	// Only the CSM and LEM have translational thrusters, so disable the message
-	// telling us that they're being switched in other stages.
-	//
-
-	if (stage != CSM_LEM_STAGE)
-	{
-		soundlib.SoundOptionOnOff(PLAYWHENATTITUDEMODECHANGE, FALSE);
-	}
-	else
-	{
-		soundlib.SoundOptionOnOff(PLAYWHENATTITUDEMODECHANGE, TRUE);
-	}
-
-	if (stage < PRELAUNCH_STAGE) {
-		agc.BlankAll();
-	}
-
-	if (stage < LAUNCH_STAGE_TWO) {
-		soundlib.LoadMissionSound(SShutS, SI_CUTOFF_SOUND, SISHUTDOWN_SOUND);
-	}
-
-	if (stage < STAGE_ORBIT_SIVB) {
-
-		//
-		// We'll do our own radio playback during launch.
-		//
-
-		if (!UseATC)
-			soundlib.SoundOptionOnOff(PLAYRADIOATC, FALSE);
-
-		soundlib.LoadMissionSound(S2ShutS, SII_CUTOFF_SOUND, SIISHUTDOWN_SOUND);
-		soundlib.LoadMissionSound(S4CutS, GO_FOR_ORBIT_SOUND, SIVBSHUTDOWN_SOUND);
-
-		SwindowS.setFlags(SOUNDFLAG_COMMS);
-		S4CutS.setFlags(SOUNDFLAG_COMMS);
-		S2ShutS.setFlags(SOUNDFLAG_COMMS);
-	}
-
-	if (stage < CSM_LEM_STAGE) {
-		soundlib.LoadSound(TowerJS, TOWERJET_SOUND);
-		soundlib.LoadSound(SepS, SEPMOTOR_SOUND, INTERNAL_ONLY);
-		soundlib.LoadMissionSound(Scount, LAUNCH_COUNT_10_SOUND, DEFAULT_LAUNCH_COUNT_SOUND);
-		Scount.setFlags(SOUNDFLAG_1XORLESS|SOUNDFLAG_COMMS);
-	}
-
-	if (!TLISoundsLoaded)
-	{
-		LoadTLISounds();
-	}
-
-	if (stage <= CSM_LEM_STAGE) {
-		soundlib.LoadMissionSound(SMJetS, SM_SEP_SOUND, DEFAULT_SM_SEP_SOUND);
-	}
-
-	if (stage >= CM_ENTRY_STAGE_SEVEN)
-	{
-		soundlib.LoadSound(Swater, WATERLOOP_SOUND);
-		soundlib.LoadMissionSound(PostSplashdownS, POSTSPLASHDOWN_SOUND, POSTSPLASHDOWN_SOUND);
-	}
-
-	//
-	// Load Apollo-13 specific sounds.
-	//
-
-	if (ApolloNo == 13) {
-		if (!KranzPlayed)
-			soundlib.LoadMissionSound(SKranz, A13_KRANZ, NULL, INTERNAL_ONLY);
-		if (!CryoStir)
-			soundlib.LoadMissionSound(SApollo13, A13_CRYO_STIR, NULL);
-		if (!ApolloExploded)
-			soundlib.LoadMissionSound(SExploded, A13_PROBLEM, NULL);
-
-		if (stage <= CSM_LEM_STAGE) {
-			soundlib.LoadMissionSound(SSMSepExploded, A13_SM_SEP_SOUND, NULL);
-		}
-
-		SKranz.setFlags(SOUNDFLAG_1XORLESS|SOUNDFLAG_COMMS);
-		SApollo13.setFlags(SOUNDFLAG_1XORLESS|SOUNDFLAG_COMMS);
-		SExploded.setFlags(SOUNDFLAG_1XORLESS|SOUNDFLAG_COMMS);
-	}
-
-	//
-	// Turn off the timer display on launch.
-	//
-	
-	soundlib.SoundOptionOnOff(DISPLAYTIMER, FALSE);
-
-	//
-	// Turn off docking sound
-	//
-	
-	soundlib.SoundOptionOnOff(PLAYDOCKINGSOUND, FALSE);
-
-	//
-	// Initialize the IU
-	//
-
-	iu.SetMissionInfo(TLICapableBooster, Crewed, Realism, SIVBBurnStart, SIVBApogee); 
-
-	//
-	// Disable master alarm sound on unmanned flights.
-	//
-
-	cws.SetPlaySounds(Crewed);
-
-	//
-	// Fake up a timestep to get Orbitersound started.
-	//
-
-	timedSounds.Timestep(MissionTime, 0.0, AutoSlow);
+	CSMToLEMConnector.AddTo(&payloadCommandConnector);
 
 	//
 	// Check SM devices.
@@ -4548,82 +4545,45 @@ void Saturn::GenericLoadStateSetup()
 
 	HRESULT hr;
 	// Having read the configuration file, set up DirectX...	
-	hr = DirectInput8Create(dllhandle,DIRECTINPUT_VERSION,IID_IDirectInput8,(void **)&dx8ppv,NULL); // Give us a DirectInput context
-	if(!FAILED(hr)){
-		int x=0;
-		// Enumerate attached joysticks until we find 2 or run out.
-		dx8ppv->EnumDevices(DI8DEVCLASS_GAMECTRL, EnumJoysticksCallback, this, DIEDFL_ATTACHEDONLY);
-		if(js_enabled == 0){   // Did we get anything?			
-			dx8ppv->Release(); // No. Close down DirectInput
-			dx8ppv = NULL;     // otherwise it won't get closed later
-			sprintf(oapiDebugString(),"DX8JS: No joysticks found");
-		}else{
-			while(x < js_enabled){                                // For each joystick
-				dx8_joystick[x]->SetDataFormat(&c_dfDIJoystick2); // Use DIJOYSTATE2 structure to report data
-				// Can't do this because we don't own a window.
-				// dx8_joystick[x]->SetCooperativeLevel(dllhandle,   // We want data all the time,
-				// 	 DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);		 // and we don't need exclusive joystick access.
+	hr = DirectInput8Create(dllhandle, DIRECTINPUT_VERSION, IID_IDirectInput8, (void **)&dx8ppv, NULL); // Give us a DirectInput context
+	if (!FAILED(hr)) {
+		if (enableVESIM) {
+			for (int i=0; i<CSM_AXIS_INPUT_CNT; i++)
+				vesim.addInput(&vesim_csm_inputs[i]);
+			vesim.setupDevices("CSM", dx8ppv);		
+		}
+		else {
+			int x = 0;
+			// Enumerate attached joysticks until we find 2 or run out.
+			dx8ppv->EnumDevices(DI8DEVCLASS_GAMECTRL, EnumJoysticksCallback, this, DIEDFL_ATTACHEDONLY);
+			if (js_enabled == 0) {   // Did we get anything?			
+				dx8ppv->Release(); // No. Close down DirectInput
+				dx8ppv = NULL;     // otherwise it won't get closed later
+				//sprintf(oapiDebugString(), "DX8JS: No joysticks found");
+			}
+			else {
+				while (x < js_enabled) {                                // For each joystick
+					dx8_joystick[x]->SetDataFormat(&c_dfDIJoystick2); // Use DIJOYSTATE2 structure to report data
+					// Can't do this because we don't own a window.
+					// dx8_joystick[x]->SetCooperativeLevel(dllhandle,   // We want data all the time,
+					// 	 DISCL_NONEXCLUSIVE | DISCL_BACKGROUND);		 // and we don't need exclusive joystick access.
 
-				dx8_jscaps[x].dwSize = sizeof(dx8_jscaps[x]);     // Initialize size of capabilities data structure
-				dx8_joystick[x]->GetCapabilities(&dx8_jscaps[x]); // Get capabilities
-				// Z-axis detection
-				if ((rhc_id == x && rhc_auto) || (thc_id == x && thc_auto)) {
-					js_current = x;
-					dx8_joystick[x]->EnumObjects(EnumAxesCallback, this, DIDFT_AXIS | DIDFT_POV);
+					dx8_jscaps[x].dwSize = sizeof(dx8_jscaps[x]);     // Initialize size of capabilities data structure
+					dx8_joystick[x]->GetCapabilities(&dx8_jscaps[x]); // Get capabilities
+					// Z-axis detection
+					if ((rhc_id == x && rhc_auto) || (thc_id == x && thc_auto)) {
+						js_current = x;
+						dx8_joystick[x]->EnumObjects(EnumAxesCallback, this, DIDFT_AXIS | DIDFT_POV);
+					}
+					x++;                                              // Next!
 				}
-				x++;                                              // Next!
 			}
 		}
-	} else {
+	}
+	else {
 		// We can't print an error message this early in initialization, so save this reason for later investigation.
 		dx8_failure = hr;
 	}
-}
-
-bool Saturn::CheckForLaunchShutdown()
-
-{
-	//
-	// Shut down the engine when we're close to the desired apogee and perigee.
-	//
-
-	double apogee, perigee;
-
-	OBJHANDLE ref = GetGravityRef();
-	GetElements(elemSaturn1B, refSaturn1B);
-	GetApDist(apogee);
-	GetPeDist(perigee);
-	apogee = (apogee - oapiGetSize(ref)) / 1000.;
-	perigee = (perigee - oapiGetSize(ref)) / 1000.;
-
-	if ((refSaturn1B - refPREV) >= 0 &&
-		(stage == LAUNCH_STAGE_SIVB) &&
-		((elemSaturn1B.e > elemPREV.e && elemSaturn1B.e < 0.03) ||
-		(apogee >= agc.GetDesiredApogee() && perigee >= agc.GetDesiredPerigee() - 0.8)))
-	{
-		if (GetEngineLevel(ENGINE_MAIN) > 0){
-			SetEngineLevel(ENGINE_MAIN, 0);
-			if (oapiGetTimeAcceleration() > 1.0)
-				oapiSetTimeAcceleration(1.0);
-
-			S4CutS.play(NOLOOP, 255);
-			S4CutS.done();
-
-			ActivateNavmode(NAVMODE_KILLROT);
-
-			agc.LaunchShutdown();
-
-			// Reset autopilot commands
-			AtempP  = 0;
-			AtempY  = 0;
-			AtempR  = 0;			
-		}
-		return true;
-	}
-	elemPREV = elemSaturn1B;
-	refPREV = refSaturn1B;
-
-	return false;
 }
 
 void Saturn::SetGenericStageState()
@@ -4631,12 +4591,12 @@ void Saturn::SetGenericStageState()
 {
 	switch(stage) {
 	case CSM_LEM_STAGE:
-		SetCSMStage();
+		SetCSMStage(_V(0, 0, 0));
 		break;
 
 	case CM_STAGE:
 	case CM_ENTRY_STAGE_TWO:
-		SetReentryStage();
+		SetReentryStage(_V(0,0,0));
 		break;
 
 	case CM_ENTRY_STAGE_THREE:
@@ -4664,7 +4624,7 @@ void Saturn::SetGenericStageState()
 		break;
 
 	case CM_ENTRY_STAGE:
-		SetReentryStage();
+		SetReentryStage(_V(0, 0, 0));
 		break;
 	}
 }
@@ -4682,13 +4642,16 @@ void Saturn::ClearThrusters()
 	// Thruster groups.
 	//
 
-	thg_main = 0;
-	thg_let = 0;
+	thg_1st = 0;
+	thg_2nd = 0;
+	thg_3rd = 0;
+	thg_sps = 0;
+	thg_lem = 0;
+	//thg_tjm = 0;
 	thg_ull = 0;
 	thg_ver = 0;
 	thg_retro1 = 0;
 	thg_retro2 = 0;
-	thg_aps = 0;
 	th_o2_vent = 0;
 
 }
@@ -4710,7 +4673,9 @@ void Saturn::ClearPropellants()
 	ph_2nd = 0;
 	ph_3rd = 0;
 	ph_sps = 0;
-	ph_let = 0;
+	ph_lem = 0;
+	//ph_tjm = 0;
+	ph_pcm = 0;
 
 	ph_rcs0 = 0;
 	ph_rcs1 = 0;
@@ -4728,6 +4693,9 @@ void Saturn::ClearPropellants()
 	ph_ullage3 = 0;
 
 	ph_o2_vent = 0;
+
+	ph_aps1 = 0;
+	ph_aps2 = 0;
 }
 
 //
@@ -4740,42 +4708,76 @@ bool Saturn::SaturnHasCSM()
 	return CSMAttached;
 }
 
-//
-// Set thruster state on or off. This should really turn off all but roll
-// thrusters until we're in orbit.
-//
-// Also, they should have their own fuel tank rather than use the main SIVB
-// fuel!
-//
-
-void Saturn::SetSIVBThrusters(bool active)
-
+void Saturn::FireLaunchEscapeMotor()
 {
-	if (active)
+	if (thg_lem)
 	{
-		SetThrusterResource(th_att_rot[0], ph_3rd);
-		SetThrusterResource(th_att_rot[1], ph_3rd);
-		SetThrusterResource(th_att_rot[2], ph_3rd);
-		SetThrusterResource(th_att_rot[3], ph_3rd);
-		SetThrusterResource(th_att_rot[4], ph_3rd);
-		SetThrusterResource(th_att_rot[5], ph_3rd);
-		SetThrusterResource(th_att_rot[7], ph_3rd);
-		SetThrusterResource(th_att_rot[6], ph_3rd);
-		SetThrusterResource(th_att_rot[8], ph_3rd);
-		SetThrusterResource(th_att_rot[9], ph_3rd);
+		if (GetThrusterGroupLevel(thg_lem) < 1.0)
+		{
+			SetThrusterGroupLevel(thg_lem, 1.0);
+		}
+	}
+
+	FireLEM = true;
+}
+
+void Saturn::FireTowerJettisonMotor()
+{
+	/*if (thg_tjm)
+	{
+		if (GetThrusterGroupLevel(thg_tjm) < 1.0)
+		{
+			SetThrusterGroupLevel(thg_tjm, 1.0);
+		}
+	}*/
+
+	FireTJM = true;
+}
+
+void Saturn::FirePitchControlMotor()
+{
+	if (th_pcm)
+	{
+		if (GetThrusterLevel(th_pcm) < 1.0)
+		{
+			SetThrusterLevel(th_pcm, 1.0);
+		}
+	}
+
+	FirePCM = true;
+}
+
+void Saturn::MoveTHC(bool dir)
+{
+	if (dir)
+	{
+		if (THCRotary.IsCounterClockwise())
+		{
+			//Do Nothing
+		}
+		else if (THCRotary.IsClockwise())
+		{
+			THCRotary.SwitchTo(1);
+		}
+		else
+		{
+			THCRotary.SwitchTo(0);
+		}
 	}
 	else
 	{
-		SetThrusterResource(th_att_rot[0], NULL);
-		SetThrusterResource(th_att_rot[1], NULL);
-		SetThrusterResource(th_att_rot[2], NULL);
-		SetThrusterResource(th_att_rot[3], NULL);
-		SetThrusterResource(th_att_rot[4], NULL);
-		SetThrusterResource(th_att_rot[5], NULL);
-		SetThrusterResource(th_att_rot[6], NULL);
-		SetThrusterResource(th_att_rot[7], NULL);
-		SetThrusterResource(th_att_rot[8], NULL);
-		SetThrusterResource(th_att_rot[9], NULL);
+		if (THCRotary.IsCounterClockwise())
+		{
+			THCRotary.SwitchTo(1);
+		}
+		else if (THCRotary.IsClockwise())
+		{
+			//Do Nothing
+		}
+		else
+		{
+			THCRotary.SwitchTo(2);
+		}
 	}
 }
 
@@ -4851,279 +4853,30 @@ void Saturn::LoadDefaultSounds()
 	soundlib.LoadSound(RCSSustainSound, RCSSUSTAIN_SOUND, INTERNAL_ONLY);
 	soundlib.LoadSound(HatchOpenSound, HATCHOPEN_SOUND, INTERNAL_ONLY);
 	soundlib.LoadSound(HatchCloseSound, HATCHCLOSE_SOUND, INTERNAL_ONLY);
+	soundlib.LoadSound(EngineS, MAIN_ENGINES_SOUND, INTERNAL_ONLY);
 
 	Sctdw.setFlags(SOUNDFLAG_1XONLY|SOUNDFLAG_COMMS);
 }
 
-void Saturn::SIVBBoiloff()
+void Saturn::StageSix(double simt){
+	UpdateMassAndCoG();
 
-{
-	if (Realism < 2)
-		return;
-
-	//
-	// The SIVB stage boils off a small amount of fuel while in orbit.
-	//
-	// For the time being we'll ignore any thrust created by the venting
-	// of this fuel.
-	//
-
-	double FuelMass = GetPropellantMass(ph_3rd) * 0.99998193;
-	SetPropellantMass(ph_3rd, FuelMass);
-}
-
-
-void Saturn::StageOrbitSIVB(double simt, double simdt)
-
-{
-	// We get here after orbit insertion util CSM/LV separation. The engine and ullage have both shut down.
-
-	//
-	// Attitude control
-	//
-
-	if (LVGuidanceSwitch.IsUp() && use_lvdc == false) {
-		if (ApolloNo == 7) {
-			if (MissionTime >= 10275) {
-				iu.HoldAttitude();
-				
-			} else if (MissionTime >= 9780) {
-				iu.SetLVLHAttitude(_V(cos(20. * RAD), -sin(20. * RAD), 0));
-
-			} else if (MissionTime >= SIVBCutoffTime + 20)	{
-				iu.SetLVLHAttitude(_V(1, 0, 0));
-			}
-		} else {
-			// In all other missions maintain LVLH attitude for now
-			// \todo Correct behaviour of the S-IVB 
-			
-		}
-	} else {
-		// Manual S-IVB control via CMC
-		SaturnTakeoverMode();
-	}
-
-	//
-	// Venting, see Apollo 7 Saturn IB Report, NTRS ID 19900067467
-	// \todo other missions?
-	//
-
-	if (ApolloNo == 7) {
-		if (MissionTime >= SIVBCutoffTime + 5773) {
-			if (GetThrusterLevel(th_main[0]) > 0) {
-				SetJ2ThrustLevel(0);
-				if (Realism) EnableDisableJ2(false);
-			}
-		} else if (MissionTime >= SIVBCutoffTime + 5052) {
-			if (GetThrusterLevel(th_main[0]) == 0) {
-				EnableDisableJ2(true);
-				SetJ2ThrustLevel(1);
-			}
-		}
-	}
-
-	//
-	// Enable random ATC chatter.
-	//
-
-	if (!UseATC)
-		soundlib.SoundOptionOnOff(PLAYRADIOATC, TRUE);
-
-	//
-	// Fuel boiloff every ten seconds.
-	//
-
-	if (MissionTime >= NextMissionEventTime) 
-	{
-		if (GetThrusterLevel(th_main[0]) < 0.5)
-			SIVBBoiloff();
-		NextMissionEventTime = MissionTime + 10.0;
-	}
-
-	//
-	// For unmanned launches, seperate the CSM on timer.
-	//
-
-	if (!Crewed && CSMSepSet && (MissionTime >= CSMSepTime - 20.))
-	{
-		SlowIfDesired();
-	}
-
-	if (!Crewed && CSMSepSet && (MissionTime >= CSMSepTime))
-	{
-		SlowIfDesired();
-		// Raise checklist event
-		eventControl.CSM_LV_SEPARATION = MissionTime;
-		CSMSepSet = false;
-	}
-
-	//
-	// For unmanned launches, seperate the payload on timer.
-	//
-
-	bool PayloadDeployed = false;
-
-	if (!Crewed && PayloadDeploySet && (MissionTime >= PayloadDeployTime - 20.))
-	{
-		SlowIfDesired();
-	}
-
-	if (!Crewed && PayloadDeploySet && (MissionTime >= PayloadDeployTime))
-	{
-		SlowIfDesired();
-		PayloadDeployed = true;
-		// Payload deploy
-		SeparateStage(CSM_LEM_STAGE);
-		SetStage(CSM_LEM_STAGE);
-	}
-
-	//
-	// CSM/LV separation
-	//
-
-	if (CSMLVPyros.Blown() || bAbort)
-	{
-		SeparateStage(CSM_LEM_STAGE);
-		SetStage(CSM_LEM_STAGE);
-
-		if (bAbort)
-		{
-			/// \todo SPS abort handling correct? Check also Saturn V & 1B SPS aborts
-			StartAbort();
-			bAbort = false;
-			autopilot = false;
-		}
-		else if (ApolloNo == 11)
-		{
-			//
-			// Apollo 11 seperation knocked out propellant valves for RCS Quad B.
-			//
-
-			if (Realism) {
-				SMQuadBRCS.GetPrimPropellantValve()->SetState(false);  
-				SMQuadBRCS.GetSecPropellantValve()->SetState(false);  
-			}
-		}
-	}
-
-	//
-	// If the payload was deployed, delete us. Note that this just means that the SLA panels have
-	// been blown off of the SIVB; the SIVB will have to do the actual payload deployment.
-	//
-	if (PayloadDeployed && hs4bM)
-	{
-		PayloadDeploySet = false;
-		oapiSetFocusObject(hs4bM);
-		oapiDeleteVessel(GetHandle(), hs4bM);
-	}
-
-	/* sprintf(oapiDebugString(), "StageOrbitSIVB SIVB thrust %.1f isp %.2f propellant %.1f", 
-		GetThrusterLevel(th_main[0]) * GetThrusterMax(th_main[0]), GetThrusterIsp(th_main[0]), GetPropellantMass(ph_3rd));
-	*/
-}
-
-void Saturn::SaturnTakeoverMode() {
-
-	// see GSOP 3.5
-
-	const double RATE_FINE = RAD*(0.001);
-	const double GAIN_FACTOR = 10.;
-
-	VECTOR3 PMI;
-	double Mass, Size, MaxThrust, Thrust;
-
-	VESSELSTATUS status;
-	GetStatus(status);
-	GetPMI(PMI); 
-	Mass = GetMass();
-	Size = GetSize();
-	MaxThrust = GetSaturnMaxThrust(ENGINE_ATTITUDE);
-
-	VECTOR3 lvl = _V(0, 0, 0);
-	VECTOR3 target = _V(0, 0, 0);
-
-	// Is S-IVB Takeover enabled (DAP setting)?
-	ChannelValue val12;
-	val12 = agc.GetInputChannel(012); 
-	if (val12[EnableSIVBTakeover]) { 
-		// roll
-		if (gdc.fdai_err_x > 40)
-			target.z = 0.5 * RAD;
-		if (gdc.fdai_err_x < -40)
-			target.z = -0.5 * RAD;
-		// pitch
-		if (gdc.fdai_err_y > 40)
-			target.x = -0.3 * RAD;
-		if (gdc.fdai_err_y < -40)
-			target.x = 0.3 * RAD;
-		// yaw
-		if (gdc.fdai_err_z > 40)
-			target.y = -0.3 * RAD;
-		if (gdc.fdai_err_z < -40)
-			target.y = 0.3 * RAD;
-	}
-	target = target - status.vrot;
-
-	// x axis
-	Thrust = GAIN_FACTOR * (Mass * PMI.x * target.x) / Size;
-	if (target.x > RATE_FINE) {
-		lvl.x = min((Thrust / MaxThrust), 1);
-	} else if (target.x < -RATE_FINE) {
-		lvl.x = max((Thrust / MaxThrust), -1);
-	} else {
-		lvl.x = 0;
-	}
-	// y axis
-	Thrust = GAIN_FACTOR * (Mass * PMI.y * target.y) / Size;
-	if (target.y > RATE_FINE) {
-		lvl.y = min((Thrust / MaxThrust), 1);
-	} else if (target.y < -RATE_FINE) {
-		lvl.y = max((Thrust / MaxThrust), -1);
-	} else {
-		lvl.y = 0;
-	}
-	// z axis
-	Thrust = GAIN_FACTOR * (Mass * PMI.z * target.z) / Size;
-	if (target.z > RATE_FINE) {
-		lvl.z = min((Thrust/MaxThrust), 1);
-	} else if (target.z < -RATE_FINE) {
-		lvl.z = max((Thrust/MaxThrust), -1);
-	} else {
-		lvl.z = 0;
-	}
-
-	SetSaturnAttitudeRotLevel(lvl);
-
-	// sprintf(oapiDebugString(), "Z rate %f target %f level %f", status.vrot.z * DEG, target.z * DEG, lvl.z);
-}
-
-void Saturn::StageSix(double simt)
-
-{
-	//
-	// Should we be turning off these lights here?
-	//
-
-	for (int i=0 ;i<6; i++)
-	{
-		LAUNCHIND[i]=false;
-	}
-
-	if (ApolloNo == 13) {
+	if (pMission->DoApollo13Failures()) {
 
 		//
 		// Play cryo-stir audio.
 		//
 
-		if (!CryoStir && MissionTime >= (APOLLO_13_EXPLOSION_TIME - 30))
+		if (!CryoStir && MissionTime >= (APOLLO_13_EXPLOSION_TIME - 120))
 		{
 			double TimeW = oapiGetTimeAcceleration ();
 			if (TimeW > 1){
 				oapiSetTimeAcceleration (1);
 			}
 
-			SApollo13.play(NOLOOP, 255);
+			SApollo13.play(NOLOOP);
 			CryoStir = true;
+
 		}
 
 		//
@@ -5140,24 +4893,53 @@ void Saturn::StageSix(double simt)
 				SApollo13.done();
 			}
 
-			SExploded.play(NOLOOP,255);
+			SExploded.play(NOLOOP);
 			SExploded.done();
 
-			MasterAlarm();
+			//MasterAlarm();  Main B Undervolt due to power transient at the explosion should trigger this alarm
 
 			//
-			// AGC restarted as the explosion occured.
+			// AGC restarted & lit PGNS light as the explosion occured.  Should be triggered by power transient and not agc.ForceRestart
 			//
 
-			agc.ForceRestart();
+			//agc.ForceRestart();
 
 			ApolloExploded = true;
+
+			h_Pipe *o2Rupture1 = (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1RUPTURE");
+			o2Rupture1->in->size = (float) (50.0 / LBH);	// Set O2 tank 1 leak size
+			o2Rupture1->flowMax = 100.0 / LBH;  //Set O2 tank 1 leak rate
+
+			h_Pipe *o2Rupture3 = (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2RUPTURE");
+			o2Rupture3->in->size = (float) (900.0 / LBH);	// Set O2 tank 2 leak size
+			o2Rupture3->flowMax = 54000.0 / LBH;  //Set O2 tank 2 leak rate
+
+			h_Valve *leakValve1 = (h_Valve *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK1:LEAK");
+			leakValve1->Open();  //Start O2 tank 1 leak
+
+			h_Valve *leakValve2 = (h_Valve *)Panelsdk.GetPointerByString("HYDRAULIC:O2TANK2:LEAK");
+			leakValve2->Open();  //Start O2 tank 2 leak
+
+			h_Valve *o2react1 = (h_Valve *)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL1MANIFOLD:IN");
+			o2react1->Close();  //Close FC1 O2 reactant valve
+
+			h_Valve *o2react3 = (h_Valve *)Panelsdk.GetPointerByString("HYDRAULIC:O2FUELCELL3MANIFOLD:IN");
+			o2react3->Close();  //Close FC3 O2 reactant valve
+
+			SMQuadBRCS.GetHeliumValve1()->SetState(false);
+			SMQuadDRCS.GetHeliumValve1()->SetState(false);
+
+			SMQuadBRCS.GetHeliumValve2()->SetState(false);
+
+			SMQuadARCS.GetSecPropellantValve()->SetState(false);
+			SMQuadCRCS.GetSecPropellantValve()->SetState(false);
+				
 
 			//
 			// Update the mesh.
 			//
 
-			SetCSMStage();
+			SetCSMStage(_V(0, 0, 0));
 
 			//
 			// Blow off Panel 4.
@@ -5191,13 +4973,7 @@ void Saturn::StageSix(double simt)
 
 			oapiCreateVessel(VName,"ProjectApollo/SM-Panel4",vs1);
 
-			//
-			// This is actually wrong because it will give us an
-			// artificially low mass for the CSM. We should just disable
-			// the engines.
-			//
 
-			SetPropellantMass(ph_sps,0);
 		}
 
 		//
@@ -5211,277 +4987,21 @@ void Saturn::StageSix(double simt)
 				SExploded.done();
 			}
 
-			SKranz.play(NOLOOP, 150);
+			SKranz.play(NOLOOP, 150.0 / 255.0);
 			SKranz.done();
 
 			KranzPlayed = true;
 		}
 
 		if (ApolloExploded && ph_o2_vent) {
-			TankQuantities t;
-			GetTankQuantities(t);
+			
+			double O2Tank1Mass = O2Tanks[0]->mass/1E3;
 
-			SetThrusterLevel(th_o2_vent, t.O2Tank1Quantity + 0.1);
-			SetO2TankQuantities(GetPropellantMass(ph_o2_vent) / 2.0);
+			SetThrusterLevel(th_o2_vent, O2Tank1Mass/145.1495584);
+
+			SetPropellantMass(ph_o2_vent, O2Tank1Mass);
 		}
 	}
-
-	//
-	// Handle automation of unmanned launches.
-	//
-
-	if (!Crewed) {
-		switch (StageState)
-		{
-		case 0:
-			if (CSMBurn) {
-				NextMissionEventTime = CSMBurnStart - 300.0;
-				StageState++;
-			} else {
-				StageState = 10;
-			}
-			break;
-
-		case 1:
-			if (MissionTime >= NextMissionEventTime) {
-				ActivateCSMRCS();
-				StageState++;
-			}
-			break;
-
-		case 2:
-			SlowIfDesired();
-			ActivateNavmode(NAVMODE_PROGRADE);
-			NextMissionEventTime = CSMBurnStart;
-			StageState++;
-			break;
-
-		case 3:
-			if (MissionTime >= NextMissionEventTime) {
-				SlowIfDesired();
-				SPSEngine.EnforceBurn(true);
-				NextMissionEventTime = MissionTime + 0.25;
-				StageState++;
-			}
-			break;
-
-		case 4:
-			if (MissionTime >= NextMissionEventTime) {
-				OBJHANDLE hPlanet = GetGravityRef();
-				double prad = oapiGetSize(hPlanet);
-				double ap;
-				GetApDist(ap);
-
-				ActivateNavmode(NAVMODE_PROGRADE);
-				SPSEngine.EnforceBurn(true);
-
-				NextMissionEventTime = MissionTime + 0.25;
-
-				//
-				// Burn until the orbit is about right or we're out of fuel.
-				//
-
-				if ((ap >= (prad + (CSMApogee * 1000.0))) || (actualFUEL <= 0.1)) {
-					StageState++;
-					DeactivateNavmode(NAVMODE_PROGRADE);
-					DeactivateCSMRCS();
-					SPSEngine.EnforceBurn(false);
-					NextMissionEventTime = MissionTime + CalculateApogeeTime() - 800;
-					StageState++;
-				}
-			}
-			break;
-
-		//
-		// Get a more accurate apogee time.
-		//
-
-		case 5:
-			if (MissionTime >= NextMissionEventTime) {
-				NextMissionEventTime = MissionTime + CalculateApogeeTime() - 100;
-				StageState++;
-			}
-			break;
-
-		case 6:
-			if (MissionTime >= NextMissionEventTime) {
-				SlowIfDesired();
-				ActivateCSMRCS();
-				ActivateNavmode(NAVMODE_RETROGRADE);
-				NextMissionEventTime = MissionTime + CalculateApogeeTime() - 15;
-				StageState++;
-			}
-			break;
-
-		case 7:
-			if (MissionTime >= NextMissionEventTime) {
-				SlowIfDesired();
-
-				OBJHANDLE hPlanet = GetGravityRef();
-				double prad = oapiGetSize(hPlanet);
-				double pe;
-				GetPeDist(pe);
-
-				SPSEngine.EnforceBurn(true);
-				ActivateNavmode(NAVMODE_RETROGRADE);
-
-				NextMissionEventTime = MissionTime + 0.25;
-
-				if ((pe <= (prad + (CSMPerigee * 1000.0))) || (actualFUEL <= 0.1)) {
-					StageState++;
-					ActivateNavmode(NAVMODE_PROGRADE);
-					SPSEngine.EnforceBurn(false);
-					CSMBurn = false;
-					NextMissionEventTime = MissionTime + 500.0;
-					StageState++;
-				}
-			}
-			break;
-
-		case 8:
-			if (MissionTime >= NextMissionEventTime) {
-				DeactivateNavmode(NAVMODE_PROGRADE);
-				ActivateNavmode(NAVMODE_KILLROT);
-				NextMissionEventTime = MissionTime + 100.0;
-				StageState++;
-			}
-			break;
-
-		case 9:
-			if (MissionTime >= NextMissionEventTime) {
-				DeactivateNavmode(NAVMODE_PROGRADE);
-				DeactivateNavmode(NAVMODE_KILLROT);
-				DeactivateCSMRCS();
-				StageState++;
-			}
-			break;
-
-		//
-		// Final acceleration burn prior to entry.
-		//
-
-		case 10:
-			if (CSMAccelSet) {
-				NextMissionEventTime = CSMAccelTime - 180;
-				StageState++;
-			} else {
-				StageState = 16;
-			}
-			break;
-
-		case 11:
-			if (MissionTime >= NextMissionEventTime) {
-				SlowIfDesired();
-				ActivateCSMRCS();
-				ActivateNavmode(NAVMODE_PROGRADE);
-				NextMissionEventTime = CSMAccelTime;
-				StageState++;
-			}
-			break;
-
-		/// \todo What we really need to do here is ensure that we stay pitched down at the appropriate
-		/// level relative to the local horizon. Currently this code will leave us with a perigee
-		/// that's way too high, so disable it for now.
-
-		case 12:
-			if (MissionTime >= NextMissionEventTime) {
-				// SlowIfDesired();
-				// SPSEngine.EnforceBurn(true);
-				ActivateNavmode(NAVMODE_PROGRADE);
-				NextMissionEventTime = CSMAccelEnd;
-				StageState++;
-			}
-			break;
-
-		case 13:
-			if (MissionTime >= NextMissionEventTime) {
-				ActivateNavmode(NAVMODE_PROGRADE);
-				SPSEngine.EnforceBurn(false);
-				CSMAccelSet = false;
-				NextMissionEventTime = MissionTime + 10.0;
-				StageState++;
-			}
-			break;
-
-		case 14:
-			if (MissionTime >= NextMissionEventTime) {
-				ActivateNavmode(NAVMODE_KILLROT);
-				NextMissionEventTime = MissionTime + 10.0;
-				StageState++;
-			}
-			break;
-
-		case 15:
-			if (MissionTime >= NextMissionEventTime) {
-				DeactivateNavmode(NAVMODE_PROGRADE);
-				DeactivateNavmode(NAVMODE_KILLROT);
-				DeactivateCSMRCS();
-				StageState++;
-			}
-			break;
-
-		//
-		// CM/SM separation
-		//
-
-		case 16:
-			if (CMSepSet) {
-				NextMissionEventTime = CMSepTime - 10;
-				StageState++;
-			}
-			break;
-
-		case 17:
-			if (MissionTime >= NextMissionEventTime) {
-				SlowIfDesired();
-				NextMissionEventTime = CMSepTime;
-				StageState++;
-			}
-			break;
-
-		case 18:
-			if (MissionTime >= NextMissionEventTime) {
-				SlowIfDesired();
-				// Raise checklist event
-				eventControl.CM_SM_SEPARATION = MissionTime;
-				StageState++;
-			}
-			break;
-		}
-	}
-
-	//
-	// CM/SM separation pyros
-	//
-
-	if (CMSMPyros.Blown())
-	{
-		SeparateStage(CM_STAGE);
-		SetStage(CM_STAGE);
-	}
-}
-
-void Saturn::StartAbort()
-
-{
-	//
-	// Event timer resets to zero on abort.
-	//
-
-	EventTimerDisplay.Reset();
-	EventTimerDisplay.SetRunning(true);
-	EventTimerDisplay.SetEnabled(true);
-
-	//
-	// Fire the LET.
-	//
-
-	if (thg_let)
-		SetThrusterGroupLevel (thg_let, 1.0);
-
-	ABORT_IND = true;
-
-	ClearEngineIndicators();
 }
 
 void Saturn::SlowIfDesired()
@@ -5490,326 +5010,6 @@ void Saturn::SlowIfDesired()
 	if (AutoSlow && (oapiGetTimeAcceleration() > 1.0)) {
 		oapiSetTimeAcceleration(1.0);
 	}
-}
-
-//
-// Allows Launch Vehicle Quantities to be accessed outside of class
-//
-void Saturn::GetLVTankQuantities(LVTankQuantities &LVq)
-{
-	if (SaturnType == SAT_SATURN1B) {
-
-		//
-		// Clear to defaults, for the Saturn 1B SIC and SII quantities are the same,
-		// SIVB fuel mass is SII_FuelMass!
-		//
-
-		LVq.SICQuantity = 0.0;  //current quantities
-		LVq.SIIQuantity = 0.0;
-		LVq.SIVBOxQuantity = 0.0;
-		LVq.SIVBFuelQuantity = 0.0;
-		LVq.SICFuelMass = SI_FuelMass;  //Initial amounts
-		LVq.SIIFuelMass = SI_FuelMass;
-		LVq.S4BOxMass = SII_FuelMass;
-		LVq.S4BFuelMass = SII_FuelMass;
-		
-		//
-		// No tanks if we've seperated from the different stages of LV
-		//
-
-		if (stage >= CSM_LEM_STAGE) {
-			return;
-		}
-		else if (stage >= LAUNCH_STAGE_TWO) {
-			if (!ph_3rd) {
-				return;
-			}
-			else if (ph_3rd) {
-				//Someday we'll need to simulate SIVB Ox and Fuel Tanks seperately for true Guage support for now it's just done with an correction value that roughly equates to 94% fuel burned for 100% ox burned
-				LVq.SIVBOxQuantity = GetPropellantMass(ph_3rd);  
-				LVq.SIVBFuelQuantity = (GetPropellantMass(ph_3rd) + ((.0638 * SII_FuelMass) * (1 - (GetPropellantMass(ph_3rd) / SII_FuelMass))));
-				return;
-			}
-		}
-		else if (stage >= LAUNCH_STAGE_ONE) {
-			LVq.SIVBOxQuantity = SII_FuelMass;
-			LVq.SIVBFuelQuantity = SII_FuelMass;
-			if (!ph_1st) {
-				return;
-			}
-			else if (ph_1st) {
-				LVq.SICQuantity = GetPropellantMass(ph_1st);
-				LVq.SIIQuantity = GetPropellantMass(ph_1st);
-				return;
-			}
-		}
-		else {
-			LVq.SICQuantity = SI_FuelMass;
-			LVq.SIIQuantity = SI_FuelMass;
-			LVq.SIVBOxQuantity = SII_FuelMass;
-			LVq.SIVBFuelQuantity = SII_FuelMass;
-			return;
-		}
-
-	} else {
-
-		//
-		// Clear to defaults.
-		//
-		LVq.SICQuantity = 0.0;  //current quantities
-		LVq.SIIQuantity = 0.0;
-		LVq.SIVBOxQuantity = 0.0;
-		LVq.SIVBFuelQuantity = 0.0;
-		LVq.SICFuelMass = SI_FuelMass;  //Initial amounts
-		LVq.SIIFuelMass = SII_FuelMass;
-		LVq.S4BOxMass = S4B_FuelMass;
-		LVq.S4BFuelMass = S4B_FuelMass;
-
-		
-		//
-		// No tanks if we've seperated from the different stages of LV
-		//
-
-		if (stage >= CSM_LEM_STAGE) {
-			return;
-		}
-		else if (stage >= LAUNCH_STAGE_SIVB) {
-			if (!ph_3rd){
-				return;
-			}
-			else if (ph_3rd) {
-				//Someday we'll need to simulate SIVB Ox and Fuel Tanks seperately for true Guage support for now it's just done with an correction value that roughly equates to 94% fuel burned for 100% ox burned
-				LVq.SIVBOxQuantity = GetPropellantMass(ph_3rd);  
-				LVq.SIVBFuelQuantity = (GetPropellantMass(ph_3rd) + ((.0638 * S4B_FuelMass) * (1 - (GetPropellantMass(ph_3rd) / S4B_FuelMass))));
-				return;
-			}
-		}
-		else if (stage >= LAUNCH_STAGE_TWO) {
-			LVq.SIVBOxQuantity = S4B_FuelMass;
-			LVq.SIVBFuelQuantity = S4B_FuelMass;
-			if (!ph_2nd) {
-				return;
-			}
-			else if (ph_2nd) {
-				LVq.SIIQuantity = GetPropellantMass(ph_2nd);
-				return;
-			}
-		}
-		else if (stage >= LAUNCH_STAGE_ONE) {
-			LVq.SIVBOxQuantity = S4B_FuelMass;
-			LVq.SIVBFuelQuantity = S4B_FuelMass;
-			LVq.SIIQuantity = SII_FuelMass;
-			if (!ph_1st) {
-				return;
-			}
-			else if (ph_1st) {
-				LVq.SICQuantity = GetPropellantMass(ph_1st);
-				return;
-			}
-		}
-		else {
-			LVq.SICQuantity = SI_FuelMass;
-			LVq.SIIQuantity = SII_FuelMass;
-			LVq.SIVBOxQuantity = S4B_FuelMass;
-			LVq.SIVBFuelQuantity = S4B_FuelMass;
-			return;
-		}
-	}
-}
-
-//
-// Get the J2 ISP from the mixture ratio and calculate the thrust adjustment.
-//
-
-#define MR_STATS 5
-
-static double MixtureRatios[MR_STATS] = {6.0, 5.5, 5.0, 4.3, 4.0 };
-//static double MRISP[MR_STATS] = { 416*G, 418*G, 421*G, 427*G, 432*G };
-static double MRISP[MR_STATS] = { 421.4 * G, 423.4 * G, 426.5 * G, 432.6 * G, 437.6 * G };
-static double MRThrust[MR_STATS] = { 1.1, 1.0, .898, .7391, .7 };
-
-double Saturn::GetJ2ISP(double ratio)
-
-{
-	double isp = 421*G;
-
-	// From Usenet:
-	// It had roughly three stops. 178,000 lbs at 425s Isp and an O/F of 4.5,
-	// 207,000 lbs at 421s Isp and an O/F of 5.0, and 230,500 lbs at 418s Isp
-	// and an O/F of 5.5.
-
-	for (int i = 0; i < MR_STATS; i++) {
-		if (ratio >= MixtureRatios[i]) {
-			double delta = (ratio - MixtureRatios[i]) / (MixtureRatios[i - 1] - MixtureRatios[i]);
-
-			isp = MRISP[i] + ((MRISP[i - 1] - MRISP[i]) * delta);
-			ThrustAdjust = MRThrust[i] + ((MRThrust[i - 1] - MRThrust[i]) * delta);
-
-			return isp;
-		}
-	}
-
-	return isp;
-}
-
-//
-// Set up random failures if required.
-//
-
-void Saturn::SetRandomFailures()
-
-{
-	//
-	// I'm not sure how reliable the random number generator is. We may want to get a
-	// number from 0-1000 and then see if that's less than some threshold, rather than
-	// checking for the bottom bits being zero.
-	//
-
-	//
-	// Set up launch failures.
-	//
-
-	if (!LaunchFail.Init)
-	{
-		LaunchFail.Init = 1;
-		if (!(random() & 15))
-		{
-			LaunchFail.EarlySICenterCutoff = 1;
-			FirstStageCentreShutdownTime = 20.0 + ((double) (random() & 1023) / 10.0);
-		}
-		if (!(random() & 15))
-		{
-			LaunchFail.EarlySIICenterCutoff = 1;
-			SecondStageCentreShutdownTime = 200.0 + ((double) (random() & 2047) / 10.0);
-		}
-		if (!(random() & 127))
-		{
-			LaunchFail.LETAutoJetFail = 1;
-		}
-		if (!(random() & 63))
-		{
-			LaunchFail.SIIAutoSepFail = 1;
-		}
-		if (!(random() & 255))
-		{
-			LaunchFail.LESJetMotorFail = 1;
-		}
-	}
-
-	//
-	// Set up landing failures.
-	//
-
-	if (!LandFail.Init)
-	{
-		LandFail.Init = 1;
-		if (!(random() & 127))
-		{
-			LandFail.CoverFail = 1;
-		}
-		if (!(random() & 127))
-		{
-			LandFail.DrogueFail = 1;
-		}
-		if (!(random() & 127)) 
-		{
-			LandFail.MainFail = 1;
-		}
-	}
-
-	//
-	// Set up switch failures.
-	//
-
-	if (!SwitchFail.Init)
-	{
-		SwitchFail.Init = 1;
-		if (!(random() & 127))
-		{
-			SwitchFail.TowerJett1Fail = 1;
-		}
-		else if (!(random() & 127))
-		{
-			SwitchFail.TowerJett2Fail = 1;
-		}
-		if (!(random() & 127))
-		{
-			SwitchFail.SMJett1Fail = 1;
-		}
-		else if (!(random() & 127))
-		{
-			SwitchFail.SMJett2Fail = 1;
-		}
-
-		//
-		// Random CWS light failures.
-		//
-		if (!(random() & 15)) 
-		{
-			int i, n = (random() & 7) + 1;
-
-			for (i = 0; i < n; i++)
-			{
-				cws.FailLight(random() & 63, true);
-			}
-		}
-	}
-
-}
-
-void Saturn::SetJ2ThrustLevel(double thrust)
-
-{
-	if (stage != STAGE_ORBIT_SIVB || !th_main[0])
-		return;
-
-	SetThrusterLevel(th_main[0], thrust);
-}
-
-void Saturn::EnableDisableJ2(bool Enable)
-
-{
-	if (stage != STAGE_ORBIT_SIVB || !th_main[0] || !ph_3rd)
-		return;
-
-	if (Enable)
-	{
-		SetThrusterResource(th_main[0], ph_3rd);
-	}
-	else
-	{
-		SetThrusterResource(th_main[0], NULL);
-	}
-}
-
-double Saturn::GetJ2ThrustLevel()
-
-{
-	if (stage != STAGE_ORBIT_SIVB || !th_main[0])
-		return 0.0;
-
-	return GetThrusterLevel(th_main[0]);
-}
-
-void Saturn::SetAPSThrustLevel(double thrust)
-
-{
-	if (stage != STAGE_ORBIT_SIVB || !thg_aps)
-		return;
-
-	SetThrusterGroupLevel(thg_aps, thrust);
-}
-
-double Saturn::GetSIVbPropellantMass()
-
-{
-	if (stage > STAGE_ORBIT_SIVB)
-		return 0.0;
-
-	if (stage < LAUNCH_STAGE_SIVB)
-		return S4B_FuelMass;
-
-	return GetPropellantMass(ph_3rd);
 }
 
 void Saturn::SetSIVbPropellantMass(double mass)
@@ -5827,124 +5027,230 @@ void Saturn::SetSIVbPropellantMass(double mass)
 	SetPropellantMass(ph_3rd, mass);
 }
 
-int Saturn::GetTLIEnableSwitchState()
+bool Saturn::GetTLIInhibitSignal()
 
 {
-	return TLIEnableSwitch.GetState();
+	return TLIEnableSwitch.GetState() == TOGGLESWITCH_DOWN;
 }
 
-int Saturn::GetSIISIVbSepSwitchState()
+bool Saturn::GetIUUPTLMAccept()
 
 {
-	return SIISIVBSepSwitch.GetState();
+	return IUUplinkSwitch.GetState() == TOGGLESWITCH_UP;
 }
 
-void Saturn::PlayCountSound(bool StartStop)
+bool Saturn::GetSIISIVbDirectStagingSignal()
 
 {
-	if (StartStop)
+	return SIISIVBSepSwitch.GetState() == TOGGLESWITCH_UP;
+}
+
+int Saturn::GetLVRateAutoSwitchState()
+
+{
+	return LVRateAutoSwitch.GetState();
+}
+
+int Saturn::GetTwoEngineOutAutoSwitchState()
+
+{
+	return TwoEngineOutAutoSwitch.GetState();
+}
+
+bool Saturn::GetBECOSignal(bool IsSysA)
+{
+	if (IsSysA) return secs.MESCA.BECO();
+
+	return secs.MESCB.BECO();
+}
+
+bool Saturn::IsEDSBusPowered(int eds)
+{
+	if (EDSPowerSwitch.IsUp())
 	{
-		Scount.play(NOLOOP,245);
+		if (eds == 1)
+		{
+			return EDS1BatACircuitBraker.IsPowered();
+		}
+		else if (eds == 2)
+		{
+			return EDS2BatCCircuitBraker.IsPowered();
+		}
+		else if (eds == 3)
+		{
+			return EDS3BatBCircuitBraker.IsPowered();
+		}
 	}
-	else
+
+	return false;
+}
+
+int Saturn::GetAGCAttitudeError(int axis)
+{
+	if (axis == 0)
 	{
-		Scount.stop();
+		return gdc.fdai_err_x;
 	}
-}
-
-void Saturn::PlaySecoSound(bool StartStop)
-
-{
-}
-
-void Saturn::PlaySepsSound(bool StartStop)
-
-{
-	if (StartStop)
+	else if (axis == 1)
 	{
-		SepS.play(LOOP, 130);
+		return gdc.fdai_err_y;
 	}
-	else
+	else if (axis == 2)
 	{
-		SepS.stop();
+		return gdc.fdai_err_z;
 	}
+
+	return 0;
 }
 
-void Saturn::PlayTLISound(bool StartStop)
-
+void Saturn::GetSIIThrustOK(bool *ok)
 {
-}
-
-void Saturn::PlayTLIStartSound(bool StartStop)
-
-{
-}
-
-//
-// Most of this calculation code is lifted from the Soyuz guidance MFD.
-//
-
-extern double AbsOfVector(const VECTOR3 &Vec);
-
-double Saturn::CalculateApogeeTime()
-
-{
-	OBJHANDLE hSetGbody;
-	double GbodyMass, GbodySize;
-	double p, v, R, RDotV, Mu_Planet, J2000, E, Me, T, tsp;
-	double TtPeri, TtApo;
-	double OrbitApo;
-	VECTOR3 RelPosition, RelVelocity;
-	ELEMENTS Elements;
-
-	// Planet parameters
-	hSetGbody = GetApDist(OrbitApo);
-	GbodyMass = oapiGetMass(hSetGbody);
-	GbodySize = oapiGetSize(hSetGbody) / 1000.;
-	Mu_Planet = GK * GbodyMass;
-
-	// Get eccentricity and orbital radius
-	GetElements(Elements, J2000);
-	GetRelativePos(hSetGbody, RelPosition);
-	GetRelativeVel(hSetGbody, RelVelocity);
-
-	R = AbsOfVector(RelPosition) / 1000.;
-
-	// Calculate semi-latus rectum and true anomaly
-	p = Elements.a / 1000. * (1. - Elements.e * Elements.e);
-	v = acos((1. / Elements.e) * (p / R - 1.));
-
-	RDotV = dotp(RelVelocity, RelPosition);
-	if (RDotV < 0)
+	for (int i = 0;i < 5;i++)
 	{
-		v = 2. * PI - v;
+		ok[i] = false;
 	}
+}
 
-	// Determine the time since periapsis
-	//   - Eccentric anomaly
-	E = 2. * atan(sqrt((1. - Elements.e) / (1. + Elements.e)) * tan(v / 2.));
-	//   - Mean anomaly
-	Me = E - Elements.e * sin(E);
-	//   - Period of orbit
-	T = 2. * PI * sqrt((Elements.a * Elements.a * Elements.a / 1e9) / Mu_Planet);
+bool Saturn::GetSIVBThrustOK()
+{
+	if (stage != LAUNCH_STAGE_SIVB && stage != STAGE_ORBIT_SIVB) return false;
 
-	// Time since periapsis is
-	tsp = Me / (2.* PI) * T;
+	return sivb->GetThrustOK();
+}
 
-	// Time to next periapsis & apoapsis
-	TtPeri = T - tsp;
-	if (RDotV < 0) {
-		TtPeri = -1. * tsp;
+double Saturn::GetFirstStageThrust()
+{
+	if (stage > PRELAUNCH_STAGE) return 0.0;
+
+	return THRUST_FIRST_VAC;
+}
+
+double Saturn::GetSIVBFuelTankPressurePSI()
+{
+	if (sivb && stage < CSM_LEM_STAGE)
+		return sivb->GetLH2TankUllagePressurePSI();
+
+	return 0.0;
+}
+
+double Saturn::GetSIVBLOXTankPressurePSI()
+{
+	if (sivb && stage < CSM_LEM_STAGE)
+		return sivb->GetLOXTankUllagePressurePSI();
+
+	return 0.0;
+}
+
+bool Saturn::GetSIIPropellantDepletionEngineCutoff()
+{
+	return false;
+}
+
+bool Saturn::GetSIBLowLevelSensorsDry()
+{
+	return false;
+}
+
+void Saturn::SetSIVBThrusterDir(double yaw, double pitch)
+{
+	if (stage != LAUNCH_STAGE_SIVB && stage != STAGE_ORBIT_SIVB) return;
+
+	sivb->SetThrusterDir(yaw, pitch);
+}
+
+void Saturn::SIVBEDSCutoff(bool cut)
+{
+	if (stage != LAUNCH_STAGE_SIVB && stage != STAGE_ORBIT_SIVB) return;
+
+	sivb->EDSEngineCutoff(cut);
+}
+
+bool Saturn::GetQBallPower()
+{
+	return iuCommandConnector.GetQBallPower();
+}
+
+bool Saturn::GetQBallSimulateCmd()
+{
+	return iuCommandConnector.GetQBallSimulateCmd();
+}
+
+void Saturn::SetAPSAttitudeEngine(int n, bool on)
+{
+	if (n < 0 || n > 5) return;
+	if (stage != LAUNCH_STAGE_SIVB && stage != STAGE_ORBIT_SIVB) return;
+
+	sivb->SetAPSAttitudeEngine(n, on);
+}
+
+bool Saturn::GetCMCSIVBTakeover()
+{
+	if (LVGuidanceSwitch.GetState() == THREEPOSSWITCH_DOWN && agc.GetInputChannelBit(012, EnableSIVBTakeover))
+		return true;
+
+	return false;
+}
+
+bool Saturn::GetCMCSIVBIgnitionSequenceStart()
+{
+	if (LVGuidanceSwitch.GetState() == THREEPOSSWITCH_DOWN && agc.GetInputChannelBit(012, SIVBIgnitionSequenceStart))
+		return true;
+
+	return false;
+}
+
+bool Saturn::GetCMCSIVBCutoff()
+{
+	if (LVGuidanceSwitch.GetState() == THREEPOSSWITCH_DOWN && agc.GetInputChannelBit(012, SIVBCutoff))
+		return true;
+
+	return false;
+}
+
+void Saturn::ConnectTunnelToCabinVent()
+{
+	h_Pipe *pipe = (h_Pipe *)Panelsdk.GetPointerByString("HYDRAULIC:CSMTUNNELUNDOCKED");
+	h_Vent *vent = (h_Vent *)Panelsdk.GetPointerByString("HYDRAULIC:CABINVENT");
+
+	pipe->out = &vent->IN_valve;
+}
+
+h_Pipe* Saturn::GetCSMO2Hose()
+{
+	return (h_Pipe*)Panelsdk.GetPointerByString("HYDRAULIC:CSMTOLMO2HOSE");
+}
+
+void Saturn::ConnectCSMO2Hose()
+{
+	if (ForwardHatch.IsOpen())
+	{
+		lemECSConnector.ConnectCSMO2Hose();
 	}
+}
 
-	if (TtPeri > (T / 2.)) {
-		TtApo = fabs((T / 2.) - TtPeri);
-	}
-	else {
-		TtApo = fabs(TtPeri + (T / 2.));
-	}
+bool Saturn::GetLMDesBatLVOn()
+{
+	return LMPowerSwitch.IsDown() && MnbLMPWR2CircuitBraker.IsPowered();
+}
 
-	return TtApo;
+bool Saturn::GetLMDesBatLVHVOffA()
+{
+	return LMPowerSwitch.IsUp() && MnbLMPWR1CircuitBraker.IsPowered();
+}
+
+bool Saturn::GetLMDesBatLVHVOffB()
+{
+	return LMPowerSwitch.IsUp() && MnbLMPWR2CircuitBraker.IsPowered();
+}
+
+void Saturn::SetContrailLevel(double level)
+{
+	contrailLevel = level;
+}
+
+void Saturn::SIVBSwitchSelector(int channel)
+{
+	sivb->SwitchSelector(channel);
 }
 
 // Get checklist controller pointer
@@ -5962,6 +5268,128 @@ void Saturn::TLI_Ended()
 	eventControl.TLI_DONE = MissionTime;
 }
 
+void Saturn::VHFRangingReturnSignal() //DELETE ME WHEN YOU ADD THE CONNECTOR
+{
+	if (pMission->CSMHasVHFRanging()) vhfranging.RangingReturnSignal();
+}
+
+void Saturn::StartSeparationPyros()
+{
+	payloadCommandConnector.StartSeparationPyros();
+}
+
+void Saturn::UpdateMassAndCoG()
+{
+	CurrentFuelWeight = 0;
+	if (ph_sps != NULL) { CurrentFuelWeight += GetPropellantMass(ph_sps); }
+	if ((LastFuelWeight - CurrentFuelWeight) > 100.0)
+	{
+		// Update physical parameters
+		VECTOR3 pmi, CoG;
+		CalculatePMIandCOG(pmi, CoG);
+		// Use SetPMI, ShiftCG, etc.
+		VECTOR3 CoGShift = CoG - currentCoG;
+		ShiftCG(CoGShift);
+		SetPMI(pmi);
+		currentCoG = CoG;
+
+		//Touchdown Points
+		ConfigTouchdownPoints();
+
+		//Particle streams
+		SetWaterDumpParticleStreams(currentCoG + _V(0, 0, 32.3));
+		
+		//lights
+		SpotLight->UpdatePosition(CoGShift);
+		RndzLight->UpdatePosition(CoGShift);
+		EVALight->UpdatePosition(CoGShift);
+
+		//Running Lights
+		for (int i = 0;i < 8;i++)
+		{
+			runningLightsPos[i] -= CoGShift;
+		}
+
+		// All done!
+		LastFuelWeight = CurrentFuelWeight;
+
+		//char Buffer[128];
+		//sprintf(Buffer, "New CG: %lf %lf %lf", currentCoG.x, currentCoG.y, currentCoG.z);
+		//oapiWriteLog(Buffer);
+		//sprintf(Buffer, "New PMI: %lf %lf %lf", pmi.x, pmi.y, pmi.z);
+		//oapiWriteLog(Buffer);
+	}
+}
+
+void Saturn::CalculatePMIandCOG(VECTOR3 &PMI, VECTOR3 &COG)
+{
+	//Empty SM including SM RCS prop and SPS residuals (and SLA ring?)
+	static const double MSM = SM_EmptyMass / 0.453597;// 10675.0;
+	const VECTOR3 CGSM = pMission->GetCGOfEmptySM();
+	//CM including CM RCS
+	const double MCM = (CM_EmptyMass + 2.0*55.5) / 0.453597;
+	static const VECTOR3 CGCM = _V(1041.7, -0.4, 5.6); // Apollo 9 - Contingency Deorbit Abort Plan, End of Mission
+	//Sump tank capacity
+	static const double MSUMP = 23068.1; //22300.0;
+	//Full SM RCS mass
+	static const double MRCINIT = 1344.82;
+	//CG of SM RCS
+	static const VECTOR3 CGRCS = _V(941.8, 0, 0);
+
+	double propmass = CurrentFuelWeight / 0.453597;
+
+	double mass, sumpm, storem, oxstorem, fuelstorem, oxsumpm, fuelsumpm;
+	
+	mass = propmass + MRCINIT + MCM + MSM;
+
+	if (propmass > MSUMP)
+	{
+		sumpm = MSUMP;
+		storem = propmass - MSUMP;
+	}
+	else
+	{
+		sumpm = propmass;
+		storem = 0;
+	}
+
+	oxstorem = storem * 1.6 / (1.0 + 1.6);
+	fuelstorem = storem * 1.0 / (1.0 + 1.6);
+	oxsumpm = sumpm * 1.6 / (1.0 + 1.6);
+	fuelsumpm = sumpm * 1.0 / (1.0 + 1.6);
+
+	static const double oxid_store_tank_param[3] = { -8.385141e-9, 0.0061750118, 838.7809363 };
+	static const double fuel_store_tank_param[3] = { -2.144163e-8, 0.0098738581, 838.7809363 };
+	static const double oxid_sump_tank_param[3] = { -2.599892e-9, 0.0047770151, 839.7803146 };
+	static const double fuel_sump_tank_param[3] = { -6.63916e-9, 0.0076383695, 839.7803146 };
+
+	double cgx;
+
+	cgx = oxid_store_tank_param[0] * pow(oxstorem, 2) + oxid_store_tank_param[1] * oxstorem + oxid_store_tank_param[2];
+	VECTOR3 ox_store_CG = _V(cgx, 14.8, 47.8);
+
+	cgx = fuel_store_tank_param[0] * pow(oxstorem, 2) + fuel_store_tank_param[1] * fuelstorem + fuel_store_tank_param[2];
+	VECTOR3 fuel_store_CG = _V(cgx, -14.8, -47.8);
+
+	cgx = oxid_sump_tank_param[0] * pow(oxsumpm, 2) + oxid_sump_tank_param[1] * oxsumpm + oxid_sump_tank_param[2];
+	VECTOR3 ox_sump_CG = _V(cgx, 48.3, 6.6);
+
+	cgx = fuel_sump_tank_param[0] * pow(fuelsumpm, 2) + fuel_sump_tank_param[1] * fuelsumpm + fuel_sump_tank_param[2];
+	VECTOR3 fuel_sump_CG = _V(cgx, -48.3, -6.6);
+
+	COG = (CGCM*MCM + CGSM * MSM + ox_store_CG * oxstorem + ox_sump_CG * oxsumpm + fuel_store_CG * fuelstorem + fuel_sump_CG * fuelsumpm + CGRCS*MRCINIT) / mass;
+	//sprintf(oapiDebugString(), "%lf %lf %lf %lf", propmass, COG.x, COG.y, COG.z);
+	COG = COG * 0.0254;
+
+	//Convert to Orbiter
+	COG = _V(COG.y, -COG.z, COG.x - 24.538);
+
+	//PMI
+	//Empirical data from CSM-109, Spacecraft Operational Data Book Volume III
+	PMI.x = -4.372105e-5*propmass + 5.318744779;
+	PMI.y = -4.190526e-5*propmass + 5.371149095;
+	PMI.z = -1.626316e-6*propmass + 1.661697874;
+}
 
 //
 // LUA Interface
@@ -6059,12 +5487,12 @@ int Saturn::Lua_GetAGCChannel(int ch) {
 
 void Saturn::Lua_SetAGCErasable(int page, int addr, int value) {
 	agc.SetErasable(page, addr, value);
-	agc.GenerateUprupt();	
+	agc.RaiseInterrupt(ApolloGuidance::Interrupt::UPRUPT);
 }
 
 int Saturn::Lua_GetAGCUplinkStatus() {
 	int st = 0;
-	if (agc.IsUpruptActive()) {
+	if (agc.InterruptPending(ApolloGuidance::Interrupt::UPRUPT)) {
 		st = 1;
 	}
 	return st;

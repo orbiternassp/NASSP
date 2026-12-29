@@ -22,7 +22,7 @@
 
   **************************************************************************/
 
-// To force orbitersdk.h to use <fstream> in any compiler version
+// To force Orbitersdk.h to use <fstream> in any compiler version
 #pragma include_alias( <fstream.h>, <fstream> )
 #include "Orbitersdk.h"
 #include <stdio.h>
@@ -38,16 +38,25 @@
 
 #include "toggleswitch.h"
 #include "apolloguidance.h"
-#include "dsky.h"
-#include "csmcomputer.h"
+#include "CSMcomputer.h"
 #include "ioChannels.h"
-#include "IMU.h"
-#include "lvimu.h"
 
+#include "s1csystems.h"
 #include "saturn.h"
 #include "saturnv.h"
 #include "s1c.h"
+#include "LVDC.h"
+#include "iu.h"
 #include "tracer.h"
+
+//
+// Random functions from Yaagc.
+//
+
+extern "C" {
+	void srandom(unsigned int x);
+	long int random();
+}
 
 //
 // Set the file name for the tracer code.
@@ -71,34 +80,26 @@ const double  CSM_ISP          = 773*SEC;
 
 static int refcount = 0;
 
-const double BASE_SII_MASS = 42400 + 3490;		// Stage + SII/SIVB interstage
+const double BASE_SII_MASS = 39869;		// Stage + SII/SIVB interstage
 
 GDIParams g_Param;
 
-//
-// Default pitch program.
-//
-/*
-const double default_met[PITCH_TABLE_SIZE]    = { 0, 13.2, 58, 70, 80,  110, 130, 160, 170, 205, 450, 480, 490, 500, 535, 700};   // MET in sec
-const double default_cpitch[PITCH_TABLE_SIZE] = {90, 88,   75, 60, 50,   40,  35,  30,  30,  30,  25,  20,  10 ,  5,  -2,   0};	// Commanded pitch in °
-
-const double default_met[PITCH_TABLE_SIZE]    = { 0, 13.2, 58,   70, 80,  110,   130, 160, 170, 205, 450, 480, 490, 500, 535, 700};   // MET in sec
-const double default_cpitch[PITCH_TABLE_SIZE] = {90, 88,   81.5, 56, 50,   35.5,  30,  28,  27,  25,  10,   10, 10 ,  5,  -2,   0};	// Commanded pitch in °
-*/
-const double default_met[PITCH_TABLE_SIZE]    = { 0, 13.2, 58,   70, 80,  110,   130, 160, 170, 205, 450, 480, 490, 500, 535, 700};   // MET in sec
-const double default_cpitch[PITCH_TABLE_SIZE] = {90, 88,   81.6, 56, 50,   35.5,  30,  28,  27,  25,  10,   10, 10 ,  5,  -2,   0};	// Commanded pitch in °
 // 3 was 80.5
 //
 // SaturnV constructor, derived from basic Saturn class.
 //
 
-SaturnV::SaturnV (OBJHANDLE hObj, int fmodel)
-: Saturn (hObj, fmodel)
+SaturnV::SaturnV (OBJHANDLE hObj, int fmodel) : Saturn (hObj, fmodel),
+	SICSIISepPyros("SIC-SII-Separation-Pyros", Panelsdk),
+	SIIInterstagePyros("SII-Interstage-Pyros", Panelsdk),
+	SIISIVBSepPyros("SII-SIVB-Separation-Pyros", Panelsdk)
 
 {
 	TRACESETUP("SaturnV");
 	
 	hMaster = hObj;
+	sic = NULL;
+	sii = NULL;
 	initSaturnV();
 }
 
@@ -154,7 +155,6 @@ void SaturnV::initSaturnV()
 	// State variables.
 	//
 
-	TLICapableBooster = true;
 	GoHover = false;
 	Burned = false;
 
@@ -164,15 +164,15 @@ void SaturnV::initSaturnV()
 
 	Interstage_Mass = 3982;
 
-	S4B_EmptyMass = 13680 + 1200; // Stage + SLA
-	S4B_FuelMass = 106100;
+	S4B_EmptyMass = 13439; // Stage + SLA
+	S4B_FuelMass = 107428;
 
 	SII_EmptyMass = BASE_SII_MASS;
-	SII_FuelMass = 441600;
+	SII_FuelMass = 443500;
 	SII_UllageNum = 8;
 
-	SI_EmptyMass = 148000;			// Stage mass, approx
-	SI_FuelMass = 2117000;
+	SI_EmptyMass = 133602;			// Stage mass, approx
+	SI_FuelMass = 2146040;
 
 	SI_RetroNum = 8;
 	SII_RetroNum = 4;
@@ -190,18 +190,6 @@ void SaturnV::initSaturnV()
 	soundlib.LoadSound(DockS, "docking.wav");
 
 	soundlib.LoadSound(SRover, "LRover.WAV");
-
-	//
-	// Pitch program.
-	//
-
-	for (int i = 0; i < PITCH_TABLE_SIZE; i++) {
-		met[i] = default_met[i];
-		cpitch[i] = default_cpitch[i];
-	}
-
-	// Moved to instantiation time
-	// lvdc_init();
 }
 
 SaturnV::~SaturnV()
@@ -209,7 +197,21 @@ SaturnV::~SaturnV()
 {
 	TRACESETUP("~SaturnV");
 
-	ReleaseSurfaces();
+	if (iu)
+	{
+		delete iu;
+		iu = 0;
+	}
+	if (sic)
+	{
+		delete sic;
+		sic = 0;
+	}
+	if (sii)
+	{
+		delete sii;
+		sii = 0;
+	}
 }
 
 void SaturnV::CalculateStageMass ()
@@ -221,7 +223,7 @@ void SaturnV::CalculateStageMass ()
 		SII_Mass = SII_EmptyMass + SII_FuelMass + (SII_UllageNum * 175);
 		S4B_Mass = S4B_EmptyMass + S4B_FuelMass;
 		SM_Mass = SM_EmptyMass + SM_FuelMass;
-		CM_Mass = CM_EmptyMass + CM_FuelMass;
+		CM_Mass = CM_EmptyMass;
 
 		Stage3Mass = S4B_EmptyMass + S4PL_Mass + SM_Mass + CM_Mass;
 		Stage2Mass = Stage3Mass + SII_EmptyMass + S4B_FuelMass + Abort_Mass + Interstage_Mass;
@@ -233,129 +235,12 @@ void SaturnV::CalculateStageMass ()
 		SII_Mass = 0;
 		S4B_Mass = S4B_EmptyMass + S4B_FuelMass;
 		SM_Mass = SM_EmptyMass + SM_FuelMass;
-		CM_Mass = CM_EmptyMass + CM_FuelMass;
+		CM_Mass = CM_EmptyMass;
 
 		Stage3Mass = S4B_EmptyMass + S4PL_Mass + SM_Mass + CM_Mass;
 		Stage2Mass = 0;
 		Stage1Mass = Stage3Mass + SI_EmptyMass + S4B_FuelMass + Abort_Mass;
 	}
-}
-
-void CoeffFunc (double aoa, double M, double Re, double *cl, double *cm, double *cd)
-
-{
-	const int nlift = 11;
-	double factor,dfact,lfact,frac,drag,lift;
-	static const double AOA[nlift] =
-		{-180.*RAD,-160.*RAD,-150.*RAD,-120.*RAD,-90.*RAD,0*RAD,90.*RAD,120.*RAD,150.*RAD,160.*RAD,180.*RAD};
-	static const double Mach[17] = {0.0,0.7,0.9,1.1,1.2,1.35,1.65,2.0,3.0,5.0,8.0,10.5,13.5,18.2,21.5,31.0,50.0};
-	static const double LFactor[17] = {0.3,0.392,0.466,0.607,0.641,0.488,0.446,0.435,0.416,0.415,0.405,0.400,0.385,0.385,0.375,0.35,0.33};
-	static const double DFactor[17] = {0.9,0.944,0.991,1.068,1.044,1.270,1.28,1.267,1.213,1.134,1.15,1.158,1.18,1.18,1.193,1.224,1.25};
-	static const double CL[nlift]  = {0.0,-0.9,-1.1,-0.5,0.0,0.0,0.0,0.5,1.1,0.9,0.0};
-	static const double CM[nlift]  = {0.0,0.004,0.006,0.012,0.015,0.0,-0.015,-0.012,-0.006,-0.004,0.};
-	static const double CD[nlift]  = {1.143,1.0,1.0,0.8,0.8,0.8,0.8,0.8,1.0,1.0,1.143};
-	int j;
-	factor = -5.0;
-	dfact = 1.05;
-	lfact = 0.94;
-	for(j = 0; (j < 16) && (Mach[j+1] < M); j++);
-	frac = (M-Mach[j])/(Mach[j+1]-Mach[j]);
-	drag = dfact*(frac*DFactor[j+1]+(1.0-frac)*DFactor[j]);
-	lift = drag * lfact*(frac*LFactor[j+1]+(1.0-frac)*LFactor[j]);
-	for(j = 0; (j < nlift-1) && (AOA[j+1] < aoa); j++);
-	frac = (aoa-AOA[j])/(AOA[j+1]-AOA[j]);
-	*cd = drag*(frac*CD[j+1]+(1.0-frac)*CD[j]);
-	*cl = lift*(frac*CL[j+1]+(1.0-frac)*CL[j]);
-	*cm = factor*(frac*CM[j+1]+(1.0-frac)*CM[j]);
-}
-
-//
-// Adjust the mixture ratio of the engines on the SII stage. This occured late in
-// the flight to ensure that the fuel was fully burnt before the stage was dropped.
-//
-
-void SaturnV::SetSIICMixtureRatio (double ratio)
-
-{
-	double isp, thrust;
-
-	// Hardcoded ISP and thrust according to the Apollo 11 Saturn V flight evaluation report.
-	// http://klabs.org/history/history_docs/jsc_t/apollo_11_saturn_v.pdf
-
-	//if (ratio > 5.4 && ratio < 5.6) {	// 5.5
-	//	thrust = 1012506;
-	//	isp = 4152;
-	//
-	//} else if (ratio > 4.2 && ratio < 4.4) {	// 4.3
-	//	thrust = 783617.4;
-	//	isp = 4223.7;
-	//
-	//} else {
-		isp = GetJ2ISP(ratio);
-		thrust = THRUST_SECOND_VAC * ThrustAdjust;
-	//}
-
-	//
-	// For simplicity assume no ISP change at sea-level: SII stage should always
-	// be in near-vacuum anyway.
-	//
-
-	for (int i = 0; i < 5; i++) {
-		SetThrusterIsp (th_main[i], isp, isp);
-		SetThrusterMax0 (th_main[i], thrust);
-	}
-
-	//
-	// Give the AGC our new stats.
-	//
-
-	agc.SetVesselStats(isp, thrust, false);
-	iu.SetVesselStats(isp, thrust);
-
-	MixtureRatio = ratio;
-}
-
-//
-// And SIVb.
-//
-
-void SaturnV::SetSIVbCMixtureRatio (double ratio)
-
-{
-	double isp, thrust;
-
-	// Hardcoded ISP and thrust according to the Apollo 11 Saturn V flight evaluation report.
-	// http://klabs.org/history/history_docs/jsc_t/apollo_11_saturn_v.pdf
-
-	//if (ratio > 4.8 && ratio < 5.0) {			// 4.9
-	//	thrust = 901557.;
-	//	isp = 4202.;
-	//
-	//} else if (ratio > 4.4 && ratio < 4.6) {	// 4.5
-	//	thrust = 799000.;
-	//	isp = 4245.;
-	//
-	//} else {
-		isp = GetJ2ISP(ratio);
-		thrust = THRUST_THIRD_VAC * ThrustAdjust;
-	//}
-
-	//
-	// For simplicity assume no ISP change at sea-level: SIVb stage should always
-	// be in near-vacuum anyway.
-	//
-
-	SetThrusterIsp (th_main[0], isp, isp);
-	SetThrusterMax0 (th_main[0], thrust);
-
-	//
-	// Give the AGC our new stats.
-	//
-
-	agc.SetVesselStats(isp, thrust, false);
-	iu.SetVesselStats(isp, thrust);
-
-	MixtureRatio = ratio;
 }
 
 void SaturnV::MoveEVA()
@@ -506,426 +391,6 @@ void SaturnV::clbkSetClassCaps (FILEHANDLE cfg)
 	oapiCloseFile(hFile, FILE_IN);
 }
 
-void SaturnV::StageOne(double simt, double simdt)
-
-{
-	VESSELSTATUS vs;
-	GetStatus(vs);
-
-	double MainLevel = GetEngineLevel(ENGINE_MAIN);
-
-	double amt = (MainLevel) * 0.4;
-	JostleViewpoint(amt);
-
-	if (vs.status == 1) {
-		MoveEVA();
-	}
-
-	if (GetEngineLevel(ENGINE_MAIN) < 0.3 && MissionTime < 100 && EDSSwitch.GetState() && MissionTime > 10) {
-		bAbort = true;
-	}
-
-	// Control contrail
-	if (MissionTime > 12)
-		contrailLevel = 0;
-	else if (MissionTime > 7)
-		contrailLevel = (12.0 - MissionTime) / 100.0;
-	else if (MissionTime > 2)
-		contrailLevel = 1.38 - 0.95 / 5.0 * MissionTime;
-	else
-		contrailLevel = 1;
-	//sprintf(oapiDebugString(), "contrailLevel %f", contrailLevel);
-
-
-	switch (StageState) {
-	case 0:
-		//
-		// Shut down center engine at 6% fuel or if acceleration goes
-		// over 3.98g, or at planned shutdown time.
-		//
-
-		if ((actualFUEL <= 6) || (MissionTime >= FirstStageCentreShutdownTime)) 
-		{
-			if (SI_EngineNum < 5)
-			{
-				//
-				// Shut down engines 2 and 4.
-				//
-				// Currently our engine thruster numbers don't match NASA engine numbers!
-				//
-				SetEngineIndicator(2);
-				SetThrusterResource(th_main[1], NULL);
-				SetEngineIndicator(4);
-				SetThrusterResource(th_main[0], NULL);
-			}
-			else
-			{
-				//
-				// Shut down center engine.
-				//
-				SetEngineIndicator(5);
-				SetThrusterResource(th_main[4], NULL);
-			}
-
-			//
-			// Clear liftoff light now - Apollo 15 checklist
-			//
-			ClearLiftoffLight();
-
-			NextMissionEventTime = MissionTime + 1.0;
-			StageState++;
-		}
-		break;
-
-	case 1:
-		if (MissionTime >= NextMissionEventTime) {
-			SShutS.play(NOLOOP,235);
-			SShutS.done();
-			StageState++;
-		}
-		break;
-
-	case 2:
-		//
-		// Begin shutdown countdown at 5% fuel.
-		//
-
-		if ((actualFUEL <= 5) || (MissionTime >= (FirstStageShutdownTime - 10.0))) {
-			// Move hidden SIC vessel
-			if (hstg1) {
-				VESSELSTATUS vs;
-				GetStatus(vs);
-				S1C *stage1 = (S1C *) oapiGetVesselInterface(hstg1);
-				stage1->DefSetState(&vs);
-			}				
-			// Play countdown
-			Sctdw.play(NOLOOP, 245);
-			StageState++;
-		}
-		break;
-
-	case 3:
-		if ((GetFuelMass() <= 0.001) || (MissionTime >= FirstStageShutdownTime))
-		{
-			SetEngineIndicators();
-			NextMissionEventTime = MissionTime + 0.7;
-			StageState++;
-		}
-		break;
-
-	case 4:
-		if (MissionTime >= NextMissionEventTime) {
-			ClearEngineIndicators();
-			SeparationS.play(NOLOOP, 245);
-
-			if (SaturnType != SAT_INT20)
-			{
-				SeparateStage (LAUNCH_STAGE_TWO);
-				SetStage(LAUNCH_STAGE_TWO);
-			}
-			else {
-				SeparateStage (LAUNCH_STAGE_SIVB);
-				SetStage(LAUNCH_STAGE_SIVB);
-			}
-		}
-		else {
-
-			//
-			// Engine thrust decay.
-			//
-
-			for (int i = 0; i < 4; i++) {
-				double Level = GetThrusterLevel(th_main[i]);
-				Level -= (simdt * 1.2);
-				Level = max(0, Level);
-				SetThrusterLevel(th_main[i], Level);
-			}
-		}
-		break;
-	}
-
-	if (AutopilotActive()) {
-		AutoPilot(MissionTime);
-	} else {
-		AttitudeLaunch1();
-	}
-}
-
-//
-// Handle SII stage up to Interstage seperation.
-//
-
-void SaturnV::StageTwo(double simt)
-
-{
-	double MainLevel = GetEngineLevel(ENGINE_MAIN);
-
-	double amt = (MainLevel) * 0.25;
-	JostleViewpoint(amt);
-
-    if (AutopilotActive()) {
-		AutoPilot(MissionTime);
-	}
-	else {
-		AttitudeLaunch2();
-	}
-
-	switch (StageState) {
-
-	case 0:
-		if (SII_UllageNum) {
-			SetThrusterGroupLevel(thg_ull, 1.0);
-			SepS.play(LOOP, 130);
-		}
-		ActivateStagingVent();
-
-		NextMissionEventTime = MissionTime + 1.4;
-		StageState++;
-		break;
-
-	case 1:
-		if (MissionTime >= NextMissionEventTime) {
-			SetEngineIndicators();
-			SIISepState = true;
-			SetSIICMixtureRatio(5.5);
-			DeactivateStagingVent();
-
-			LastMissionEventTime = MissionTime;
-			NextMissionEventTime += 3.0;
-			StageState++;
-		}
-		break;
-
-	case 2:
-		{
-			//
-			// Build up thrust after seperation.
-			//
-
-			double deltat = MissionTime - LastMissionEventTime;
-			SetThrusterGroupLevel(thg_main, (0.3*deltat));
-
-			if (MissionTime >= NextMissionEventTime) {
-				LastMissionEventTime = NextMissionEventTime;
-				NextMissionEventTime += 0.2;
-				SetThrusterGroupLevel(thg_main, 0.9);
-				StageState++;
-			}
-
-			for (int i = 0; i<5; i++){
-				if (GetThrusterLevel(th_main[i]) > 0.65) {
-					ENGIND[i] = false;
-				}
-				else {
-					ENGIND[i] = true;
-				}
-			}
-		}
-		break;
-
-	case 3:
-		{
-			double deltat = MissionTime - LastMissionEventTime;
-			SetThrusterGroupLevel(thg_main, 0.9 + (0.5*deltat));
-
-			if (MissionTime >= NextMissionEventTime) {
-
-				//
-				// Now at full thrust, and shut down ullage rockets.
-				//
-
-				if (SII_UllageNum)
-					SetThrusterGroupLevel(thg_ull, 0.0);
-
-				SetThrusterGroupLevel(thg_main, 1.0);
-				SepS.stop();
-				NextMissionEventTime += 25.9;
-
-				//
-				// Override if required.
-				//
-
-				if (InterstageSepTime < NextMissionEventTime) {
-					NextMissionEventTime = InterstageSepTime;
-				}
-				StageState++;
-			}
-		}
-		break;
-
-	case 4:
-
-		//
-		// Interstage jettisoned 30.5 seconds after SIC shutdown.
-		//
-
-		if (MissionTime >= NextMissionEventTime) { 
-			SeparateStage (LAUNCH_STAGE_TWO_ISTG_JET);
-			SetStage(LAUNCH_STAGE_TWO_ISTG_JET);
-			SIISepState = false;
-
-			//
-			// Tower jettison at 36.2 seconds after SIC shutdown if not previously
-			// specified.
-			//
-
-			if (LESJettisonTime > 999.0) {
-				LESJettisonTime = MissionTime + 5.7;
-			}
-		}
-		break;
-	}
-
-	/// \todo Manual separation and abort handling, see StageFour
-}
-
-void SaturnV::StageFour(double simt, double simdt)
-
-{
-	LAUNCHIND[2] = true;
-
-	int i;
-	double Level;
-
-	double MainLevel = GetEngineLevel(ENGINE_MAIN);
-
-	double amt = (MainLevel) * 0.2;
-	JostleViewpoint(amt);
-
-	switch (StageState) {
-
-	case 0:
-		if (VehicleNo < 505) {
-			StageState = 2;
-		}
-		else {
-			StageState = 1;
-		}
-		break;
-
-	case 1:
-
-		//
-		// Shut down center engine on Apollo 10 and later.
-		//
-
-		if ((actualFUEL < 15) || (MissionTime >= SecondStageCentreShutdownTime)) {
-			SetThrusterResource(th_main[4],NULL);
-			S2ShutS.play(NOLOOP,235);
-			S2ShutS.done();
-			SetEngineIndicator(5);
-			StageState++;
-		}
-		break;
-
-	case 2:
-
-		//
-		// Change mixture ratio to ensure full fuel burn.
-		//
-
-		if ((actualFUEL < 5) || (MissionTime >= SecondStagePUShiftTime)) {
-			SetSIICMixtureRatio (4.3);
-			if (Crewed) {
-				SPUShiftS.play();
-			}
-			SPUShiftS.done();
-			StageState++;
-		}
-		break;
-
-	case 3:
-		//
-		// Begin shutdown countdown at 1.7% fuel.
-		//
-
-		if ((actualFUEL < 1.7) || (MissionTime >= (SecondStageShutdownTime - 10.0))) {
-			Sctdw.play(NOLOOP,245);
-			StageState++;
-		}
-		break;
-
-	case 4:
-		if ((GetFuelMass() <= 0) || (MissionTime >= SecondStageShutdownTime)) {
-			SetEngineIndicators();
-			NextMissionEventTime = MissionTime + 2.0;
-			StageState++;
-		}
-		break;
-
-	case 5:
-		if (MissionTime >= NextMissionEventTime) {
-			S2ShutS.done();
-			SPUShiftS.done();
-			ClearEngineIndicators();
-			NextMissionEventTime = MissionTime;
-			StageState++;
-
-			if (!LaunchFail.SIIAutoSepFail) {
-				SeparateStage(LAUNCH_STAGE_SIVB);
-				SetStage(LAUNCH_STAGE_SIVB);
-			}
-		}
-		else {
-
-			//
-			// Engine thrust decay.
-			//
-
-			for (i = 0; i < 4; i++) {
-				Level = GetThrusterLevel(th_main[i]);
-				Level -= (simdt * 1.2);
-				Level = max(0, Level);
-				SetThrusterLevel(th_main[i], Level);
-			}
-		}
-		break;
-
-	case 6:
-
-		//
-		// Engine thrust decay.			
-		//
-
-		for (i = 0; i < 4; i++) {
-			Level = GetThrusterLevel(th_main[i]);
-			Level -= (simdt * 1.2);
-			Level = max(0, Level);
-			SetThrusterLevel(th_main[i], Level);
-		}
-
-		if (Level <= 0) {
-			StageState++;
-		}
-		break;
-	}
-
-    if (AutopilotActive()){
-		AutoPilot(MissionTime);
-	}
-	else {
-		AttitudeLaunch2();
-	}
-	
-	// Manual separation
-	if (SIISIVBSepSwitch.GetState()) { 		
-		SeparateStage(LAUNCH_STAGE_SIVB);
-		SetStage(LAUNCH_STAGE_SIVB);
-		ClearEngineIndicators();
-		NextMissionEventTime = MissionTime;
-	}
-
-	// Abort handling
-	if (bAbort && !LESAttached) {
-		SeparateStage(LAUNCH_STAGE_SIVB);
-		SetStage(LAUNCH_STAGE_SIVB);
-		StartAbort();
-		// Disable autopilot
-		autopilot = false;
-		bAbort = false;
-	}
-}
-
 void SaturnV::DoFirstTimestep(double simt)
 
 {
@@ -936,17 +401,6 @@ void SaturnV::DoFirstTimestep(double simt)
 	// loading... but which can only be done when the
 	// whole system has been initialised.
 	//
-
-	switch (stage) {
-
-	case STAGE_ORBIT_SIVB:
-		//
-		// Always enable SIVB RCS for now, once we hit orbit.
-		//
-
-		SetSIVBThrusters(true);
-		break;
-	}
 
 	//
 	// Get the handles for any odds and ends that are out there.
@@ -962,8 +416,6 @@ void SaturnV::DoFirstTimestep(double simt)
 	strcpy (VName, ApolloName); strcat (VName, "-STG1");
 	hstg1= oapiGetVesselByName(VName);
 
-	LookForSIVb();
-
 	strcpy (VName, ApolloName); strcat (VName, "-S4B1");
 	hs4b1 = oapiGetVesselByName(VName);
 	strcpy (VName, ApolloName); strcat (VName, "-S4B2");
@@ -974,8 +426,6 @@ void SaturnV::DoFirstTimestep(double simt)
 	hs4b4 = oapiGetVesselByName(VName);
 	strcpy (VName, ApolloName); strcat (VName, "-SM");
 	hSMJet = oapiGetVesselByName(VName);
-
-	LookForLEM();
 
 	strcpy (VName, ApolloName); strcat (VName, "-DCKPRB");
 	hPROBE = oapiGetVesselByName(VName);
@@ -1003,153 +453,90 @@ void SaturnV::DoFirstTimestep(double simt)
 void SaturnV::Timestep(double simt, double simdt, double mjd)
 
 {
-	//
-	// On the first timestep we just do basic setup
-	// stuff and return. We seem to get called in at
-	// least some cases before Orbiter is properly set
-	// up, so the last thing we want to do is point the
-	// engines in a wacky direction and then not be
-	// called again for several seconds.
-	//
-	
 	if (FirstTimestep) {
 		DoFirstTimestep(simt);
-		LastTimestep = simt;
 		FirstTimestep = false;
-		return;
 	}
 
 	GenericTimestep(simt, simdt, mjd);
 
+	if (stage <= LAUNCH_STAGE_ONE)
+	{
+		sic->Timestep(MissionTime, simdt);
+	}
+	else if (stage == LAUNCH_STAGE_TWO || stage == LAUNCH_STAGE_TWO_ISTG_JET)
+	{
+		sii->Timestep(simdt);
+	}
+
 	if (stage < CSM_LEM_STAGE) {
-
-		// LVDC++
-		if (use_lvdc) {
-			// Nothing for now, the LVDC is called in PostStep
-		} else {
-
-			// AFTER LVDC++ WORKS SATISFACTORILY EVERYTHING IN THIS BLOCK
-			// SHOULD BE SAFE TO DELETE. DO NOT ADD ANY LVDC++ CODE IN THIS BLOCK.
-
-			if (bAbort && MissionTime > -300 && LESAttached) {
-				SetEngineLevel(ENGINE_MAIN, 0);
-				SeparateStage(CM_STAGE);
-				SetStage(CM_STAGE);
-				StartAbort();
-				agc.SetInputChannelBit(030, SIVBSeperateAbort, true); // Notify the AGC of the abort
-				agc.SetInputChannelBit(030, LiftOff, true); // and the liftoff, if it's not set already
-				bAbort = false;
-				return;
-			}
-
-			//
-			// Do stage-specific processing.
-			//
-
-			if (hintstg) {
-				//
-				// Really we want to model the effect of the engine force on the
-				// interstage, so it spins as it moves away. Currently we just throw
-				// on a random rotation.
-				//
-
-				VECTOR3 posr;
-				oapiGetRelativePos (GetHandle(), hintstg, &posr);
-
-				double dist2 = (posr.x * posr.x) + (posr.y * posr.y) + (posr.z * posr.z);
-
-				if (dist2 > 25 && dist2 < 5000) {
-					VECTOR3 f;
-
-					//
-					// Scale distance appropriately for timestep time.
-					//
-
-					dist2 *= (2.5 / simdt);
-
-					f.x = (double)(rand() & 1023 - 512) / dist2;
-					f.y = (double)(rand() & 1023 - 512) / dist2;
-
-					VESSEL *vistg = oapiGetVesselInterface (hintstg);
-
-					VESSELSTATUS vsistg;
-					vistg->GetStatus(vsistg);
-
-					//
-					// And add random amounts to rotation.
-					//
-
-					vsistg.vrot.x += f.x;
-					vsistg.vrot.y += f.y;
-					vistg->DefSetState(&vsistg);
-				}
-			}
-
-			switch (stage) {
-
-			case LAUNCH_STAGE_ONE:
-				StageOne(simt, simdt);
-				break;
-
-			case LAUNCH_STAGE_TWO:
-				StageTwo(simt);
-				break;
-
-			case LAUNCH_STAGE_TWO_ISTG_JET:
-				StageFour(simt, simdt);
-				break;
-
-			case LAUNCH_STAGE_SIVB:
-				StageLaunchSIVB(simt);
-				break;
-
-			case STAGE_ORBIT_SIVB:
-				// We get here at around T5+9.8 or so.
-
-				//
-				// J-2 mixture ratio
-				//
-
-				if (GetPropellantMass(ph_3rd) / GetPropellantMaxMass(ph_3rd) > 0.51)
-					SetSIVbCMixtureRatio(4.5);
-				else
-					/// \todo PU-Shift during burn disabled until the IU GNC (i.e. IMFD) can handle that
-					// SetSIVbCMixtureRatio(4.9);
-					SetSIVbCMixtureRatio(4.5);
-			
-				StageOrbitSIVB(simt, simdt);
-				break;
-
-			default:
-				GenericTimestepStage(simt, simdt);
-				break;
-			}
-		}
 	} else {
 		GenericTimestepStage(simt, simdt);
 	}
-	LastTimestep = simt;
+
+	//
+	// S-IC/S-II separation
+	//
+
+	if (!Failures.GetFailure(CSMFailures_SII_Auto_Sep_Fail) && SICSIISepPyros.Blown() && stage == LAUNCH_STAGE_ONE)
+	{
+		SeparateStage(LAUNCH_STAGE_TWO);
+		SetStage(LAUNCH_STAGE_TWO);
+		ActivateStagingVent();
+		NextMissionEventTime = MissionTime + 1.7;
+	}
+
+	//Deactivate S-IC/S-II staging vent
+	if (stagingvent[0] && MissionTime >= NextMissionEventTime)
+	{
+		DeactivateStagingVent();
+	}
+
+	//
+	// S-II Interstage separation
+	//
+
+	if (SIIInterstagePyros.Blown() && stage == LAUNCH_STAGE_TWO)
+	{
+		SeparateStage(LAUNCH_STAGE_TWO_ISTG_JET);
+		SetStage(LAUNCH_STAGE_TWO_ISTG_JET);
+	}
+
+	//
+	// S-II/S-IVB separation
+	//
+
+	if (SIISIVBSepPyros.Blown() && stage < LAUNCH_STAGE_SIVB)
+	{
+		SPUShiftS.done(); // Make sure it's done
+		SeparateStage(LAUNCH_STAGE_SIVB);
+		SetStage(LAUNCH_STAGE_SIVB);
+		AddRCS_S4B();
+	}
+
+	//
+	// CSM/LV separation
+	//
+
+	if (!Failures.GetFailure(CSMFailures_CSM_LV_Separation_Failure) && CSMLVPyros.Blown() && stage < CSM_LEM_STAGE) {
+		SeparateStage(CSM_LEM_STAGE);
+		SetStage(CSM_LEM_STAGE);
+	}
+
+	//
+	// CM/SM separation pyros
+	//
+
+	if (CMSMPyros.Blown() && stage < CM_STAGE)
+	{
+		SeparateStage(CM_STAGE);
+		SetStage(CM_STAGE);
+	}
 }
 
 void SaturnV::clbkPostStep (double simt, double simdt, double mjd) {
 
 	Saturn::clbkPostStep(simt, simdt, mjd);
-
-	if (stage < CSM_LEM_STAGE) {
-		// LVDC++
-		if (use_lvdc && lvdc != NULL) {
-			// lvdc_timestep(simt, simdt);
-			lvdc->TimeStep(simt,simdt);
-		}
-	}else{
-		if(use_lvdc && lvdc != NULL){
-			// At this point we are done with the LVDC, we can delete it.
-			// This saves memory and declutters the scenario file.
-			delete lvdc;
-			lvdc = NULL;
-			use_lvdc = false;			
-		}
-	}
 }
 
 void SaturnV::SetVehicleStats(){
@@ -1182,14 +569,6 @@ void SaturnV::SetVehicleStats(){
 				THRUST_FIRST_VAC = 8000100; 
 				THRUST_SECOND_VAC = 1017000;//1001000;
 				THRUST_THIRD_VAC = 1024009;//1001000;//901557;
-				// Masses from Apollo By The Numbers for AP8
-				SI_EmptyMass = 139641.0; // Minus retro weight, that gets added seperately
-				SI_FuelMass = 2038222.0;
-				Interstage_Mass = 5641;
-				SII_EmptyMass = 49744.0; // Includes S2/S4B interstage, does not include ullage jets; changed for testing
-				SII_FuelMass = 430936.0; 
-				S4B_EmptyMass = 16489.0;//22981.0; // Includes S4B stage, IU, LM adapter, but NOT the LTA
-				S4B_FuelMass = 107318.0;
 			}
 		}else{
 			if (!S1_ThrustLoaded)
@@ -1218,14 +597,6 @@ void SaturnV::SetVehicleStats(){
 	}
 
 	CalculateStageMass ();
-
-	//
-	// Calculate Apollo mission number.
-	//
-
-	if (!ApolloNo && (VehicleNo >= 503 && VehicleNo <= 512)) {
-		ApolloNo = VehicleNo - 495;
-	}
 }
 
 void SaturnV::SaveVehicleStats(FILEHANDLE scn)
@@ -1246,21 +617,71 @@ void SaturnV::SaveVehicleStats(FILEHANDLE scn)
 	oapiWriteScenario_float (scn, "SIEMPTYMASS", SI_EmptyMass);
 	oapiWriteScenario_float (scn, "SIIEMPTYMASS", SII_EmptyMass);
 	oapiWriteScenario_float (scn, "S4EMPTYMASS", S4B_EmptyMass);
+	oapiWriteScenario_float(scn, "INTERSTAGE", Interstage_Mass);
 }
 
-void SaturnV::SaveLVDC(FILEHANDLE scn){
-	if (use_lvdc && lvdc != NULL){ lvdc->SaveState(scn); }
-}
-
-void SaturnV::LoadLVDC(FILEHANDLE scn){
-	if (use_lvdc){
-		// If the LVDC does not yet exist, create it.
-		if(lvdc == NULL){
-			lvdc = new LVDC;
-			lvdc->Init(this);
-		}
-		lvdc->LoadState(scn);
+void SaturnV::CreateStageSpecificSystems()
+{
+	if (stage <= LAUNCH_STAGE_ONE)
+	{
+		sic = new SICSystems(this, th_1st, ph_1st, SICSIISepPyros, LaunchS, SShutS, contrailLevel);
 	}
+	if (stage <= LAUNCH_STAGE_TWO_ISTG_JET)
+	{
+		sii = new SIISystems(this, th_2nd, ph_2nd, thg_ull, SIIInterstagePyros, SIISIVBSepPyros, SPUShiftS, SepS);
+	}
+	if (stage < CSM_LEM_STAGE)
+	{
+		iu = new IUSV;
+		sivb = new SIVB500Systems(this, th_3rd[0], ph_3rd, th_aps_rot, th_aps_ull, thg_ver);
+	}
+}
+
+void SaturnV::CheckSaturnSystemsState()
+{
+	Saturn::CheckSaturnSystemsState();
+
+	if (stage > LAUNCH_STAGE_ONE)
+	{
+		if (sic)
+		{
+			delete sic;
+			sic = 0;
+		}
+	}
+	if (stage > LAUNCH_STAGE_TWO_ISTG_JET)
+	{
+		if (sii)
+		{
+			delete sii;
+			sii = 0;
+		}
+	}
+}
+
+void SaturnV::LoadIU(FILEHANDLE scn)
+{
+	iu->LoadState(scn);
+}
+
+void SaturnV::LoadLVDC(FILEHANDLE scn)
+{
+	iu->LoadLVDC(scn);
+}
+
+void SaturnV::LoadSIVB(FILEHANDLE scn)
+{
+	sivb->LoadState(scn);
+}
+
+void SaturnV::SaveSI(FILEHANDLE scn)
+{
+	sic->SaveState(scn);
+}
+
+void SaturnV::LoadSI(FILEHANDLE scn)
+{
+	sic->LoadState(scn);
 }
 
 void SaturnV::clbkLoadStateEx (FILEHANDLE scn, void *status)
@@ -1273,12 +694,11 @@ void SaturnV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 	ClearMeshes();
 	SetupMeshes();
 
-	// DS20150720 LVDC++ ON WHEELS
-	// If GetScenarioState has set the use_lvdc flag but not created the LVDC++, we need to do that here.
-	// This happens if the USE_LVDC flag is set but no LVDC section is present.
-	if(use_lvdc && lvdc == NULL){
-		lvdc = new LVDC;
-		lvdc->Init(this);
+	// Load the CM virtual vockpit only once here to ensure it is always in idx = 0
+	// This is to ensure the VC is not deleted at staging or else bad things happen to animations
+	// This should be here until a better way to handle staging is implemented (docked stages)
+	if (buildstatus == 6) {
+		LoadVC();
 	}
 
 	//
@@ -1307,22 +727,10 @@ void SaturnV::clbkLoadStateEx (FILEHANDLE scn, void *status)
 		break;
 
 	case LAUNCH_STAGE_SIVB:
-		SetThirdStage();
-		SetThirdStageEngines(-STG2O);
-		if (StageState >= 4) {
-			AddRCS_S4B();
-		}
-		break;
-
 	case STAGE_ORBIT_SIVB:
 		SetThirdStage();
 		SetThirdStageEngines(-STG2O);
 		AddRCS_S4B();
-		//
-		// Always enable SIVB RCS for now, once we hit orbit.
-		//
-
-		SetSIVBThrusters(true);
 		break;
 
 	default:
@@ -1377,15 +785,15 @@ void SaturnV::ConfigureStageMeshes(int stage_state)
 		break;
 
 	case CSM_LEM_STAGE:
-		SetCSMStage();
+		SetCSMStage(_V(0, 0, 0));
 		break;
 
 	case CM_STAGE:
-		SetReentryStage();
+		SetReentryStage(_V(0, 0, 0));
 		break;
 
 	case CM_ENTRY_STAGE_TWO:
-		SetReentryStage();
+		SetReentryStage(_V(0, 0, 0));
 		break;
 
 	case CM_ENTRY_STAGE_THREE:
@@ -1413,7 +821,7 @@ void SaturnV::ConfigureStageMeshes(int stage_state)
 		break;
 
 	case CM_ENTRY_STAGE:
-		SetReentryStage();
+		SetReentryStage(_V(0, 0, 0));
 		break;
 	}
 }
@@ -1444,166 +852,6 @@ void SaturnV::ConfigureStageEngines(int stage_state)
 		SetThirdStageEngines(-STG2O);
 		break;
 	}
-}
-
-void SaturnV::StageLaunchSIVB(double simt)
-
-{
-	double peDist;
-	OBJHANDLE ref;
-	double MainLevel = GetEngineLevel(ENGINE_MAIN);
-
-	double amt = (MainLevel) * 0.1;
-	JostleViewpoint(amt);
-
-    if (AutopilotActive()) {
-		AutoPilot(MissionTime);
-	}
-	else {
-		AttitudeLaunchSIVB();
-	}
-
-	switch (StageState) {
-
-	case 0:
-		SetSIVbCMixtureRatio(4.9);
-		SetThrusterResource(th_main[0], ph_3rd);
-		SepS.play(LOOP, 130);
-		SetThrusterGroupLevel(thg_ver,1.0);
-		NextMissionEventTime = MissionTime + 2.0;
-		StageState++;
-		break;
-
-	case 1:
-		if (MissionTime >= NextMissionEventTime) {
-			LastMissionEventTime = NextMissionEventTime;
-			NextMissionEventTime += 2.5;
-			SetEngineIndicator(1);
-			StageState++;
-		}
-		break;
-
-	case 2:
-		if (MissionTime  < NextMissionEventTime) {
-			double deltat = MissionTime - LastMissionEventTime;
-			SetThrusterLevel(th_main[0], 0.9 * (deltat / 2.5));
-		}
-		else {
-			SetThrusterLevel(th_main[0], 0.9);
-			LastMissionEventTime = NextMissionEventTime;
-			NextMissionEventTime += 2.1;
-			StageState++;
-		}
-		if (GetThrusterLevel(th_main[0]) > 0.65)
-			ClearEngineIndicator(1);
-		break;
-
-	case 3:
-		if (MissionTime  < NextMissionEventTime) {
-			double deltat = MissionTime - LastMissionEventTime;
-			SetThrusterLevel(th_main[0], 0.9 + (deltat / 21.0));
-		}
-		else {
-			SetThrusterLevel(th_main[0], 1.0);
-			SepS.stop();
-			AddRCS_S4B();
-			SetThrusterGroupLevel(thg_ver, 0.0);
-			SetSIVBThrusters(true);
-			ClearEngineIndicator(1);
-			LastMissionEventTime = NextMissionEventTime;
-			NextMissionEventTime += 2.1;
-			StageState++;
-		}
-
-	case 4:
-		if (MainLevel <= 0) {
-			//
-			// When the engine shuts down, the ullage rockets
-			// fire to settle the fuel.
-			//
-			// This event makes this T5+0.04 or so
-
-			if (Realism)
-				SetThrusterResource(th_main[0], NULL);
-
-			SetEngineIndicator(1);
-			SetThrusterGroupLevel(thg_aps, 1.0);
-			SepS.play(LOOP, 130);
-			NextMissionEventTime = MissionTime + 10.0;
-			StageState++;
-		}
-		break;
-
-		//
-		// If we save and reload while the ullage thrusters are running, then the
-		// sound won't start up again when the reload the scenario. So check here
-		// and do that.
-		//
-
-	case 5:
-		if (MissionTime < NextMissionEventTime) {
-			if (!SepS.isPlaying()) {
-				SepS.play(LOOP,255);
-				SetThrusterGroupLevel(thg_aps, 1.0);
-			}
-		}
-		else {
-			NextMissionEventTime = MissionTime + 40.0;
-			ClearEngineIndicator(1);
-			StageState++;
-		}
-		break;
-
-	case 6:
-		ref = GetGravityRef();
-		GetPeDist(peDist);
-		if (peDist - oapiGetSize(ref) < agc.GetDesiredPerigee() * 1000. && MissionTime < NextMissionEventTime) {
-			if (!SepS.isPlaying()) {
-				SepS.play(LOOP, 130);
-				SetThrusterGroupLevel(thg_aps, 1.0);
-			}
-		}
-		else {
-			StageState++;
-		}
-		break;
-
-	case 7:
-		ref = GetGravityRef();
-		GetPeDist(peDist);
-		if (peDist - oapiGetSize(ref) >= agc.GetDesiredPerigee() * 1000. || MissionTime >= NextMissionEventTime) {
-			//
-			// Switch to TLI mode. Disable the ullage rockets
-			// and switch stages.
-			//
-
-			SepS.stop();
-			SetThrusterGroupLevel(thg_aps, 0);
-			SIVBCutoffTime = MissionTime;
-
-			NextMissionEventTime = MissionTime + 10.0;
-			SetStage(STAGE_ORBIT_SIVB);
-		}
-		return;
-	}
-
-	// Abort handling
-	if (CSMLVPyros.Blown() || (bAbort && !LESAttached))
-	{
-		SepS.stop();
-		SeparateStage(CSM_LEM_STAGE);
-		SetStage(CSM_LEM_STAGE);
-		if (bAbort) {			
-			/// \todo SPS abort handling
-			StartAbort();
-			bAbort = false;
-			autopilot = false;
-		}
-	}
-
-	/* sprintf(oapiDebugString(), "SIVB thrust %.1f isp %.2f propellant %.1f", 
-		GetThrusterLevel(th_main[0]) * GetThrusterMax(th_main[0]), GetThrusterIsp(th_main[0]), GetPropellantMass(ph_3rd));
-	*/
 }
 
 int SaturnV::clbkConsumeBufferedKey(DWORD key, bool down, char *kstate) {
@@ -1656,123 +904,154 @@ void SaturnV::LaunchVehicleUnbuild() {
 	}
 }
 
-// DS20150720 "SWITCH SELECTOR" STAGING SUPPORT FUNCTION
-void SaturnV::SwitchSelector(int item){
-	int i=0;
+void SaturnV::SISwitchSelector(int channel)
+{
+	if (stage > LAUNCH_STAGE_ONE) return;
 
-	switch(item){
-	case 10:
-		DeactivatePrelaunchVenting();
+	sic->SwitchSelector(channel);
+}
+
+void SaturnV::SIISwitchSelector(int channel)
+{
+	if (stage > LAUNCH_STAGE_TWO_ISTG_JET) return;
+
+	sii->SwitchSelector(channel);
+}
+
+void SaturnV::GetSIThrustOK(bool *ok)
+{
+	for (int i = 0;i < 15;i++)
+	{
+		ok[i] = false;
+	}
+
+	if (stage > LAUNCH_STAGE_ONE) return;
+
+	sic->GetThrustOK(ok);
+}
+
+bool SaturnV::GetSIPropellantDepletionEngineCutoff()
+{
+	if (stage > LAUNCH_STAGE_ONE) return false;
+
+	return sic->GetPropellantDepletionEngineCutoff();
+}
+
+bool SaturnV::GetSIInboardEngineOut()
+{
+	if (stage > LAUNCH_STAGE_ONE) return false;
+
+	return sic->GetInboardEngineOut();
+}
+
+bool SaturnV::GetSIOutboardEngineOut()
+{
+	if (stage > LAUNCH_STAGE_ONE) return false;
+
+	return sic->GetOutboardEngineOut();
+}
+
+void SaturnV::SetSIThrusterDir(int n, double yaw, double pitch)
+{
+	if (stage > LAUNCH_STAGE_ONE) return;
+
+	sic->SetThrusterDir(n, yaw, pitch);
+}
+
+bool SaturnV::GetSIIPropellantDepletionEngineCutoff()
+{
+	if (stage != LAUNCH_STAGE_TWO && stage != LAUNCH_STAGE_TWO_ISTG_JET) return false;
+
+	return sii->GetPropellantDepletionEngineCutoff();
+}
+
+void SaturnV::SIEDSCutoff(bool cut)
+{
+	if (stage > LAUNCH_STAGE_ONE) return;
+
+	sic->EDSEnginesCutoff(cut);
+}
+
+void SaturnV::GetSIIThrustOK(bool *ok)
+{
+	for (int i = 0;i < 5;i++)
+	{
+		ok[i] = false;
+	}
+
+	if (stage != LAUNCH_STAGE_TWO && stage != LAUNCH_STAGE_TWO_ISTG_JET) return;
+
+	sii->GetThrustOK(ok);
+}
+
+void SaturnV::SetSIIThrusterDir(int n, double yaw, double pitch)
+{
+	if (stage != LAUNCH_STAGE_TWO && stage != LAUNCH_STAGE_TWO_ISTG_JET) return;
+
+	sii->SetThrusterDir(n, yaw, pitch);
+}
+
+void SaturnV::SIIEDSCutoff(bool cut)
+{
+	if (stage != LAUNCH_STAGE_TWO && stage != LAUNCH_STAGE_TWO_ISTG_JET) return;
+
+	sii->EDSEnginesCutoff(cut);
+}
+
+double SaturnV::GetSIIFuelTankPressurePSI()
+{
+	if (stage <= LAUNCH_STAGE_TWO_ISTG_JET)
+		return sii->GetLH2TankUllagePressurePSI();
+
+	return 0.0;
+}
+
+void SaturnV::SaveSII(FILEHANDLE scn)
+{
+	sii->SaveState(scn);
+}
+
+void SaturnV::LoadSII(FILEHANDLE scn)
+{
+	sii->LoadState(scn);
+}
+
+void SaturnV::SetFailure(int failuretype, bool condition)
+{
+	switch (failuretype)
+	{
+	case CSMFailures_SI_Engine_1_Failure:
+	case CSMFailures_SI_Engine_2_Failure:
+	case CSMFailures_SI_Engine_3_Failure:
+	case CSMFailures_SI_Engine_4_Failure:
+	case CSMFailures_SI_Engine_5_Failure:
+		if (sic) sic->SetEngineFailed(failuretype - CSMFailures_SI_Engine_1_Failure, condition);
 		break;
-	case 11:
-		ActivatePrelaunchVenting();
+	case CSMFailures_SII_Engine_1_Failure:
+	case CSMFailures_SII_Engine_2_Failure:
+	case CSMFailures_SII_Engine_3_Failure:
+	case CSMFailures_SII_Engine_4_Failure:
+	case CSMFailures_SII_Engine_5_Failure:
+		if (sii) sii->SetEngineFailed(failuretype - CSMFailures_SII_Engine_1_Failure, condition);
 		break;
-	case 12:
-		SetThrusterGroupLevel(thg_main, 0);				// Ensure off
-		for (i = 0; i < 5; i++) {						// Reconnect fuel to S1C engines
-			SetThrusterResource(th_main[i], ph_1st);
-		}
-		CreateStageOne();								// Create hidden stage one, for later use in staging
+	case CSMFailures_SIVB_Engine_Failure:
+		if (sivb) sivb->SetEngineFailed(condition);
 		break;
-	case 13:
-		if (!UseATC && Scount.isValid()) {
-			Scount.play();
-			Scount.done();
-		}
-		break;
-	case 14:
-		DeactivatePrelaunchVenting();
-		break;
-	case 15:
-		SetLiftoffLight();										// And light liftoff lamp
-		SetStage(LAUNCH_STAGE_ONE);								// Switch to stage one
-		// Start mission and event timers
-		MissionTimerDisplay.Reset();
-		MissionTimerDisplay.SetEnabled(true);
-		EventTimerDisplay.Reset();
-		EventTimerDisplay.SetEnabled(true);
-		EventTimerDisplay.SetRunning(true);
-		agc.SetInputChannelBit(030, LiftOff, true);					// Inform AGC of liftoff
-		SetThrusterGroupLevel(thg_main, 1.0);					// Set full thrust, just in case
-		contrailLevel = 1.0;
-		if (LaunchS.isValid() && !LaunchS.isPlaying()){			// And play launch sound			
-			LaunchS.play(NOLOOP,255);
-			LaunchS.done();
-		}
-		break;
-	case 16:
-		SetThrusterResource(th_main[4], NULL); // Should stop the engine
-		SShutS.play(NOLOOP,235);
-		SShutS.done();
-		// Clear liftoff light now - Apollo 15 checklist item
-		ClearLiftoffLight();
-		break;
-	case 17:
-		// Move hidden S1C
-		if (hstg1) {
-			VESSELSTATUS vs;
-			GetStatus(vs);
-			S1C *stage1 = (S1C *) oapiGetVesselInterface(hstg1);
-			stage1->DefSetState(&vs);
-		}				
-		// Engine Shutdown
-		for (i = 0; i < 5; i++){
-			SetThrusterResource(th_main[i], NULL);
-		}
-		break;
-	case 18:
-		// Drop old stage
-		SeparateStage(LAUNCH_STAGE_TWO);
-		SetStage(LAUNCH_STAGE_TWO);
-		// Fire S2 ullage
-		if(SII_UllageNum){
-			SetThrusterGroupLevel(thg_ull, 1.0);
-			SepS.play(LOOP, 130);
-		}
-		ActivateStagingVent();
-		break;
-	case 19:
-		// S2 Engine Startup
-		SIISepState = true;
-		SetSIICMixtureRatio(5.5);
-		DeactivateStagingVent();
-		break;
-	case 20:
-		// S2 Engine Startup P2
-		SetThrusterGroupLevel(thg_main, 1); // Full power
-		if(SII_UllageNum){ SetThrusterGroupLevel(thg_ull,0.0); }
-		SepS.stop();
-		break;
-	case 21:
-		SeparateStage (LAUNCH_STAGE_TWO_ISTG_JET);
-		SetStage(LAUNCH_STAGE_TWO_ISTG_JET);
-		break;
-	case 22:
-		JettisonLET();
-		break;
-	case 23:
-		// MR Shift
-		SetSIICMixtureRatio(4.5); // Is this 4.7 or 4.2? AP8 says 4.5
-		SPUShiftS.play(NOLOOP,255); 
-		SPUShiftS.done();
-		break;
-	case 24:
-		// SII IECO
-		SetThrusterResource(th_main[4], NULL);
-		S2ShutS.play(NOLOOP, 235);
-		S2ShutS.done();
-		break;
-	case 5:
-		// S4B Startup
-		SetSIVbCMixtureRatio(4.946);
-		break;
-	case 6:
-		// S4B restart
-		SetSIVbCMixtureRatio(4.5);
-		break;
-	case 7:
-		// S4B MRS
-		SetSIVbCMixtureRatio(4.946);
+	case CSMFailures_SIVB_O2_H2_Burner_Failure:
+		if (sivb) sivb->SetO2H2BurnerFailed(condition);
 		break;
 	}
+}
+
+double SaturnV::GetSIThrustLevel()
+{
+	if (stage > LAUNCH_STAGE_ONE) return 0.0;
+
+	double lvl = 0.0;
+	for (int i = 0;i < 5;i++)
+	{
+		lvl += GetThrusterLevel(th_1st[i]);
+	}
+
+	return lvl / 5.0;
 }
