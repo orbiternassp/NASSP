@@ -33,6 +33,7 @@
 #include "resource.h"
 #include <stdio.h>
 #include "vesim.h"
+#include <WinUser.h>
 
 // ==============================================================
 // Some global parameters
@@ -92,10 +93,10 @@ public:
 	char *Description() { return "Global configuration for Project Apollo - NASSP."; }
 	bool clbkOpen (HWND hLaunchpad);
 	int clbkWriteConfig ();
-	static BOOL CALLBACK DlgProcFrame (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
-	static BOOL CALLBACK DlgProcVisual (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
-	static BOOL CALLBACK DlgProcControl (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
-	static BOOL CALLBACK DlgProcAutosave (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+	static INT_PTR CALLBACK DlgProcFrame (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+	static INT_PTR CALLBACK DlgProcVisual (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+	static INT_PTR CALLBACK DlgProcControl (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
+	static INT_PTR CALLBACK DlgProcAutosave(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
 protected:
 	void WriteConfig(FILEHANDLE hFile);
@@ -144,11 +145,14 @@ ProjectApolloConfigurator::ProjectApolloConfigurator (): LaunchpadItem ()
 			sscanf(line + 13, "%i", &gParams.Saturn_VcInfoEnabled);
 		} else if (!strnicmp(line, "VIBRATIONVISUALIZED", 19)) {
 			sscanf(line + 19, "%i", &gParams.Saturn_VibrationVisualization);
-		} else if (!strnicmp(line, "AUTOSAVE_ENABLED", 16)) {
+		}
+		else if (!strnicmp(line, "AUTOSAVE_ENABLED", 16)) {
 			sscanf(line + 16, "%i", &gParams.Saturn_AutosaveEnabled);
-		} else if (!strnicmp(line, "AUTOSAVE_INTERVAL", 17)) {
+		}
+		else if (!strnicmp(line, "AUTOSAVE_INTERVAL", 17)) {
 			sscanf(line + 17, "%i", &gParams.Saturn_AutosaveInterval);
-		} else if (!strnicmp(line, "AUTOSAVE_NOTIFICATION", 21)) {
+		}
+		else if (!strnicmp(line, "AUTOSAVE_NOTIFICATION", 21)) {
 			sscanf(line + 21, "%i", &gParams.Saturn_AutosaveNotification);
 		}
 	}	
@@ -246,7 +250,7 @@ void ProjectApolloConfigurator::WriteConfig(FILEHANDLE hFile)
 	oapiCloseFile (hFile, FILE_OUT);
 }
 
-BOOL CALLBACK ProjectApolloConfigurator::DlgProcFrame (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK ProjectApolloConfigurator::DlgProcFrame (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	TCITEM tabitem;
     HWND hTab;
@@ -273,7 +277,7 @@ BOOL CALLBACK ProjectApolloConfigurator::DlgProcFrame (HWND hWnd, UINT uMsg, WPA
 		SendMessage(hTab, TCM_INSERTITEM, 2, (LPARAM) &tabitem);
 
 		tabitem.pszText = "Autosave";
-		SendMessage(hTab, TCM_INSERTITEM, 3, (LPARAM) &tabitem);
+		SendMessage(hTab, TCM_INSERTITEM, 3, (LPARAM)&tabitem);
 
 		// set tab control display area
 		GetWindowRect(hTab, &rc);
@@ -295,7 +299,7 @@ BOOL CALLBACK ProjectApolloConfigurator::DlgProcFrame (HWND hWnd, UINT uMsg, WPA
 		MoveWindow(gParams.hDlgTabs[2], pt.x, pt.y, rc.right - rc.left, rc.bottom - rc.top, false);
 		ShowWindow(gParams.hDlgTabs[2], SW_HIDE);
 
-		gParams.hDlgTabs[3] = CreateDialog(gParams.hInst, MAKEINTRESOURCE(IDD_PAGEAUTOSAVE), hWnd, (DLGPROC) DlgProcAutosave);
+		gParams.hDlgTabs[3] = CreateDialog(gParams.hInst, MAKEINTRESOURCE(IDD_PAGEAUTOSAVE), hWnd, (DLGPROC)DlgProcAutosave);
 		MoveWindow(gParams.hDlgTabs[3], pt.x, pt.y, rc.right - rc.left, rc.bottom - rc.top, false);
 		ShowWindow(gParams.hDlgTabs[3], SW_HIDE);
 
@@ -481,7 +485,7 @@ BOOL CALLBACK ProjectApolloConfigurator::DlgProcFrame (HWND hWnd, UINT uMsg, WPA
 	return 0;
 }
 
-BOOL CALLBACK ProjectApolloConfigurator::DlgProcVisual (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK ProjectApolloConfigurator::DlgProcVisual (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	switch (uMsg) {
 	case WM_INITDIALOG: // display the current value
@@ -502,7 +506,7 @@ BOOL CALLBACK ProjectApolloConfigurator::DlgProcVisual (HWND hWnd, UINT uMsg, WP
 	return 0;
 }
 
-BOOL CALLBACK ProjectApolloConfigurator::DlgProcControl (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK ProjectApolloConfigurator::DlgProcControl (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	char buffer[100];
 
@@ -596,7 +600,7 @@ BOOL CALLBACK ProjectApolloConfigurator::DlgProcControl (HWND hWnd, UINT uMsg, W
 		} else if (HIWORD(wParam) == BN_CLICKED && (HWND)lParam == GetDlgItem(hWnd, IDC_BUTTON_CREATECONFIG)) {
 			std::string configdir = "Config\\ProjectApollo\\Vesim\\";
 			LPDIRECTINPUT8 dx8ppv;
-			HRESULT hr = DirectInput8Create((HINSTANCE) GetWindowLong(hWnd, GWL_HINSTANCE), DIRECTINPUT_VERSION, IID_IDirectInput8, (void **)&dx8ppv, NULL); // Give us a DirectInput context
+			HRESULT hr = DirectInput8Create((HINSTANCE) GetWindowLongPtr(hWnd, GWLP_HINSTANCE), DIRECTINPUT_VERSION, IID_IDirectInput8, (void **)&dx8ppv, NULL); // Give us a DirectInput context
 			if (!FAILED(hr)) {
 				Vesim lmvm(NULL, NULL), csmvm(NULL, NULL);
 				lmvm.setupDevices("LM", dx8ppv);
@@ -621,14 +625,14 @@ BOOL CALLBACK ProjectApolloConfigurator::DlgProcControl (HWND hWnd, UINT uMsg, W
 			// set the text color in (HDC)lParam
 			SetBkMode((HDC)wParam,TRANSPARENT);
 			SetTextColor((HDC)wParam, RGB(255,0,0));
-			return (BOOL)CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
+			return (INT_PTR)CreateSolidBrush(GetSysColor(COLOR_BTNFACE));
 		}
 		break;
 	}
 	return 0;
 }
 
-BOOL CALLBACK ProjectApolloConfigurator::DlgProcAutosave (HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
+INT_PTR CALLBACK ProjectApolloConfigurator::DlgProcAutosave(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
 	char buffer[100];
 
