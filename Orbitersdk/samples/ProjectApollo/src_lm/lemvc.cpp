@@ -32,11 +32,7 @@
 #include "nasspdefs.h"
 #include "nassputils.h"
 
-#ifdef _OPENORBITER
 #include <gcCoreAPI.h>
-#else
-#include <gcConst.h>
-#endif
 
 #include "nasspsound.h"
 
@@ -3973,12 +3969,7 @@ void LEM::SetPowerFailureLight(int m, double voltage) {
 	oapiSetMaterial(vcmesh, m, mat);
 }
 
-#ifdef _OPENORBITER
 void LEM::SetVCLighting(UINT meshidx, DWORD *matList, MatProp EmissionMode, double state, int cnt)
-#else
-void LEM::SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, double state, int cnt)
-#endif
-
 {
 	if (vis == NULL || meshidx == -1) return;
 	DEVMESHHANDLE hMesh = GetDevMesh(vis, meshidx);
@@ -3996,21 +3987,14 @@ void LEM::SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, double s
 			value.g = (float)state;
 			value.b = (float)state;
 			value.a = 1.0;
-#ifdef _OPENORBITER
+
 			pCore->SetMeshMaterial(hMesh, matList[i], EmissionMode, &value);
-#else
-			pCore->MeshMaterial(hMesh, matList[i], EmissionMode, &value, true);
-#endif
+
 		}
 	}
 }
 
-#ifdef _OPENORBITER
 void LEM::SetVCLighting(UINT meshidx, int material, MatProp EmissionMode, double state, int cnt)
-#else
-void LEM::SetVCLighting(UINT meshidx, int material, int EmissionMode, double state, int cnt)
-#endif
-
 {
 	if (vis == NULL || meshidx == -1) return;
 	DEVMESHHANDLE hMesh = GetDevMesh(vis, meshidx);
@@ -4024,11 +4008,8 @@ void LEM::SetVCLighting(UINT meshidx, int material, int EmissionMode, double sta
 		value.g = (float)state;
 		value.b = (float)state;
 		value.a = 1.0;
-#ifdef _OPENORBITER
+
 		pCore->SetMeshMaterial(hMesh, material, EmissionMode, &value);
-#else
-		pCore->MeshMaterial(hMesh, material, EmissionMode, &value, true);
-#endif
 		}
 }
 

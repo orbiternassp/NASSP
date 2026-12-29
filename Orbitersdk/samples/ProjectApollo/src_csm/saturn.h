@@ -73,13 +73,8 @@
 #include "dinput.h"
 #include "vesim.h"
 
-#ifdef _OPENORBITER
 #include <gcCoreAPI.h>
 #include "DrawAPi.h"
-#else
-#include <gcConst.h>
-#include "Sketchpad2.h"	// Sketchpad2 is for superimposing tests in O16Beta. In OO we use the DrawAPi.h
-#endif // _OPENORBITER
 
 class MCC;
 class IU;
@@ -4359,13 +4354,8 @@ protected:
 	//
 	// Integral Lights
 	//
-#ifdef _OPENORBITER
 	void SetVCLighting(UINT meshidx, DWORD *matList, MatProp EmissionMode, double state, int cnt);
 	void SetVCLighting(UINT meshidx, int material, MatProp EmissionMode, double state, int cnt);
-#else
-	void SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, double state, int cnt);
-	void SetVCLighting(UINT meshidx, int material, int EmissionMode, double state, int cnt);
-#endif
 
 	CAMERAHANDLE hOpticsCustomCam = NULL;
 	
