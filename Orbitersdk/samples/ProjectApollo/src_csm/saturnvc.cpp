@@ -594,6 +594,7 @@ void Saturn::InitVC()
 	TRACESETUP("Saturn::InitVC");
 
 	ReleaseSurfacesVC();
+	ReleaseCustomCamera();
 
 	DWORD ck = oapiGetColour(255, 0, 255);
 
