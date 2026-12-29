@@ -40,7 +40,6 @@ class InertialData {
 
 public:
 	InertialData(VESSEL *vessel);
-	VECTOR3 GetGravityVector();
 	void Timestep(double simdt);
 	void getAcceleration(VECTOR3 &acc);
 	void SaveState(FILEHANDLE scn);                                // SaveState callback
