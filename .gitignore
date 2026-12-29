@@ -171,3 +171,15 @@ XRSound/
 /zlib.ilk
 /zlib.lib
 /zlib.pdb
+/imgui.ini
+
+##Extra stuff to ignore
+CMakeLists.txt
+LICENSE
+SPICE.ERR
+/*.dll
+/Cache/
+/Fonts/
+/Kernels/
+/*.ttf
+/Config/MFD/ScriptMFD.cfg
