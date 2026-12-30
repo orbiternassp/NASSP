@@ -46,6 +46,7 @@ See http://nassp.sourceforge.net/license/ for more details.
 #include "mcc.h"
 #include "rtcc.h"
 #include "nassputils.h"
+#include "../src_rtccmfd/EphemProg.h"
 
 using namespace nassp;
 
@@ -4672,14 +4673,12 @@ MATRIX3 RTCC::REFSMMATCalc(REFSMMATOpt *opt)
 	}
 	else if (opt->REFSMMATopt == 6)
 	{
-		double MoonPos[12];
 		VECTOR3 R_ME;
 
 		CELBODY *cMoon = oapiGetCelbodyInterface(hMoon);
 
-		cMoon->clbkEphemeris(opt->REFSMMATTime, EPHEM_TRUEPOS, MoonPos);
-
-		R_ME = -_V(MoonPos[0], MoonPos[1], MoonPos[2]);
+		EphemProg::agcCelBody_LH(cMoon, opt->REFSMMATTime, EPHEM_TRUEPOS, &R_ME, NULL);
+		R_ME = -R_ME;
 
 		UX = unit(crossp(_V(0.0, 1.0, 0.0), unit(R_ME)));
 		//UX = mul(Rot, _V(UX.x, UX.z, UX.y));
@@ -41347,7 +41346,7 @@ bool RTCC::QMGEPH(int epoch, double gmtbase, double HOURS)
 {
 	MATRIX3 Rot_J_B, Rot_SG_ECL, R_LIB;
 	VECTOR3 R_EM, R_ES, V_EM;
-	double MJD, MoonPos[12], EarthPos[12];
+	double MJD;
 	CELBODY *cMoon, *cEarth;
 
 	cMoon = oapiGetCelbodyInterface(hMoon);
@@ -41363,16 +41362,18 @@ bool RTCC::QMGEPH(int epoch, double gmtbase, double HOURS)
 	{
 		MJD = MDGSUN.MJD + 0.5*(double)(i);
 
-		//Moon Ephemeris
-		cMoon->clbkEphemeris(MJD, EPHEM_TRUEPOS, MoonPos);
-		R_EM = _V(MoonPos[0], MoonPos[2], MoonPos[1]) / SystemParameters.MCCMCU;
-		V_EM = _V(MoonPos[3], MoonPos[5], MoonPos[4]) / SystemParameters.MCCMCU*3600.0;
+		// Moon Ephemeris
+		EphemProg::agcCelBody_LH(cMoon, MJD, EPHEM_TRUEPOS | EPHEM_TRUEVEL, &R_EM, &V_EM);
+
+		R_EM = _V(R_EM.x, R_EM.z, R_EM.y) / SystemParameters.MCCMCU;
+		V_EM = _V(V_EM.x, V_EM.z, V_EM.y) / SystemParameters.MCCMCU*3600.0;
 		R_EM = mul(Rot_J_B, R_EM);
 		V_EM = mul(Rot_J_B, V_EM);
 
-		//Sun Ephemeris
-		cEarth->clbkEphemeris(MJD, EPHEM_TRUEPOS | EPHEM_TRUEVEL, EarthPos);
-		R_ES = -OrbMech::Polar2Cartesian(EarthPos[2] * AU, EarthPos[1], EarthPos[0]) / SystemParameters.MCCMCU;
+		// Sun Ephemeris
+		EphemProg::agcCelBody_LH(cEarth, MJD, EPHEM_TRUEPOS, &R_ES, NULL);
+
+		R_ES = -_V(R_ES.x, R_ES.z, R_ES.y) / SystemParameters.MCCMCU;
 		R_ES = mul(Rot_J_B, R_ES);
 
 		//Libration matrix
