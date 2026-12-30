@@ -6516,12 +6516,7 @@ void Saturn::InitFDAI(UINT mesh)
 	AddAnimationComponent(anim_fdaiYrate_R, 0.0f, 1.0f, &mgt_yawrate_R);
 }
 
-#ifdef _OPENORBITER
 void Saturn::SetVCLighting(UINT meshidx, DWORD *matList, MatProp EmissionMode, double state, int cnt)
-#else
-void Saturn::SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, double state, int cnt)
-#endif
-
 {
 	if (vis == NULL || meshidx == -1) return;
 	DEVMESHHANDLE hMesh = GetDevMesh(vis, meshidx);
@@ -6539,21 +6534,13 @@ void Saturn::SetVCLighting(UINT meshidx, DWORD *matList, int EmissionMode, doubl
 			value.g = (float)state;
 			value.b = (float)state;
 			value.a = 1.0;
-#ifdef _OPENORBITER
+
 			pCore->SetMeshMaterial(hMesh, matList[i], EmissionMode, &value);
-#else
-			pCore->MeshMaterial(hMesh, matList[i], EmissionMode, &value, true);
-#endif
 		}
 	}
 }
 
-#ifdef _OPENORBITER
 void Saturn::SetVCLighting(UINT meshidx, int material, MatProp EmissionMode, double state, int cnt)
-#else
-void Saturn::SetVCLighting(UINT meshidx, int material, int EmissionMode, double state, int cnt)
-#endif
-
 {
 	if (vis == NULL || meshidx == -1) return;
 	DEVMESHHANDLE hMesh = GetDevMesh(vis, meshidx);
@@ -6567,11 +6554,9 @@ void Saturn::SetVCLighting(UINT meshidx, int material, int EmissionMode, double 
 		value.g = (float)state;
 		value.b = (float)state;
 		value.a = 1.0;
-#ifdef _OPENORBITER
+
 		pCore->SetMeshMaterial(hMesh, material, EmissionMode, &value);
-#else
-		pCore->MeshMaterial(hMesh, material, EmissionMode, &value, true);
-#endif
+
 	}
 }
 

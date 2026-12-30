@@ -123,9 +123,5 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     Orbitersdk
     PanelSDK
     XRSound
+    lua
 )
-if(OPENORBITER)
-    target_link_libraries(${PROJECT_NAME} PRIVATE lua)
-else()
-    target_link_libraries(${PROJECT_NAME} PRIVATE lua5.1)
-endif()

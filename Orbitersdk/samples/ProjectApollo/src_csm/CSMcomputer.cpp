@@ -766,12 +766,9 @@ void CMOptics::UpdateCMVCOptics()
 		if (!sat->InVC) return;
 		UpdateOpticsCustomCam(camPos, localDir, localUp);
 
-		// Superimposing using Sketchpad3 in Orbiter2016Beta or Sketchpad(DrawAPi) in OpenOrbiter
-#ifdef _OPENORBITER
+		// Superimposing using Sketchpad(DrawAPi)
 		oapi::Sketchpad* skp = oapiGetSketchpad(sat->srf[Saturn::SRF_VC_OPTICS_TMP_CUSTOMCAM]);
-#else
-		oapi::Sketchpad3* skp = (oapi::Sketchpad3*)oapiGetSketchpad(sat->srf[Saturn::SRF_VC_OPTICS_TMP_CUSTOMCAM]);
-#endif // _OPENORBITER
+
 		if (skp) {
 			oapi::Brush* pBrush = oapiCreateBrush(VCOpticsRetAlpha);
 			skp->SetBrush(pBrush);
@@ -932,20 +929,12 @@ void CMOptics::OpticsSwitchToggled()
 
 void CMOptics::VC_Optics_Reticle_Plus()
 {
-#ifdef _OPENORBITER
 	VCOpticsRetAlpha = (std::clamp((int)(VCOpticsRetAlpha >> 24) + 1, 1, 255) << 24) | 0xFFFFFF;
-#else
-	VCOpticsRetAlpha = ((std::max)(1, (std::min)((int)(VCOpticsRetAlpha >> 24) + 1, 255)) << 24) | 0xFFFFFF;
-#endif
 }
 
 void CMOptics::VC_Optics_Reticle_Minus()
 {
-#ifdef _OPENORBITER
 	VCOpticsRetAlpha = (std::clamp((int)(VCOpticsRetAlpha >> 24) - 1, 1, 255) << 24) | 0xFFFFFF;
-#else
-	VCOpticsRetAlpha = ((std::max)(1, (std::min)((int)(VCOpticsRetAlpha >> 24) - 1, 255)) << 24) | 0xFFFFFF;
-#endif
 }
 
 void CMOptics::TimeStep(double simdt) {

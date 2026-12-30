@@ -33,7 +33,7 @@ set(NASSP_REPO_ROOT ${NASSP_SOURCE_ROOT}/../../../)
 
 # Check if the user has specified a non-default Orbiter installation location.
 # If not, use the default and alert the user.
-set(ORBITER_INSTALL_DIR ${NASSP_REPO_ROOT} CACHE STRING "Location of OpenOrbiter installation directory")
+set(ORBITER_INSTALL_DIR ${NASSP_REPO_ROOT} CACHE STRING "Location of Orbiter installation directory")
 set(ORBITERSDK_DIR ${ORBITER_INSTALL_DIR}/Orbitersdk)
 
 # Allow having a separate installation directory than the Orbiter installation folder.
@@ -42,24 +42,11 @@ set(ORBITERSDK_DIR ${ORBITER_INSTALL_DIR}/Orbitersdk)
 # including Orbiter data or any NASSP git data or source files.
 set(FINAL_INSTALL_DIR ${ORBITER_INSTALL_DIR} CACHE STRING "Location for final build/file copy output, defaults to your chosen Orbiter install directory")
 
-if(EXISTS ${ORBITER_INSTALL_DIR}/lua.dll)
-    set(OPENORBITER ON)
-    message("[NASSP] Configured for OpenOrbiter build.")
-else()
-    set(OPENORBITER OFF)
-    message("[NASSP] Configured for Orbiter Beta build.")
-endif()
-
 # Microsoft Visual C compiler specific options
 if(MSVC)
     # Flag pointer truncation as an error because if it happens that's bad news!
     add_compile_options("/we4311")
     # We need to force the linker to compile us against the statically-linked
-    # C runtime when building for Orbiter Beta due to XRSound.
-    if(NOT OPENORBITER)
-        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-        #add_compile_options("/MT")
-    endif()
     add_link_options("/NODEFAULTLIB:LIBCMTD")
 endif()
 
